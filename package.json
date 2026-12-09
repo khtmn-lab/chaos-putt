@@ -1,0 +1,23 @@
+{
+  "name": "chaos-putt",
+  "version": "1.0.0",
+  "description": "Chaos Putt – Online-Minigolf für Freunde im Browser",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "cannon-es": "^0.20.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  },
+  "private": true,
+  "type": "module"
+}

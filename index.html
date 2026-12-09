@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>Chaos Putt</title>
+  </head>
+  <body>
+    <div id="stage"></div>
+
+    <section id="menu" class="panel">
+      <h1>⛳ Chaos Putt</h1>
+      <p class="sub">Minigolf mit Freunden, direkt im Browser</p>
+      <label>Dein Name <input id="name" maxlength="16" placeholder="z.B. Knut" /></label>
+      <div class="label">Ballfarbe</div>
+      <div id="colors"></div>
+      <div class="online-only">
+        <button id="create" class="primary">Raum erstellen</button>
+        <div class="row">
+          <input id="code" maxlength="5" placeholder="RAUMCODE" />
+          <button id="join">Beitreten</button>
+        </div>
+      </div>
+      <button id="solo">Solo üben</button>
+      <p id="offline-note" class="hint" style="display: none">
+        Online-Modus ist aus: Supabase ist noch nicht eingerichtet (siehe README).
+      </p>
+      <p id="menu-error" class="error"></p>
+    </section>
+
+    <section id="lobby" class="panel hidden">
+      <h2>Raum <span id="lobby-code" class="code"></span></h2>
+      <button id="copy-link">🔗 Einladungslink kopieren</button>
+      <ul id="lobby-players"></ul>
+      <p id="lobby-hint" class="hint"></p>
+      <button id="start" class="primary">Spiel starten</button>
+    </section>
+
+    <section id="hud" class="hidden">
+      <div class="top">
+        <span id="hole-info"></span>
+        <span id="stroke-info"></span>
+      </div>
+      <div id="board" class="hidden"></div>
+      <div class="power"><div id="power-fill"></div></div>
+      <div class="help">Klicken &amp; nach unten ziehen = Kraft · seitlich ziehen / A,D = zielen · Mausrad = Zoom · Tab = Punkte</div>
+    </section>
+
+    <section id="end" class="panel hidden">
+      <h2>Runde vorbei! 🏁</h2>
+      <div id="end-board"></div>
+      <div class="row">
+        <button id="again" class="primary">Nochmal</button>
+        <button id="to-menu">Menü</button>
+      </div>
+    </section>
+
+    <div id="toast"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
