@@ -1,0 +1,194 @@
+// Erzeugt aus einer TrackPiece-Beschreibung ein nahtloses Dreiecksnetz für Boden und Banden.
+import * as THREE from 'three';
+import type { SurfaceId, TrackPiece, Vec3 } from './types';
+
+/** Punkte pro Querschnitt (ungerade, damit es eine Mittellinie gibt) */
+const K = 23;
+/** Abstand der Querschnitte entlang der Strecke in Metern */
+const STEP = 0.35;
+/** Länge der weichen Überblendung zwischen flach und Halfpipe */
+const BLEND = 4;
+
+export interface TrackSample {
+  center: THREE.Vector3;
+  right: THREE.Vector3;
+  up: THREE.Vector3;
+  dist: number;
+  seg: number;
+  pipe: number; // 0 = flach, 1 = Halfpipe
+}
+
+export interface TrackMeshes {
+  /** Boden-Netze, gruppiert nach Untergrund (jedes ein eigener Physik-Körper) */
+  floors: { surface: SurfaceId; color?: number; positions: number[]; indices: number[]; colors: number[] }[];
+  /** Banden: Innenfläche für die Physik, Volumen für die Grafik */
+  walls: { physPositions: number[]; physIndices: number[]; visPositions: number[]; visIndices: number[] }[];
+  samples: TrackSample[];
+}
+
+export function sampleTrack(t: TrackPiece): TrackSample[] {
+  const pts = t.points.map((p) => new THREE.Vector3(...p));
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+  const nSeg = pts.length - 1;
+  const samples: TrackSample[] = [];
+  let dist = 0;
+  let prev: THREE.Vector3 | null = null;
+  for (let k = 0; k < nSeg; k++) {
+    const len = pts[k].distanceTo(pts[k + 1]);
+    const m = Math.max(2, Math.ceil(len / STEP));
+    for (let i = 0; i < m || (k === nSeg - 1 && i === m); i++) {
+      const tt = (k + i / m) / nSeg;
+      const center = curve.getPoint(tt);
+      const tangent = curve.getTangent(tt).normalize();
+      if (prev) dist += center.distanceTo(prev);
+      prev = center.clone();
+      let right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0));
+      if (right.lengthSq() < 1e-6) right = new THREE.Vector3(1, 0, 0);
+      right.normalize();
+      const up = new THREE.Vector3().crossVectors(right, tangent).normalize();
+      samples.push({ center, right, up, dist, seg: Math.min(k, nSeg - 1), pipe: 0 });
+    }
+  }
+  // Halfpipe-Anteil weich überblenden
+  const raw = samples.map((s) => (t.segments[s.seg]?.kind === 'pipe' ? 1 : 0));
+  for (let i = 0; i < samples.length; i++) {
+    let sum = 0;
+    let n = 0;
+    for (let j = 0; j < samples.length; j++) {
+      if (Math.abs(samples[j].dist - samples[i].dist) <= BLEND / 2) {
+        sum += raw[j];
+        n++;
+      }
+    }
+    const p = sum / n;
+    samples[i].pipe = p * p * (3 - 2 * p); // smoothstep
+  }
+  return samples;
+}
+
+/** Querschnittspunkt j (0..K-1) einer Probe: seitlicher Versatz und Höhe */
+function profile(s: TrackSample, j: number, width: number): THREE.Vector3 {
+  const a = j / (K - 1);
+  const half = width / 2;
+  const theta = (a - 0.5) * Math.PI;
+  const lateral = (a - 0.5) * width * (1 - s.pipe) + Math.sin(theta) * half * s.pipe;
+  const h = (half - Math.cos(theta) * half) * s.pipe;
+  return s.center.clone().addScaledVector(s.right, lateral).addScaledVector(s.up, h);
+}
+
+export function buildTrackMeshes(t: TrackPiece): TrackMeshes {
+  const samples = sampleTrack(t);
+  const out: TrackMeshes = { floors: [], walls: [], samples };
+
+  // Boden in Läufe gleichen Untergrunds aufteilen; Läufe teilen sich die Grenz-Reihe → nahtlos
+  const surfAt = (i: number) => t.segments[samples[i].seg]?.surface ?? 'grass';
+  let start = 0;
+  for (let i = 1; i <= samples.length; i++) {
+    if (i === samples.length || surfAt(i) !== surfAt(start)) {
+      const end = Math.min(i, samples.length - 1);
+      const seg = t.segments[samples[start].seg];
+      out.floors.push(floorRun(samples, start, end, t.width, surfAt(start), seg?.color));
+      start = i;
+    }
+  }
+
+  // Banden: zusammenhängende Läufe mit walls=true und (fast) flachem Profil
+  const hasWall = (i: number) => !!t.segments[samples[i].seg]?.walls && samples[i].pipe < 0.05;
+  const wallH = t.wallHeight ?? 0.45;
+  let runStart = -1;
+  for (let i = 0; i <= samples.length; i++) {
+    const on = i < samples.length && hasWall(i);
+    if (on && runStart < 0) runStart = i;
+    if (!on && runStart >= 0) {
+      const end = i - 1;
+      if (end > runStart) {
+        out.walls.push(wallRun(samples, runStart, end, t.width / 2, wallH, 1));
+        out.walls.push(wallRun(samples, runStart, end, t.width / 2, wallH, -1));
+      }
+      runStart = -1;
+    }
+  }
+  return out;
+}
+
+function floorRun(samples: TrackSample[], from: number, to: number, width: number, surface: SurfaceId, color?: number) {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const colors: number[] = [];
+  const pipeCol = new THREE.Color(0x4fd1c5);
+  for (let i = from; i <= to; i++) {
+    const s = samples[i];
+    const shade = new THREE.Color(color ?? 0x3fbf5f).lerp(pipeCol, color ? 0 : s.pipe);
+    // leichte Streifen entlang der Strecke für ein Gefühl von Tempo
+    const stripe = Math.floor(s.dist / 2) % 2 === 0 ? 1 : 0.93;
+    for (let j = 0; j < K; j++) {
+      const v = profile(s, j, width);
+      positions.push(v.x, v.y, v.z);
+      colors.push(shade.r * stripe, shade.g * stripe, shade.b * stripe);
+    }
+  }
+  const rows = to - from + 1;
+  for (let r = 0; r < rows - 1; r++) {
+    for (let j = 0; j < K - 1; j++) {
+      const a = r * K + j;
+      const b = a + 1;
+      const c = a + K;
+      const d = c + 1;
+      // Dreiecke so gewunden, dass die Normale nach oben zeigt
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+  return { surface, color, positions, indices, colors };
+}
+
+function wallRun(samples: TrackSample[], from: number, to: number, half: number, h: number, side: 1 | -1) {
+  const T = 0.2;
+  const physPositions: number[] = [];
+  const physIndices: number[] = [];
+  const visPositions: number[] = [];
+  const visIndices: number[] = [];
+  const push = (arr: number[], v: THREE.Vector3) => arr.push(v.x, v.y, v.z);
+  for (let i = from; i <= to; i++) {
+    const s = samples[i];
+    const edge = s.center.clone().addScaledVector(s.right, side * half);
+    const outer = s.center.clone().addScaledVector(s.right, side * (half + T));
+    const lowIn = edge.clone().addScaledVector(s.up, -0.3);
+    const highIn = edge.clone().addScaledVector(s.up, h);
+    const lowOut = outer.clone().addScaledVector(s.up, -0.3);
+    const highOut = outer.clone().addScaledVector(s.up, h);
+    push(physPositions, lowIn);
+    push(physPositions, highIn);
+    // Grafik: innen, oben, außen
+    push(visPositions, lowIn);
+    push(visPositions, highIn);
+    push(visPositions, highOut);
+    push(visPositions, lowOut);
+  }
+  const rows = to - from + 1;
+  for (let r = 0; r < rows - 1; r++) {
+    const a = r * 2, b = a + 1, c = a + 2, d = a + 3;
+    // Innenfläche zeigt zur Fahrbahn
+    if (side === 1) physIndices.push(a, b, c, b, d, c);
+    else physIndices.push(a, c, b, b, c, d);
+    for (let f = 0; f < 3; f++) {
+      const p = r * 4 + f, q = p + 1, p2 = p + 4, q2 = q + 4;
+      visIndices.push(p, p2, q, q, p2, q2);
+    }
+  }
+  return { physPositions, physIndices, visPositions, visIndices };
+}
+
+/** Höhe/Normal-Hilfe für Platzierungen außerhalb: nächstgelegene Probe */
+export function nearestSample(samples: TrackSample[], p: Vec3): TrackSample {
+  const v = new THREE.Vector3(...p);
+  let best = samples[0];
+  let bd = Infinity;
+  for (const s of samples) {
+    const d = s.center.distanceToSquared(v);
+    if (d < bd) {
+      bd = d;
+      best = s;
+    }
+  }
+  return best;
+}

@@ -1,4 +1,5 @@
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
+import type { PlacedItem } from './course/types';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -47,7 +48,9 @@ export interface ScoreMsg {
 type Handlers = {
   onPlayers: (players: PlayerInfo[]) => void;
   onStart: (participants: string[]) => void;
-  onHole: (index: number) => void;
+  onHole: (index: number, items?: PlacedItem[]) => void;
+  onBuild: (round: number) => void;
+  onPlace: (owner: string, item: PlacedItem | null) => void;
   onFinish: () => void;
   onBall: (s: BallState) => void;
   onScore: (s: ScoreMsg) => void;
@@ -80,7 +83,9 @@ export class Room {
         this.h.onPlayers(list);
       })
       .on('broadcast', { event: 'start' }, ({ payload }) => this.h.onStart(payload.participants ?? []))
-      .on('broadcast', { event: 'hole' }, ({ payload }) => this.h.onHole(payload.index))
+      .on('broadcast', { event: 'hole' }, ({ payload }) => this.h.onHole(payload.index, payload.items))
+      .on('broadcast', { event: 'build' }, ({ payload }) => this.h.onBuild(payload.round))
+      .on('broadcast', { event: 'place' }, ({ payload }) => this.h.onPlace(payload.owner, payload.item ?? null))
       .on('broadcast', { event: 'finish' }, () => this.h.onFinish())
       .on('broadcast', { event: 'ball' }, ({ payload }) => this.h.onBall(payload as BallState))
       .on('broadcast', { event: 'score' }, ({ payload }) => this.h.onScore(payload as ScoreMsg));
@@ -118,8 +123,16 @@ export class Room {
     this.channel.send({ type: 'broadcast', event: 'start', payload: { participants } });
   }
 
-  nextHole(index: number) {
-    this.channel.send({ type: 'broadcast', event: 'hole', payload: { index } });
+  nextHole(index: number, items?: PlacedItem[]) {
+    this.channel.send({ type: 'broadcast', event: 'hole', payload: { index, items } });
+  }
+
+  startBuild(round: number) {
+    this.channel.send({ type: 'broadcast', event: 'build', payload: { round } });
+  }
+
+  sendPlace(owner: string, item: PlacedItem | null) {
+    this.channel.send({ type: 'broadcast', event: 'place', payload: { owner, item } });
   }
 
   finish() {

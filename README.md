@@ -15,6 +15,8 @@ Physik-Minigolf für dich und deine Freunde, direkt im Browser. Alle spielen gle
 | Zoom | Mausrad | |
 | Punkte-Tabelle | | Tab |
 
+Im Chaos-Modus wird eine lange Strecke 5 Runden lang gespielt. Vor jeder weiteren Runde wählt jeder einen von drei zufälligen Gegenständen und stellt ihn auf die Strecke (Linksklick, Q/E drehen, WASD Kamera). Gegenstände bleiben liegen, bis eine Bombe sie wegräumt.
+
 Im Multiplayer spielen alle jedes Loch gleichzeitig, weiter geht es erst, wenn alle fertig sind. Pro Loch gibt es 2 Minuten, danach zählen 10 Schläge. Wer fertig ist, schaut den anderen zu (Q/E wechselt den Spieler).
 
 Fällt der Ball von der Bahn, kommt er zurück an die letzte Stelle (+1 Strafschlag). Nach 10 Schlägen ist das Loch vorbei.
@@ -41,6 +43,8 @@ Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast f
   - `builder.ts` – Bausteine: `floor`, `wall`, `walls`, `straight` (auch Rampen), `arc` (Kurven), `halfpipe`, `bumper`, `spinner`
   - `surfaces.ts` – Untergründe mit Grip, Abprall und Rollwiderstand (`grass`, `wall`, `bumper`, `rubber`, `ice`, `sand`)
   - `build.ts` – baut aus der Beschreibung Physik und Grafik, inklusive echtem Loch im Boden
+  - `track.ts` – durchgehende, glatte Strecken (Catmull-Rom-Kurve, flach oder Halfpipe, weich überblendet)
+  - `items.ts` – Gegenstände für den Party-Modus (Mauer, Bumper, Drehmühle, Schanze, Eis, Sand, Booster, Bombe)
   - `classic.ts`, `chaos.ts` – die Modi; `index.ts` – Liste aller Modi
 - `src/game.ts` – Ball, Physik-Schleife, Steuerung, Kamera, Zuschauen.
 - `src/net.ts` – Räume über Supabase Realtime, öffentliche Lobby-Liste, Runden speichern.
@@ -67,6 +71,8 @@ Eine Bahn ist eine Liste von Bauteilen. Beispiel:
   maxStrokes: 12,   // optional
 }
 ```
+
+Lange Strecken baut man am besten mit einem `track`-Bauteil (siehe `chaos.ts`): Kontrollpunkte setzen und pro Abschnitt festlegen, ob flach oder Halfpipe, mit oder ohne Banden und welcher Untergrund.
 
 Neuen Untergrund anlegen: Eintrag in `surfaces.ts` ergänzen. Neuen Modus anlegen: Datei in `src/course/` und in `index.ts` eintragen, er erscheint dann automatisch in der Modus-Auswahl.
 

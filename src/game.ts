@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import type { HoleDef, SurfaceId } from './course';
-import { buildHole, CUP_DEPTH, CUP_R, type SurfaceMaterials } from './course/build';
+import { buildHole, buildPieces, CUP_DEPTH, CUP_R, type BuiltHole, type SurfaceMaterials, type Zone } from './course/build';
+import { itemPieces, KEEP_FREE } from './course/items';
+import type { ItemType, PlacedItem, Vec3 } from './course/types';
 import { SURFACES, type Surface } from './course/surfaces';
 
 const BALL_R = 0.12;
@@ -33,6 +35,20 @@ export class Game {
   private surfaceOf = new Map<CANNON.Body, Surface>();
   private bouncy = new Set<CANNON.Body>();
   private realCup = false;
+  private zones: Zone[] = [];
+  private placeable: THREE.Object3D[] = [];
+  /** Platzierte Gegenstände (eigene Körper, damit sie getrennt neu gebaut werden können) */
+  private itemsBuilt: BuiltHole | null = null;
+  private itemsGroup = new THREE.Group();
+  private baseZones: Zone[] = [];
+  private baseSurfaces = new Map<CANNON.Body, Surface>();
+  private baseBouncy = new Set<CANNON.Body>();
+  private baseSpinners: { body: CANNON.Body; mesh: THREE.Object3D }[] = [];
+  // Bau-Phase
+  private build: { type: ItemType; yaw: number; preview: THREE.Object3D; valid: boolean; hit: { pos: Vec3; normal: Vec3 } | null; onPlace: (p: { pos: Vec3; normal: Vec3; yaw: number }) => void } | null = null;
+  private buildTarget = new THREE.Vector3();
+  private raycaster = new THREE.Raycaster();
+  private mouse = new THREE.Vector2();
   private sun: THREE.DirectionalLight;
   private surfaceMats: SurfaceMaterials;
 
@@ -102,6 +118,7 @@ export class Game {
     ground.receiveShadow = true;
     this.scene.add(ground);
     this.scene.add(this.holeGroup);
+    this.scene.add(this.itemsGroup);
 
     // Physik
     this.world.allowSleep = false;
@@ -146,6 +163,113 @@ export class Game {
 
   // ---------- Bahn laden ----------
 
+  // ---------- Gegenstände ----------
+
+  private clearItems() {
+    if (this.itemsBuilt) for (const b of this.itemsBuilt.bodies) this.world.removeBody(b);
+    this.itemsBuilt = null;
+    this.itemsGroup.clear();
+    this.surfaceOf = new Map(this.baseSurfaces);
+    this.bouncy = new Set(this.baseBouncy);
+    this.spinners = [...this.baseSpinners];
+    this.zones = [...this.baseZones];
+  }
+
+  /** Alle platzierten Gegenstände neu aufbauen */
+  setItems(items: PlacedItem[]) {
+    this.clearItems();
+    const built = buildPieces(items.flatMap((i) => itemPieces(i)), this.surfaceMats);
+    for (const b of built.bodies) this.world.addBody(b);
+    this.itemsBuilt = built;
+    this.itemsGroup.add(built.group);
+    for (const [b, s] of built.surfaceOf) this.surfaceOf.set(b, s);
+    for (const b of built.bouncy) this.bouncy.add(b);
+    this.spinners.push(...built.spinners);
+    this.zones.push(...built.zones);
+  }
+
+  /** Bau-Phase: Gegenstand mit der Maus auf die Strecke stellen. null beendet die Bau-Phase. */
+  startBuild(type: ItemType | null, onPlace: (p: { pos: Vec3; normal: Vec3; yaw: number }) => void = () => {}) {
+    if (this.build) this.scene.remove(this.build.preview);
+    this.build = null;
+    (this.scene.fog as THREE.Fog).far = 70;
+    if (!type) return;
+    this.cancelCharge();
+    const preview = this.makePreview(type);
+    this.scene.add(preview);
+    this.build = { type, yaw: this.yaw, preview, valid: false, hit: null, onPlace };
+    this.buildTarget.copy(this.ballMesh.position);
+    this.camDist = 14;
+    this.pitch = 0.9;
+    (this.scene.fog as THREE.Fog).far = 160;
+  }
+
+  get building() {
+    return !!this.build;
+  }
+
+  private makePreview(type: ItemType): THREE.Object3D {
+    const g = new THREE.Group();
+    const pieces = type === 'bomb' ? [] : itemPieces({ type, pos: [0, 0, 0], normal: [0, 1, 0], yaw: 0 });
+    const built = buildPieces(pieces, this.surfaceMats);
+    built.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) {
+        m.material = (m.material as THREE.Material).clone();
+        Object.assign(m.material, { transparent: true, opacity: 0.6, depthWrite: false });
+      }
+    });
+    g.add(built.group);
+    if (type === 'bomb') {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(3.3, 3.5, 48).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0.8 }),
+      );
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.35, 20, 14), new THREE.MeshLambertMaterial({ color: 0x222222 }));
+      ball.position.y = 0.35;
+      g.add(ring, ball);
+    }
+    return g;
+  }
+
+  /** Mausposition → Punkt auf der Strecke */
+  private updateBuildHit(clientX: number, clientY: number) {
+    if (!this.build) return;
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.mouse.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.mouse, this.camera);
+    const hits = this.raycaster.intersectObjects(this.placeable, false);
+    const h = hits[0];
+    if (!h || !h.face) {
+      this.build.hit = null;
+      this.build.preview.visible = false;
+      return;
+    }
+    const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+    if (n.y < 0) n.negate();
+    this.build.hit = { pos: [h.point.x, h.point.y, h.point.z], normal: [n.x, n.y, n.z] };
+    this.build.preview.visible = true;
+    this.refreshPreview();
+  }
+
+  private refreshPreview() {
+    const b = this.build;
+    if (!b || !b.hit) return;
+    const p = new THREE.Vector3(...b.hit.pos);
+    const n = new THREE.Vector3(...b.hit.normal);
+    const start = new THREE.Vector3(...(this.hole?.start ?? [0, 0, 0]));
+    const cup = this.cup;
+    b.valid = b.type === 'bomb' || (n.y > 0.75 && p.distanceTo(start) > KEEP_FREE.start && p.distanceTo(cup) > KEEP_FREE.cup);
+    b.preview.position.copy(p);
+    b.preview.quaternion
+      .setFromUnitVectors(new THREE.Vector3(0, 1, 0), n)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), b.yaw));
+    b.preview.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && b.type !== 'bomb') (m.material as THREE.MeshLambertMaterial).emissive?.setHex(b.valid ? 0x000000 : 0x990000);
+    });
+  }
+
   /** Loch beenden, ohne eingelocht zu haben (z.B. Zeit abgelaufen) */
   forceFinish() {
     this.cancelCharge();
@@ -167,6 +291,7 @@ export class Game {
 
   /** Bahn als langsam umkreiste Kulisse hinter dem Menü zeigen */
   showcase(def: HoleDef) {
+    this.startBuild(null);
     this.loadHole(def);
     this.menuMode = true;
     this.ballMesh.visible = false;
@@ -177,6 +302,8 @@ export class Game {
 
   loadHole(def: HoleDef) {
     this.menuMode = false;
+    this.camDist = 3.2;
+    this.pitch = 0.5;
     this.hole = def;
     for (const b of this.holeBodies) this.world.removeBody(b);
     this.holeBodies = [];
@@ -186,9 +313,12 @@ export class Game {
     const built = buildHole(def, this.surfaceMats);
     for (const b of built.bodies) this.world.addBody(b);
     this.holeBodies = built.bodies;
-    this.spinners = built.spinners;
-    this.surfaceOf = built.surfaceOf;
-    this.bouncy = built.bouncy;
+    this.baseSurfaces = built.surfaceOf;
+    this.baseBouncy = built.bouncy;
+    this.baseSpinners = built.spinners;
+    this.baseZones = built.zones;
+    this.placeable = built.placeable;
+    this.clearItems();
     this.realCup = built.realCup;
     this.holeGroup.add(built.group);
     this.cup.set(...def.cup);
@@ -275,6 +405,17 @@ export class Game {
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
       if (this.paused || this.menuMode) return;
+      // Bau-Phase: Linksklick (oder Tippen) stellt den Gegenstand ab
+      if (this.build && (e.button === 0 || e.pointerType === 'touch')) {
+        this.updateBuildHit(e.clientX, e.clientY);
+        const b = this.build;
+        if (b.hit && b.valid) {
+          const placed = { pos: b.hit.pos, normal: b.hit.normal, yaw: b.yaw };
+          this.startBuild(null);
+          b.onPlace(placed);
+        }
+        return;
+      }
       // Während des Aufladens bricht ein Rechtsklick den Schuss ab
       if (this.drag === 'charge') {
         if (e.button === 2) this.cancelCharge();
@@ -300,6 +441,7 @@ export class Game {
       }
     });
     el.addEventListener('pointermove', (e) => {
+      if (this.build && this.drag !== 'look') this.updateBuildHit(e.clientX, e.clientY);
       if (e.pointerId !== this.dragPointer || this.drag === 'none') return;
       // Rechte Taste zusätzlich gedrückt (Akkord-Klick) → Aufladen abbrechen
       if (this.drag === 'charge' && e.pointerType === 'mouse' && e.buttons & 2) {
@@ -330,9 +472,17 @@ export class Game {
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
     el.addEventListener('wheel', (e) => {
-      this.camDist = Math.max(1.5, Math.min(9, this.camDist + e.deltaY * 0.003));
+      const max = this.build ? 45 : 9;
+      this.camDist = Math.max(1.5, Math.min(max, this.camDist * (1 + e.deltaY * 0.001)));
     });
-    window.addEventListener('keydown', (e) => this.keys.add(e.key.toLowerCase()));
+    window.addEventListener('keydown', (e) => {
+      this.keys.add(e.key.toLowerCase());
+      // Gegenstand drehen
+      if (this.build && ['q', 'e', 'r'].includes(e.key.toLowerCase())) {
+        this.build.yaw += (e.key.toLowerCase() === 'q' ? 1 : -1) * (Math.PI / 8);
+        this.refreshPreview();
+      }
+    });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
     window.addEventListener('blur', () => this.keys.clear());
   }
@@ -358,7 +508,15 @@ export class Game {
   private tick() {
     const dt = Math.min(this.clock.getDelta(), 0.05);
 
-    if (!this.paused) {
+    if (this.build && !this.paused) {
+      // Kamera frei über die Strecke bewegen
+      const k = (n: string, m: string) => (this.keys.has(n) || this.keys.has(m) ? 1 : 0);
+      const fwd = k('w', 'arrowup') - k('s', 'arrowdown');
+      const side = k('d', 'arrowright') - k('a', 'arrowleft');
+      const speed = (6 + this.camDist) * dt;
+      this.buildTarget.x += (-Math.sin(this.yaw) * fwd + Math.cos(this.yaw) * side) * speed;
+      this.buildTarget.z += (-Math.cos(this.yaw) * fwd - Math.sin(this.yaw) * side) * speed;
+    } else if (!this.paused) {
       const turn = (this.keys.has('a') || this.keys.has('arrowleft') ? 1 : 0) - (this.keys.has('d') || this.keys.has('arrowright') ? 1 : 0);
       if (this.drag === 'charge') this.aimYaw += turn * dt * 1.2;
       else this.yaw += turn * dt * 1.8;
@@ -381,8 +539,9 @@ export class Game {
 
     if (this.hole && !this.sunk) {
       const before = this.ball.velocity.clone();
-      this.world.step(1 / 120, dt, 8);
+      this.world.step(1 / 240, dt, 16);
       this.applyBounce(before);
+      this.applyLanding(before);
       this.updateBall(dt);
     } else if (this.sunk) {
       this.sinkAnim = Math.min(1, this.sinkAnim + dt * 3);
@@ -435,7 +594,26 @@ export class Game {
     }
 
     // Untergrund unter dem Ball bestimmt den Rollwiderstand (in der Luft: keiner)
-    const ground = this.groundSurface();
+    let ground = this.groundSurface();
+    if (ground) {
+      // Zonen (Eis, Sand, Booster) unter dem Ball
+      const local = new THREE.Vector3();
+      for (const z of this.zones) {
+        local.set(p.x - z.center.x, p.y - z.center.y, p.z - z.center.z).applyQuaternion(z.inv);
+        if (Math.abs(local.x) > z.halfW || Math.abs(local.z) > z.halfD || local.y < -0.1 || local.y > 0.5) continue;
+        if (z.effect === 'surface' && z.surface) ground = z.surface;
+        if (z.effect === 'boost') {
+          const along = v.x * z.dir.x + v.y * z.dir.y + v.z * z.dir.z;
+          if (along < 13) {
+            v.x += z.dir.x * 28 * dt;
+            v.y += z.dir.y * 28 * dt;
+            v.z += z.dir.z * 28 * dt;
+            this.moving = true;
+            this.slowTime = 0;
+          }
+        }
+      }
+    }
     const speed = v.length();
     if (ground && this.moving && speed > 0.001) {
       const k = Math.max(0, speed - ground.rollDecel * dt) / speed;
@@ -445,7 +623,11 @@ export class Game {
     }
     // Auf dem Boden rollt der Ball immer sauber (kein Rutschen). So behält er nach Banden
     // seinen Schwung, statt dass alter Drall ihn abbremst.
-    if (ground) this.ball.angularVelocity.set(v.z / BALL_R, 0, -v.x / BALL_R);
+    // Drall = Normale × Geschwindigkeit / Radius (passt auch auf Schrägen und in der Halfpipe)
+    if (ground) {
+      const n = this.groundNormal;
+      this.ball.angularVelocity.set((n.y * v.z - n.z * v.y) / BALL_R, (n.z * v.x - n.x * v.z) / BALL_R, (n.x * v.y - n.y * v.x) / BALL_R);
+    }
 
     // Liegt der Ball still und wird wieder bewegt (Hang, Mühle), zählt er wieder als rollend
     if (!this.moving && speed > 0.4) {
@@ -512,14 +694,31 @@ export class Game {
       // v' = v - (1 + e) * (v·n) * n, Höhe bleibt wie von der Physik berechnet
       const e = surf.restitution;
       const vy = this.ball.velocity.y;
-      const v = this.ball.velocity.set(before.x - (1 + e) * vn * n.x, vy, before.z - (1 + e) * vn * n.z);
+      // Harter Aufprall lässt den Ball etwas hochspringen
+      const hop = -vn > 4 ? Math.min(1.6, (-vn - 4) * 0.25) : 0;
+      const v = this.ball.velocity.set(before.x - (1 + e) * vn * n.x, Math.max(vy, 0) + hop, before.z - (1 + e) * vn * n.z);
       // Drall passend zur neuen Richtung, sonst bremst der alte Drall den Ball am Boden ab
       this.ball.angularVelocity.set(v.z / BALL_R, 0, -v.x / BALL_R);
       return;
     }
   }
 
+  /** Landung aus dem Flug: Ball springt sichtbar wieder hoch (statt wie ein Sandsack liegen zu bleiben) */
+  private applyLanding(before: CANNON.Vec3) {
+    if (before.y > -2.2) return;
+    for (const c of this.world.contacts) {
+      const isBall = c.bi === this.ball || c.bj === this.ball;
+      if (!isBall) continue;
+      const ny = c.bi === this.ball ? -c.ni.y : c.ni.y;
+      if (ny < 0.5) continue;
+      // Geschwindigkeit entlang der Normale umkehren und dämpfen
+      this.ball.velocity.y = Math.max(this.ball.velocity.y, -before.y * 0.42);
+      return;
+    }
+  }
+
   /** Untergrund, auf dem der Ball gerade liegt (Kontakt mit nach oben zeigender Normale) */
+  private groundNormal = new CANNON.Vec3(0, 1, 0);
   private groundSurface(): Surface | null {
     let best: Surface | null = null;
     for (const c of this.world.contacts) {
@@ -534,14 +733,18 @@ export class Game {
       } else continue;
       if (ny < 0.35) continue;
       const s = this.surfaceOf.get(other);
-      if (s && (!best || s.rollDecel > best.rollDecel)) best = s;
+      if (s && (!best || s.rollDecel > best.rollDecel)) {
+        best = s;
+        if (c.bi === this.ball) this.groundNormal.set(-c.ni.x, -c.ni.y, -c.ni.z);
+        else this.groundNormal.copy(c.ni);
+      }
     }
     return best;
   }
 
   private updateCamera(dt: number) {
     const ghost = this.spectateId ? this.ghosts.get(this.spectateId) : undefined;
-    const target = ghost && ghost.mesh.visible ? ghost.mesh.position : this.ballMesh.position;
+    const target = this.build ? this.buildTarget : ghost && ghost.mesh.visible ? ghost.mesh.position : this.ballMesh.position;
     const desired = new THREE.Vector3(
       target.x + Math.sin(this.yaw) * this.camDist * Math.cos(this.pitch),
       target.y + this.camDist * Math.sin(this.pitch) + 0.3,

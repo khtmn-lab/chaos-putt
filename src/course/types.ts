@@ -39,7 +39,44 @@ export interface SpinnerPiece {
   color?: number;
 }
 
-export type Piece = BoxPiece | BumperPiece | SpinnerPiece;
+/** Abschnitt einer Strecke: gilt für das Stück zwischen zwei Kontrollpunkten */
+export interface TrackSegment {
+  /** flat = ebene Fahrbahn, pipe = Halfpipe-Rinne (Übergänge werden weich überblendet) */
+  kind: 'flat' | 'pipe';
+  /** Banden links und rechts (nur bei flat) */
+  walls?: boolean;
+  surface?: SurfaceId;
+  color?: number;
+}
+
+/**
+ * Durchgehende, glatte Strecke entlang von Kontrollpunkten (Catmull-Rom-Kurve).
+ * Physik und Grafik sind ein einziges nahtloses Dreiecksnetz, dadurch keine Kanten.
+ */
+export interface TrackPiece {
+  type: 'track';
+  /** Mittellinie auf Bodenhöhe */
+  points: Vec3[];
+  /** Ein Eintrag pro Stück zwischen zwei Punkten (points.length - 1) */
+  segments: TrackSegment[];
+  width: number;
+  wallHeight?: number;
+}
+
+/** Fläche ohne Kollision, die den Ball beeinflusst (Eis, Sand, Booster) */
+export interface ZonePiece {
+  type: 'zone';
+  effect: 'surface' | 'boost';
+  surface?: SurfaceId;
+  pos: Vec3;
+  /** Flächennormale (für schräge Untergründe) */
+  normal: Vec3;
+  yaw: number;
+  size: [number, number];
+  color: number;
+}
+
+export type Piece = BoxPiece | BumperPiece | SpinnerPiece | TrackPiece | ZonePiece;
 
 export interface HoleDef {
   name: string;
@@ -62,4 +99,18 @@ export interface CourseDef {
   name: string;
   description: string;
   holes: HoleDef[];
+  /** Party-Modus: dieselbe Bahn wird mehrmals gespielt, vor jeder weiteren Runde platziert jeder einen Gegenstand */
+  party?: { rounds: number };
+}
+
+export type ItemType = 'block' | 'bumper' | 'spinner' | 'kicker' | 'ice' | 'sand' | 'booster' | 'bomb';
+
+/** Von Spielern platzierter Gegenstand */
+export interface PlacedItem {
+  id: string;
+  type: ItemType;
+  pos: Vec3;
+  normal: Vec3;
+  yaw: number;
+  owner: string;
 }

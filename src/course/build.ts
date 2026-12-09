@@ -2,7 +2,20 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { SURFACES, type Surface } from './surfaces';
-import type { BoxPiece, HoleDef, Piece, SurfaceId } from './types';
+import { buildTrackMeshes } from './track';
+import type { BoxPiece, HoleDef, Piece, SurfaceId, ZonePiece } from './types';
+
+/** Laufzeitdaten einer Zone (Eis, Sand, Booster) */
+export interface Zone {
+  effect: ZonePiece['effect'];
+  surface?: Surface;
+  center: THREE.Vector3;
+  inv: THREE.Quaternion;
+  /** Vorwärtsrichtung in Weltkoordinaten (für Booster) */
+  dir: THREE.Vector3;
+  halfW: number;
+  halfD: number;
+}
 
 export const CUP_R = 0.27;
 export const CUP_DEPTH = 0.3;
@@ -18,6 +31,32 @@ export interface BuiltHole {
   bouncy: Set<CANNON.Body>;
   /** true, wenn das Loch wirklich im Boden ausgespart ist */
   realCup: boolean;
+  zones: Zone[];
+  /** Flächen, auf denen Gegenstände platziert werden dürfen */
+  placeable: THREE.Object3D[];
+}
+
+const emptyBuilt = (): BuiltHole => ({
+  group: new THREE.Group(),
+  bodies: [],
+  spinners: [],
+  surfaceOf: new Map(),
+  bouncy: new Set(),
+  realCup: false,
+  zones: [],
+  placeable: [],
+});
+
+/** Zusätzliche Bauteile (z.B. platzierte Gegenstände) bauen */
+export function buildPieces(pieces: Piece[], mats: SurfaceMaterials): BuiltHole {
+  const out = emptyBuilt();
+  const addBody = (body: CANNON.Body, surface: SurfaceId) => {
+    body.material = mats[surface];
+    out.bodies.push(body);
+    out.surfaceOf.set(body, SURFACES[surface]);
+  };
+  for (const p of pieces) buildPiece(p, out, addBody);
+  return out;
 }
 
 export type SurfaceMaterials = Record<SurfaceId, CANNON.Material>;
@@ -30,7 +69,7 @@ function lambert(color: number) {
 }
 
 export function buildHole(def: HoleDef, mats: SurfaceMaterials): BuiltHole {
-  const out: BuiltHole = { group: new THREE.Group(), bodies: [], spinners: [], surfaceOf: new Map(), bouncy: new Set(), realCup: false };
+  const out = emptyBuilt();
 
   const addBody = (body: CANNON.Body, surface: SurfaceId) => {
     body.material = mats[surface];
@@ -62,6 +101,14 @@ function containsCup(p: BoxPiece, def: HoleDef): boolean {
 }
 
 function buildPiece(piece: Piece, out: BuiltHole, addBody: (b: CANNON.Body, s: SurfaceId) => void) {
+  if (piece.type === 'track') {
+    buildTrack(piece, out, addBody);
+    return;
+  }
+  if (piece.type === 'zone') {
+    buildZone(piece, out);
+    return;
+  }
   if (piece.type === 'box') {
     const [w, h, d] = piece.size;
     const surface = piece.surface ?? (piece.role === 'floor' ? 'grass' : 'wall');
@@ -77,6 +124,7 @@ function buildPiece(piece: Piece, out: BuiltHole, addBody: (b: CANNON.Body, s: S
     mesh.receiveShadow = true;
     mesh.castShadow = piece.role === 'wall';
     out.group.add(mesh);
+    if (piece.role === 'floor') out.placeable.push(mesh);
   } else if (piece.type === 'bumper') {
     const surface = piece.surface ?? 'bumper';
     const body = new CANNON.Body({ mass: 0, shape: new CANNON.Cylinder(piece.radius, piece.radius, piece.height, 16) });
@@ -151,6 +199,7 @@ function buildCupFloor(p: BoxPiece, def: HoleDef, out: BuiltHole, addBody: (b: C
   mesh.position.y = y + h / 2 - h; // Oberkante = Bodenhöhe
   mesh.receiveShadow = true;
   out.group.add(mesh);
+  out.placeable.push(mesh);
 
   // Becher innen
   const liner = new THREE.Mesh(
@@ -183,4 +232,82 @@ function buildFlag(def: HoleDef, out: BuiltHole, realCup: boolean) {
   );
   flag.position.set(cx + 0.23, cy + 1.25, cz);
   out.group.add(pole, flag);
+}
+
+function buildTrack(piece: Extract<Piece, { type: 'track' }>, out: BuiltHole, addBody: (b: CANNON.Body, s: SurfaceId) => void) {
+  const meshes = buildTrackMeshes(piece);
+  for (const f of meshes.floors) {
+    const body = new CANNON.Body({ mass: 0, shape: new CANNON.Trimesh(f.positions, f.indices) });
+    addBody(body, f.surface);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(f.positions, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(f.colors, 3));
+    geo.setIndex(f.indices);
+    geo.computeVertexNormals();
+    const color = f.surface === 'grass' ? 0xffffff : SURFACES[f.surface].color;
+    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, vertexColors: f.surface === 'grass', side: THREE.DoubleSide }));
+    mesh.receiveShadow = true;
+    out.group.add(mesh);
+    out.placeable.push(mesh);
+  }
+  for (const w of meshes.walls) {
+    const body = new CANNON.Body({ mass: 0, shape: new CANNON.Trimesh(w.physPositions, w.physIndices) });
+    addBody(body, 'wall');
+    out.bouncy.add(body);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(w.visPositions, 3));
+    geo.setIndex(w.visIndices);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: SURFACES.wall.color, side: THREE.DoubleSide }));
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    out.group.add(mesh);
+  }
+}
+
+function buildZone(z: ZonePiece, out: BuiltHole) {
+  const normal = new THREE.Vector3(...z.normal).normalize();
+  const q = new THREE.Quaternion()
+    .setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal)
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), z.yaw));
+  const center = new THREE.Vector3(...z.pos);
+  out.zones.push({
+    effect: z.effect,
+    surface: z.surface ? SURFACES[z.surface] : undefined,
+    center,
+    inv: q.clone().invert(),
+    dir: new THREE.Vector3(0, 0, -1).applyQuaternion(q),
+    halfW: z.size[0] / 2,
+    halfD: z.size[1] / 2,
+  });
+  const group = new THREE.Group();
+  group.position.copy(center).addScaledVector(normal, 0.015);
+  group.quaternion.copy(q);
+  const plate = new THREE.Mesh(
+    new THREE.PlaneGeometry(z.size[0], z.size[1]).rotateX(-Math.PI / 2),
+    new THREE.MeshLambertMaterial({ color: z.color, transparent: true, opacity: 0.92, polygonOffset: true, polygonOffsetFactor: -2 }),
+  );
+  plate.receiveShadow = true;
+  group.add(plate);
+  if (z.effect === 'boost') {
+    // Pfeile in Schubrichtung
+    const arrow = new THREE.Shape();
+    arrow.moveTo(0, 0.45);
+    arrow.lineTo(0.45, -0.05);
+    arrow.lineTo(0.2, -0.05);
+    arrow.lineTo(0.2, -0.4);
+    arrow.lineTo(-0.2, -0.4);
+    arrow.lineTo(-0.2, -0.05);
+    arrow.lineTo(-0.45, -0.05);
+    arrow.closePath();
+    for (const off of [-0.6, 0.5]) {
+      const m = new THREE.Mesh(
+        new THREE.ShapeGeometry(arrow).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -4 }),
+      );
+      m.position.set(0, 0.005, off);
+      group.add(m);
+    }
+  }
+  out.group.add(group);
 }

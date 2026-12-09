@@ -1,6 +1,8 @@
 import './style.css';
 import { COURSES, DEFAULT_COURSE, getCourse, type CourseDef } from './course';
 import { CLASSIC } from './course/classic';
+import { applyItem, ITEMS, randomOffer } from './course/items';
+import type { ItemType, PlacedItem } from './course/types';
 import { Game, MAX_STROKES } from './game';
 import {
   getDirectory,
@@ -38,8 +40,18 @@ let course: CourseDef = getCourse(DEFAULT_COURSE);
 let COURSE = course.holes;
 function setCourse(id: string | undefined) {
   course = getCourse(id);
-  COURSE = course.holes;
+  // Party-Modus: dieselbe Bahn mehrmals hintereinander
+  COURSE = course.party ? Array.from({ length: course.party.rounds }, () => course.holes[0]) : course.holes;
 }
+
+// ---------- Party-Modus (Gegenstände platzieren) ----------
+const BUILD_TIME = 40;
+let phase: 'play' | 'build' = 'play';
+let items: PlacedItem[] = [];
+let buildRound = 0;
+let buildStartedAt = 0;
+let myPlaced = false;
+const placedBy = new Set<string>();
 const holeTime = () => COURSE[holeIndex]?.timeLimit ?? 120;
 const holeMax = () => COURSE[holeIndex]?.maxStrokes ?? MAX_STROKES;
 const SHOWCASE = CLASSIC.holes[2];
@@ -68,6 +80,10 @@ game.showcase(SHOWCASE);
 
 function show(screen: Screen) {
   setPaused(false);
+  if (screen !== 'hud') {
+    $('build').hidden = true;
+    document.body.classList.remove('building');
+  }
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== screen);
   document.body.classList.toggle('playing', screen === 'hud');
   if (screen === 'browse') watchDirectory();
@@ -231,7 +247,18 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
       onRoomChanged();
     },
     onStart: (ids) => startGame(ids),
-    onHole: (i) => inGame && participants.includes(myId) && beginHole(i),
+    onHole: (i, list) => {
+      if (!inGame || !participants.includes(myId)) return;
+      if (list) items = list;
+      beginHole(i);
+    },
+    onBuild: (r) => inGame && participants.includes(myId) && beginBuild(r),
+    onPlace: (owner, item) => {
+      if (!inGame) return;
+      if (item) placeItem(item);
+      else placedBy.add(owner);
+      renderBuild();
+    },
     onFinish: () => {
       if (!inGame || !participants.includes(myId)) return;
       fillMissing(holeIndex);
@@ -340,7 +367,9 @@ function renderLobby() {
 
   const c = getCourse(meta?.mode);
   const par = c.holes.reduce((a, h) => a + h.par, 0);
-  $('course-summary').innerHTML = `<b>${escapeHtml(c.name)}</b>: ${escapeHtml(c.description)}<br>${c.holes.length} ${c.holes.length === 1 ? 'Bahn' : 'Bahnen'} &middot; Par ${par}`;
+  $('course-summary').innerHTML = c.party
+    ? `<b>${escapeHtml(c.name)}</b>: ${escapeHtml(c.description)}<br>${c.party.rounds} Runden &middot; Par ${c.holes[0].par} pro Runde`
+    : `<b>${escapeHtml(c.name)}</b>: ${escapeHtml(c.description)}<br>${c.holes.length} ${c.holes.length === 1 ? 'Bahn' : 'Bahnen'} &middot; Par ${par}`;
 
   const start = $<HTMLButtonElement>('start');
   start.hidden = !room.isHost;
@@ -401,6 +430,7 @@ function startGame(ids: string[]) {
   show('hud');
   scores.clear();
   liveStrokes.clear();
+  items = [];
   game.setBallColor(myColor);
   beginHole(0);
 }
@@ -418,8 +448,84 @@ function fillMissing(hole: number) {
   }
 }
 
+/** Nächstes Loch bzw. nächste Runde starten (Party-Modus: erst Bau-Phase) */
+function advance(next: number) {
+  if (course.party) {
+    room?.startBuild(next);
+    beginBuild(next);
+  } else {
+    room?.nextHole(next);
+    beginHole(next);
+  }
+}
+
+function beginBuild(round: number) {
+  if (round > holeIndex) fillMissing(holeIndex);
+  phase = 'build';
+  buildRound = round;
+  buildStartedAt = performance.now();
+  myPlaced = false;
+  placedBy.clear();
+  advancing = false;
+  setSpectate(null);
+  $('wait-info').hidden = true;
+  game.loadHole(COURSE[round]);
+  game.setItems(items);
+  document.body.classList.add('building');
+  $('hole-info').textContent = `Runde ${round + 1}/${COURSE.length} · Bau-Phase`;
+  // Drei zufällige Gegenstände zur Auswahl
+  const offers = $('build-offers');
+  offers.innerHTML = '';
+  for (const type of randomOffer(3)) {
+    const b = document.createElement('button');
+    b.className = 'offer';
+    b.innerHTML = `<b>${ITEMS[type].name}</b><small>${ITEMS[type].description}</small>`;
+    b.onclick = () => pickItem(type);
+    offers.appendChild(b);
+  }
+  $('build').hidden = false;
+  renderBuild();
+}
+
+function pickItem(type: ItemType) {
+  $('build-offers').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.textContent?.startsWith(ITEMS[type].name) ?? false));
+  $('build-hint').textContent = 'Linksklick: abstellen · Q/E: drehen · WASD: Kamera bewegen · Rechte Maustaste: umschauen · Mausrad: Zoom';
+  game.startBuild(type, ({ pos, normal, yaw }) => {
+    const item: PlacedItem = { id: crypto.randomUUID(), type, pos, normal, yaw, owner: myId };
+    myPlaced = true;
+    room?.sendPlace(myId, item);
+    placeItem(item);
+    if (type === 'bomb') toast('Bumm!', true);
+    renderBuild();
+    if (!isMulti()) setTimeout(() => inGame && phase === 'build' && beginHole(buildRound), 900);
+  });
+}
+
+function placeItem(item: PlacedItem) {
+  items = applyItem(items, item);
+  placedBy.add(item.owner);
+  game.setItems(items);
+}
+
+function renderBuild() {
+  if (phase !== 'build') return;
+  const active = activePlayers();
+  const done = active.filter((p) => placedBy.has(p.id)).length;
+  $('build-title').textContent = myPlaced ? 'Gegenstand steht!' : `Runde ${buildRound + 1}: Stell einen Gegenstand auf`;
+  $('build-offers').hidden = myPlaced;
+  $('build-hint').hidden = myPlaced;
+  $('build-wait').hidden = !myPlaced || !isMulti();
+  $('build-wait').textContent = `Warte auf die anderen (${done}/${active.length}) …`;
+  if (!myPlaced && !$('build-offers').querySelector('.active'))
+    $('build-hint').textContent = 'Wähle einen Gegenstand. Gegenstände bleiben liegen, bis eine Bombe sie wegräumt.';
+}
+
 function beginHole(i: number) {
   if (inGame && i > holeIndex) fillMissing(holeIndex);
+  phase = 'play';
+  game.startBuild(null);
+  document.body.classList.remove('building');
+  $('build').hidden = true;
   holeIndex = i;
   myDone = false;
   myStrokes = 0;
@@ -429,7 +535,10 @@ function beginHole(i: number) {
   setSpectate(null);
   const h = COURSE[i];
   game.loadHole(h);
-  $('hole-info').textContent = `Loch ${i + 1}/${COURSE.length} · ${h.name} · Par ${h.par}`;
+  game.setItems(items);
+  $('hole-info').textContent = course.party
+    ? `Runde ${i + 1}/${COURSE.length} · ${h.name} · Par ${h.par}`
+    : `Loch ${i + 1}/${COURSE.length} · ${h.name} · Par ${h.par}`;
   $('stroke-info').textContent = 'Schläge: 0';
   $('timer').hidden = !isMulti();
   $('wait-info').hidden = true;
@@ -446,7 +555,7 @@ function holeDone(strokes: number, timeout = false) {
   if (!isMulti()) {
     setTimeout(() => {
       if (!inGame) return;
-      if (holeIndex + 1 < COURSE.length) beginHole(holeIndex + 1);
+      if (holeIndex + 1 < COURSE.length) advance(holeIndex + 1);
       else finish();
     }, 1800);
     return;
@@ -477,7 +586,12 @@ function updateWaiting() {
 
 // Timer und Host-Logik (Weiterschalten, wenn alle fertig sind)
 setInterval(() => {
-  if (!inGame || !isMulti()) return;
+  if (!inGame) return;
+  if (phase === 'build') {
+    buildTick();
+    return;
+  }
+  if (!isMulti()) return;
   const elapsed = (performance.now() - holeStartedAt) / 1000;
   const left = Math.max(0, holeTime() - elapsed);
   const t = $('timer');
@@ -497,8 +611,7 @@ setInterval(() => {
       setTimeout(() => {
         if (!inGame || !room) return;
         if (holeIndex + 1 < COURSE.length) {
-          room.nextHole(holeIndex + 1);
-          beginHole(holeIndex + 1);
+          advance(holeIndex + 1);
         } else {
           room.finish();
           fillMissing(holeIndex);
@@ -508,6 +621,36 @@ setInterval(() => {
     }
   }
 }, 250);
+
+function buildTick() {
+  const elapsed = (performance.now() - buildStartedAt) / 1000;
+  const left = Math.max(0, BUILD_TIME - elapsed);
+  const t = $('timer');
+  t.hidden = false;
+  t.textContent = `0:${String(Math.ceil(left)).padStart(2, '0')}`;
+  t.classList.toggle('urgent', left <= 10);
+  // Zeit um: wer nichts platziert hat, setzt diese Runde aus
+  if (!myPlaced && left <= 0) {
+    myPlaced = true;
+    game.startBuild(null);
+    room?.sendPlace(myId, null);
+    placedBy.add(myId);
+    toast('Zeit um', true);
+    renderBuild();
+    if (!isMulti()) beginHole(buildRound);
+  }
+  if (isMulti() && room?.isHost && !advancing) {
+    const all = activePlayers().every((p) => placedBy.has(p.id));
+    if (all || elapsed > BUILD_TIME + 4) {
+      advancing = true;
+      setTimeout(() => {
+        if (!inGame || !room || phase !== 'build') return;
+        room.nextHole(buildRound, items);
+        beginHole(buildRound);
+      }, 1200);
+    }
+  }
+}
 
 // ---------- Zuschauermodus ----------
 
@@ -542,6 +685,8 @@ window.addEventListener('keydown', (e) => {
 
 function finish() {
   inGame = false;
+  phase = 'play';
+  game.startBuild(null);
   setSpectate(null);
   publishListing();
   const mine = scores.get(myId) ?? [];
@@ -648,4 +793,15 @@ window.addEventListener('keydown', (e) => {
 if (!linkCode || !onlineAvailable) show('home');
 
 // Entwickler-Hilfe: ?debug in der URL → in der Konsole cp.loadHole(2) usw.
-if (params.has('debug')) Object.assign(window, { cp: { loadHole: beginHole, game, holeDone, state: () => ({ holeIndex, myDone, spectating, participants }) } });
+if (params.has('debug')) Object.assign(window, { cp: {
+      loadHole: beginHole,
+      game,
+      holeDone,
+      state: () => ({ holeIndex, myDone, spectating, participants, phase, items: items.length }),
+      place: (type: ItemType, pos: [number, number, number]) => {
+        pickItem(type);
+        const b = (game as unknown as { build: { onPlace: (p: unknown) => void } }).build;
+        game.startBuild(null);
+        b.onPlace({ pos, normal: [0, 1, 0], yaw: 0 });
+      },
+    } });
