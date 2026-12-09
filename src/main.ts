@@ -1,6 +1,6 @@
 import './style.css';
 import { COURSE } from './courses';
-import { Game } from './game';
+import { Game, MAX_STROKES } from './game';
 import {
   getDirectory,
   onlineAvailable,
@@ -32,11 +32,24 @@ let holeIndex = 0;
 let players: PlayerInfo[] = [];
 /** scores[playerId][hole] = Schläge */
 const scores = new Map<string, number[]>();
+const HOLE_TIME = 120; // Sekunden pro Loch im Multiplayer
+/** Spieler, die beim Start der Runde dabei waren */
+let participants: string[] = [];
+let myStrokes = 0;
+let myDone = false;
+let holeStartedAt = 0;
+let advancing = false;
+/** Aktuelle Schlagzahl der Mitspieler (für den Zuschauermodus) */
+const liveStrokes = new Map<string, number>();
+let spectating: string | null = null;
 
 const game = new Game($('stage'), myColor, {
-  onStroke: (n) => ($('stroke-info').textContent = `Schläge: ${n}`),
+  onStroke: (n) => {
+    myStrokes = n;
+    $('stroke-info').textContent = `Schläge: ${n}`;
+  },
   onPower: (p) => ($('power-fill').style.width = `${p * 100}%`),
-  onBallMove: (p) => room?.sendBall({ id: myId, hole: holeIndex, p }),
+  onBallMove: (p) => room?.sendBall({ id: myId, hole: holeIndex, p, strokes: myStrokes }),
   onSunk: (n) => holeDone(n),
 });
 game.showcase(COURSE[2]);
@@ -191,11 +204,16 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
       players = list;
       onRoomChanged();
     },
-    onStart: () => startGame(),
+    onStart: (ids) => startGame(ids),
+    onHole: (i) => inGame && participants.includes(myId) && beginHole(i),
+    onFinish: () => inGame && participants.includes(myId) && finish(),
     onBall: (s) => {
       const p = players.find((x) => x.id === s.id);
       if (!p) return;
-      game.setGhost(s.id, p.color, inGame && s.hole === holeIndex ? s.p : null);
+      liveStrokes.set(s.id, s.strokes);
+      const done = scores.get(s.id)?.[s.hole] != null;
+      game.setGhost(s.id, p.color, inGame && s.hole === holeIndex && !done ? s.p : null);
+      if (spectating === s.id) renderSpectate();
     },
     onScore: (s) => setScore(s.id, s.hole, s.strokes),
   });
@@ -308,8 +326,9 @@ $('copy-link').onclick = async () => {
 };
 
 $('start').onclick = () => {
-  room?.start();
-  startGame();
+  const ids = players.map((p) => p.id);
+  room?.start(ids);
+  startGame(ids);
 };
 
 // Einladungslink geöffnet?
@@ -330,41 +349,152 @@ $('solo').onclick = () => {
   if (!requireName()) return;
   leaveRoom();
   players = [me()];
-  startGame();
+  startGame([myId]);
 };
 
-function startGame() {
+const isMulti = () => !!room && participants.length > 1;
+/** Mitspieler, die noch in der Lobby sind und an der Runde teilnehmen */
+const activePlayers = () => players.filter((p) => participants.includes(p.id));
+
+function startGame(ids: string[]) {
+  participants = ids.length ? ids : [myId];
+  if (!participants.includes(myId)) {
+    // Während einer laufenden Runde beigetreten: zuschauen geht noch nicht, also in der Lobby warten
+    $('lobby-hint').textContent = 'Eine Runde läuft gerade. Du bist bei der nächsten dabei.';
+    return;
+  }
   inGame = true;
   publishListing();
   show('hud');
   scores.clear();
+  liveStrokes.clear();
   game.setBallColor(myColor);
-  loadHole(0);
+  beginHole(0);
 }
 
-function loadHole(i: number) {
+function beginHole(i: number) {
   holeIndex = i;
+  myDone = false;
+  myStrokes = 0;
+  advancing = false;
+  holeStartedAt = performance.now();
+  liveStrokes.clear();
+  setSpectate(null);
   const h = COURSE[i];
   game.loadHole(h);
   $('hole-info').textContent = `Loch ${i + 1}/${COURSE.length} · ${h.name} · Par ${h.par}`;
   $('stroke-info').textContent = 'Schläge: 0';
+  $('timer').hidden = !isMulti();
+  $('wait-info').hidden = true;
   renderBoard();
 }
 
-function holeDone(strokes: number) {
+function holeDone(strokes: number, timeout = false) {
+  if (myDone) return;
+  myDone = true;
   const par = COURSE[holeIndex].par;
   setScore(myId, holeIndex, strokes);
   room?.sendScore({ id: myId, hole: holeIndex, strokes });
-  toast(strokes === 1 ? 'Hole in One!' : scoreName(strokes - par));
+  toast(timeout ? 'Zeit abgelaufen' : strokes === 1 ? 'Hole in One!' : strokes >= MAX_STROKES ? 'Zu viele Schläge' : scoreName(strokes - par));
+  if (!isMulti()) {
+    setTimeout(() => {
+      if (!inGame) return;
+      if (holeIndex + 1 < COURSE.length) beginHole(holeIndex + 1);
+      else finish();
+    }, 1800);
+    return;
+  }
+  // Multiplayer: warten, bis alle fertig sind, solange anderen zuschauen
   setTimeout(() => {
-    if (!inGame) return;
-    if (holeIndex + 1 < COURSE.length) loadHole(holeIndex + 1);
-    else finish();
-  }, 1800);
+    if (!inGame || !myDone) return;
+    const next = stillPlaying()[0];
+    if (next) setSpectate(next.id);
+    updateWaiting();
+  }, 1500);
 }
+
+/** Wer hat das aktuelle Loch noch nicht beendet? */
+function stillPlaying() {
+  return activePlayers().filter((p) => p.id !== myId && scores.get(p.id)?.[holeIndex] == null);
+}
+
+function updateWaiting() {
+  if (!inGame || !myDone || !isMulti()) return;
+  const left = stillPlaying();
+  const info = $('wait-info');
+  info.hidden = left.length === 0;
+  info.textContent = left.length === 1 ? `Warte auf ${left[0].name} …` : `Warte auf ${left.length} Spieler …`;
+  if (spectating && !left.some((p) => p.id === spectating)) setSpectate(left[0]?.id ?? null);
+  else if (!spectating && left.length) setSpectate(left[0].id);
+}
+
+// Timer und Host-Logik (Weiterschalten, wenn alle fertig sind)
+setInterval(() => {
+  if (!inGame || !isMulti()) return;
+  const elapsed = (performance.now() - holeStartedAt) / 1000;
+  const left = Math.max(0, HOLE_TIME - elapsed);
+  const t = $('timer');
+  t.textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+  t.classList.toggle('urgent', left <= 15);
+
+  if (!myDone && left <= 0) {
+    game.forceFinish();
+    holeDone(MAX_STROKES, true);
+  }
+
+  if (room?.isHost && !advancing) {
+    const allDone = activePlayers().every((p) => scores.get(p.id)?.[holeIndex] != null);
+    // Sicherheitsnetz, falls jemand hängt: kurz nach Ablauf der Zeit trotzdem weiter
+    if (allDone || elapsed > HOLE_TIME + 8) {
+      advancing = true;
+      setTimeout(() => {
+        if (!inGame || !room) return;
+        if (holeIndex + 1 < COURSE.length) {
+          room.nextHole(holeIndex + 1);
+          beginHole(holeIndex + 1);
+        } else {
+          room.finish();
+          finish();
+        }
+      }, 2500);
+    }
+  }
+}, 250);
+
+// ---------- Zuschauermodus ----------
+
+function setSpectate(id: string | null) {
+  spectating = id;
+  game.spectate(id);
+  renderSpectate();
+}
+
+function renderSpectate() {
+  const bar = $('spectate');
+  const p = players.find((x) => x.id === spectating);
+  bar.hidden = !p;
+  if (!p) return;
+  $('spectate-name').innerHTML = `<span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}`;
+  $('spectate-strokes').textContent = `Schläge: ${liveStrokes.get(p.id) ?? 0}`;
+}
+
+function cycleSpectate(dir: number) {
+  const list = stillPlaying();
+  if (!list.length) return;
+  const i = list.findIndex((p) => p.id === spectating);
+  setSpectate(list[(i + dir + list.length) % list.length].id);
+}
+$('spec-prev').onclick = () => cycleSpectate(-1);
+$('spec-next').onclick = () => cycleSpectate(1);
+window.addEventListener('keydown', (e) => {
+  if (!spectating || paused) return;
+  if (e.key === 'q' || e.key === 'Q') cycleSpectate(-1);
+  if (e.key === 'e' || e.key === 'E') cycleSpectate(1);
+});
 
 function finish() {
   inGame = false;
+  setSpectate(null);
   publishListing();
   const mine = scores.get(myId) ?? [];
   if (room) saveRound(room.code, myName(), mine);
@@ -374,8 +504,9 @@ function finish() {
 }
 
 $('again').onclick = () => {
-  room?.start();
-  startGame();
+  const ids = room ? players.map((p) => p.id) : [myId];
+  room?.start(ids);
+  startGame(ids);
 };
 $('to-menu').onclick = () => {
   if (room) {
@@ -389,7 +520,9 @@ function setScore(id: string, hole: number, strokes: number) {
   const arr = scores.get(id) ?? [];
   arr[hole] = strokes;
   scores.set(id, arr);
+  if (id !== myId && hole === holeIndex) game.setGhost(id, '#fff', null);
   renderBoard();
+  updateWaiting();
 }
 
 function scoreName(diff: number) {
@@ -400,7 +533,7 @@ function scoreName(diff: number) {
 function renderBoard() {
   const head = `<tr><th></th>${COURSE.map((_, i) => `<th>${i + 1}</th>`).join('')}<th>Gesamt</th></tr>`;
   const par = `<tr class="par"><td>Par</td>${COURSE.map((h) => `<td>${h.par}</td>`).join('')}<td>${COURSE.reduce((a, h) => a + h.par, 0)}</td></tr>`;
-  const rows = players
+  const rows = (inGame && participants.length ? players.filter((p) => participants.includes(p.id)) : players)
     .map((p) => {
       const s = scores.get(p.id) ?? [];
       const total = s.reduce((a, b) => a + (b ?? 0), 0);
@@ -410,7 +543,7 @@ function renderBoard() {
     .map(
       ({ p, s, total }) =>
         `<tr${p.id === myId ? ' class="me"' : ''}><td><span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}</td>${COURSE.map(
-          (_, i) => `<td>${s[i] ?? (i === holeIndex && p.id === myId ? '·' : '')}</td>`,
+          (_, i) => `<td>${s[i] ?? (i === holeIndex && inGame ? '·' : '')}</td>`,
         ).join('')}<td><b>${total}</b></td></tr>`,
     )
     .join('');
@@ -467,4 +600,4 @@ window.addEventListener('keydown', (e) => {
 if (!linkCode || !onlineAvailable) show('home');
 
 // Entwickler-Hilfe: ?debug in der URL → in der Konsole cp.loadHole(2) usw.
-if (params.has('debug')) Object.assign(window, { cp: { loadHole, game } });
+if (params.has('debug')) Object.assign(window, { cp: { loadHole: beginHole, game, holeDone, state: () => ({ holeIndex, myDone, spectating, participants }) } });

@@ -146,14 +146,27 @@
     <section id="hud" class="hidden">
       <div class="top">
         <span id="hole-info"></span>
-        <span id="stroke-info"></span>
+        <div class="top-right">
+          <span id="stroke-info"></span>
+          <span id="timer" hidden>2:00</span>
+        </div>
+      </div>
+      <div id="wait-info" hidden></div>
+      <div id="spectate" hidden>
+        <button id="spec-prev" class="spec-arrow" aria-label="Vorheriger Spieler">&lsaquo;</button>
+        <div class="spec-body">
+          <span class="field-label">Zuschauen</span>
+          <span id="spectate-name"></span>
+          <span id="spectate-strokes"></span>
+        </div>
+        <button id="spec-next" class="spec-arrow" aria-label="Nächster Spieler">&rsaquo;</button>
       </div>
       <div id="board" class="hidden"></div>
       <div class="power"><div id="power-fill"></div></div>
       <button id="menu-btn" class="menu-btn" aria-label="Menü">
         <span></span><span></span><span></span>
       </button>
-      <div class="help">Linke Maustaste halten: Umschauen &middot; Rechte Maustaste halten: Aufladen und Zielen, loslassen: Schlag &middot; Linksklick oder Esc: Schlag abbrechen &middot; Tab: Punkte &middot; Esc: Menü</div>
+      <div class="help">Linke Maustaste halten: Aufladen und Zielen, loslassen: Schlag &middot; Rechte Maustaste halten: Umschauen &middot; Rechtsklick oder Esc: Schlag abbrechen &middot; Tab: Punkte &middot; Esc: Menü</div>
     </section>
 
     <!-- Pausenmenü -->
@@ -166,10 +179,11 @@
       <div class="controls">
         <span class="field-label">Steuerung</span>
         <dl>
-          <dt>Linke Maustaste halten</dt><dd>Umschauen</dd>
-          <dt>Rechte Maustaste halten</dt><dd>Schlag aufladen: nach unten ziehen = Kraft, seitlich = Richtung</dd>
-          <dt>Rechte Maustaste loslassen</dt><dd>Schlagen</dd>
-          <dt>Linksklick / Esc beim Aufladen</dt><dd>Schlag abbrechen</dd>
+          <dt>Linke Maustaste halten</dt><dd>Schlag aufladen: nach unten ziehen = Kraft, seitlich = Richtung</dd>
+          <dt>Linke Maustaste loslassen</dt><dd>Schlagen</dd>
+          <dt>Rechtsklick / Esc beim Aufladen</dt><dd>Schlag abbrechen</dd>
+          <dt>Rechte Maustaste halten</dt><dd>Umschauen</dd>
+          <dt>Q / E</dt><dd>Zuschauen: Spieler wechseln</dd>
           <dt>A / D</dt><dd>Kamera drehen (beim Aufladen: Richtung)</dd>
           <dt>Mausrad</dt><dd>Zoom</dd>
           <dt>Tab</dt><dd>Punktetabelle</dd>

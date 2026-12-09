@@ -6,7 +6,7 @@ const BALL_R = 0.12;
 const CUP_R = 0.27;
 const MAX_SPEED = 14;
 const STOP_SPEED = 0.09;
-const MAX_STROKES = 10;
+export const MAX_STROKES = 10;
 const ROLL_DECEL = 1.1; // konstanter Rollwiderstand (m/s²)
 
 export interface GameEvents {
@@ -46,6 +46,7 @@ export class Game {
   private slowTime = 0;
 
   private menuMode = false;
+  private spectateId: string | null = null;
   private menuAngle = 0;
   private menuCenter = new THREE.Vector3();
   /** Blickrichtung der Kamera */
@@ -137,6 +138,21 @@ export class Game {
   private materials: { floor: CANNON.Material; wall: CANNON.Material };
 
   // ---------- Bahn laden ----------
+
+  /** Loch beenden, ohne eingelocht zu haben (z.B. Zeit abgelaufen) */
+  forceFinish() {
+    this.cancelCharge();
+    this.sunk = true;
+    this.moving = false;
+    this.ball.velocity.setZero();
+    this.ballMesh.visible = false;
+    this.aimArrow.visible = false;
+  }
+
+  /** Kamera folgt dem Ball eines Mitspielers (null = eigener Ball) */
+  spectate(id: string | null) {
+    this.spectateId = id;
+  }
 
   setBallColor(color: string) {
     (this.ballMesh.material as THREE.MeshStandardMaterial).color.set(color);
@@ -240,6 +256,7 @@ export class Game {
     this.strokes = 0;
     this.sunk = false;
     this.sinkAnim = 0;
+    this.spectateId = null;
     this.ballMesh.visible = true;
     this.placeBall(new CANNON.Vec3(def.start[0], def.start[1] + BALL_R + 0.01, def.start[2]));
     const dx = def.cup[0] - def.start[0];
@@ -322,9 +339,9 @@ export class Game {
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
       if (this.paused || this.menuMode) return;
-      // Während des Aufladens bricht ein Linksklick den Schuss ab
+      // Während des Aufladens bricht ein Rechtsklick den Schuss ab
       if (this.drag === 'charge') {
-        if (e.button === 0) this.cancelCharge();
+        if (e.button === 2) this.cancelCharge();
         return;
       }
       if (this.drag !== 'none') return;
@@ -333,8 +350,8 @@ export class Game {
       if (e.pointerType === 'touch') {
         const b = this.ballOnScreen();
         mode = Math.hypot(e.clientX - b.x, e.clientY - b.y) < 90 && this.canShoot() ? 'charge' : 'look';
-      } else if (e.button === 0) mode = 'look';
-      else if (e.button === 2 && this.canShoot()) mode = 'charge';
+      } else if (e.button === 2) mode = 'look';
+      else if (e.button === 0 && this.canShoot()) mode = 'charge';
       if (!mode) return;
 
       el.setPointerCapture(e.pointerId);
@@ -348,8 +365,8 @@ export class Game {
     });
     el.addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.dragPointer || this.drag === 'none') return;
-      // Linke Taste zusätzlich gedrückt (Akkord-Klick) → Aufladen abbrechen
-      if (this.drag === 'charge' && e.pointerType === 'mouse' && e.buttons & 1) {
+      // Rechte Taste zusätzlich gedrückt (Akkord-Klick) → Aufladen abbrechen
+      if (this.drag === 'charge' && e.pointerType === 'mouse' && e.buttons & 2) {
         this.cancelCharge();
         return;
       }
@@ -488,7 +505,7 @@ export class Game {
         this.lastRest.copy(p);
         if (this.strokes >= MAX_STROKES) {
           this.sunk = true;
-          this.ev.onSunk(this.strokes + 1);
+          this.ev.onSunk(MAX_STROKES);
         }
       }
     }
@@ -512,7 +529,8 @@ export class Game {
   }
 
   private updateCamera(dt: number) {
-    const target = this.ballMesh.position;
+    const ghost = this.spectateId ? this.ghosts.get(this.spectateId) : undefined;
+    const target = ghost && ghost.mesh.visible ? ghost.mesh.position : this.ballMesh.position;
     const desired = new THREE.Vector3(
       target.x + Math.sin(this.yaw) * this.camDist * Math.cos(this.pitch),
       target.y + this.camDist * Math.sin(this.pitch) + 0.3,

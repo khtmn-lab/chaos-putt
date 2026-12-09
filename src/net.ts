@@ -33,6 +33,7 @@ export interface BallState {
   id: string;
   hole: number;
   p: [number, number, number];
+  strokes: number;
 }
 
 export interface ScoreMsg {
@@ -43,7 +44,9 @@ export interface ScoreMsg {
 
 type Handlers = {
   onPlayers: (players: PlayerInfo[]) => void;
-  onStart: () => void;
+  onStart: (participants: string[]) => void;
+  onHole: (index: number) => void;
+  onFinish: () => void;
   onBall: (s: BallState) => void;
   onScore: (s: ScoreMsg) => void;
 };
@@ -74,7 +77,9 @@ export class Room {
         this.players = list;
         this.h.onPlayers(list);
       })
-      .on('broadcast', { event: 'start' }, () => this.h.onStart())
+      .on('broadcast', { event: 'start' }, ({ payload }) => this.h.onStart(payload.participants ?? []))
+      .on('broadcast', { event: 'hole' }, ({ payload }) => this.h.onHole(payload.index))
+      .on('broadcast', { event: 'finish' }, () => this.h.onFinish())
       .on('broadcast', { event: 'ball' }, ({ payload }) => this.h.onBall(payload as BallState))
       .on('broadcast', { event: 'score' }, ({ payload }) => this.h.onScore(payload as ScoreMsg));
   }
@@ -107,8 +112,16 @@ export class Room {
     await this.channel.track(this.me);
   }
 
-  start() {
-    this.channel.send({ type: 'broadcast', event: 'start', payload: {} });
+  start(participants: string[]) {
+    this.channel.send({ type: 'broadcast', event: 'start', payload: { participants } });
+  }
+
+  nextHole(index: number) {
+    this.channel.send({ type: 'broadcast', event: 'hole', payload: { index } });
+  }
+
+  finish() {
+    this.channel.send({ type: 'broadcast', event: 'finish', payload: {} });
   }
 
   sendBall(s: BallState) {

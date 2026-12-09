@@ -8,12 +8,14 @@ Physik-Minigolf für dich und deine Freunde, direkt im Browser. Alle spielen gle
 
 | Aktion | Maus / Touch | Tastatur |
 | --- | --- | --- |
-| Umschauen | linke Maustaste halten und ziehen | A / D oder ← / → |
-| Schlagen | rechte Maustaste halten: nach unten = Kraft, seitlich = Richtung; loslassen = Schlag | |
-| Schlag abbrechen | Linksklick beim Aufladen | Esc |
+| Umschauen | rechte Maustaste halten und ziehen | A / D oder ← / → |
+| Schlagen | linke Maustaste halten: nach unten = Kraft, seitlich = Richtung; loslassen = Schlag | |
+| Schlag abbrechen | Rechtsklick beim Aufladen | Esc |
 | Menü (Verlassen) | Menü-Button oben | Esc |
 | Zoom | Mausrad | |
 | Punkte-Tabelle | | Tab |
+
+Im Multiplayer spielen alle jedes Loch gleichzeitig, weiter geht es erst, wenn alle fertig sind. Pro Loch gibt es 2 Minuten, danach zählen 10 Schläge. Wer fertig ist, schaut den anderen zu (Q/E wechselt den Spieler).
 
 Fällt der Ball von der Bahn, kommt er zurück an die letzte Stelle (+1 Strafschlag). Nach 10 Schlägen ist das Loch vorbei.
 
