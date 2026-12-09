@@ -170,3 +170,5 @@ tr.me td { color: var(--accent-2); }
 #spectate-strokes { color: var(--muted); font-weight: 700; font-size: 0.9rem; }
 .spec-arrow { width: 40px; height: 52px; border-radius: 12px; background: var(--chip); font-size: 1.8rem; font-weight: 800; line-height: 1; }
 .spec-arrow:hover { background: rgba(255, 255, 255, 0.16); }
+
+.segmented.stacked { grid-auto-flow: row; }

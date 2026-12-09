@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import type { HoleDef } from './courses';
+import type { HoleDef, SurfaceId } from './course';
+import { buildHole, CUP_DEPTH, CUP_R, type SurfaceMaterials } from './course/build';
+import { SURFACES, type Surface } from './course/surfaces';
 
 const BALL_R = 0.12;
-const CUP_R = 0.27;
 const MAX_SPEED = 14;
 const STOP_SPEED = 0.09;
 export const MAX_STROKES = 10;
-const ROLL_DECEL = 1.1; // konstanter Rollwiderstand (m/s²)
 
 export interface GameEvents {
   onStroke: (strokes: number) => void;
@@ -30,6 +30,11 @@ export class Game {
   private holeGroup = new THREE.Group();
   private holeBodies: CANNON.Body[] = [];
   private spinners: { body: CANNON.Body; mesh: THREE.Object3D }[] = [];
+  private surfaceOf = new Map<CANNON.Body, Surface>();
+  private bouncy = new Set<CANNON.Body>();
+  private realCup = false;
+  private sun: THREE.DirectionalLight;
+  private surfaceMats: SurfaceMaterials;
 
   private ball: CANNON.Body;
   private ballMesh: THREE.Mesh;
@@ -79,8 +84,9 @@ export class Game {
     this.scene.background = new THREE.Color(0x8fd3ff);
     this.scene.fog = new THREE.Fog(0x8fd3ff, 25, 70);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x447744, 1.3));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+    const sun = (this.sun = new THREE.DirectionalLight(0xffffff, 2.2));
     sun.position.set(6, 12, 4);
+    this.scene.add(sun.target);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const s = 14;
@@ -101,17 +107,19 @@ export class Game {
     this.world.allowSleep = false;
     (this.world.solver as CANNON.GSSolver).iterations = 12;
     const ballMat = new CANNON.Material('ball');
-    const floorMat = new CANNON.Material('floor');
-    const wallMat = new CANNON.Material('wall');
-    this.world.addContactMaterial(new CANNON.ContactMaterial(ballMat, floorMat, { friction: 0.08, restitution: 0.15 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(ballMat, wallMat, { friction: 0.02, restitution: 0.75 }));
-    this.materials = { floor: floorMat, wall: wallMat };
+    // Für jeden Untergrund ein eigenes Material mit Reibung und Abprall gegenüber dem Ball
+    this.surfaceMats = {} as SurfaceMaterials;
+    for (const [id, surf] of Object.entries(SURFACES) as [SurfaceId, Surface][]) {
+      const m = new CANNON.Material(id);
+      this.surfaceMats[id] = m;
+      this.world.addContactMaterial(new CANNON.ContactMaterial(ballMat, m, { friction: surf.friction, restitution: surf.restitution }));
+    }
 
     this.ball = new CANNON.Body({
       mass: 0.05,
       shape: new CANNON.Sphere(BALL_R),
       material: ballMat,
-      linearDamping: 0.12,
+      linearDamping: 0.04,
       angularDamping: 0.5,
     });
     this.world.addBody(this.ball);
@@ -135,7 +143,6 @@ export class Game {
     this.renderer.setAnimationLoop(() => this.tick());
   }
 
-  private materials: { floor: CANNON.Material; wall: CANNON.Material };
 
   // ---------- Bahn laden ----------
 
@@ -165,6 +172,7 @@ export class Game {
     this.ballMesh.visible = false;
     this.aimArrow.visible = false;
     this.menuCenter.set((def.start[0] + def.cup[0]) / 2, 0, (def.start[2] + def.cup[2]) / 2);
+    this.ball.position.set(0, -50, 0);
   }
 
   loadHole(def: HoleDef) {
@@ -175,82 +183,15 @@ export class Game {
     this.spinners = [];
     this.holeGroup.clear();
 
-    const floorMat = new THREE.MeshLambertMaterial({ color: 0x3fbf5f });
-    const wallMat = new THREE.MeshLambertMaterial({ color: 0xf2a541 });
-    const bumperMat = new THREE.MeshLambertMaterial({ color: 0xe8465a });
-    const spinMat = new THREE.MeshLambertMaterial({ color: 0x7a5cff });
-
-    for (const b of def.boxes) {
-      const [w, h, d] = b.size;
-      const body = new CANNON.Body({
-        mass: 0,
-        shape: new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, d / 2)),
-        material: b.kind === 'floor' ? this.materials.floor : this.materials.wall,
-      });
-      body.position.set(...b.pos);
-      if (b.rot) body.quaternion.setFromEuler(...b.rot);
-      this.addBody(body);
-
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), b.kind === 'floor' ? floorMat : wallMat);
-      mesh.position.set(...b.pos);
-      if (b.rot) mesh.rotation.set(...b.rot);
-      mesh.receiveShadow = true;
-      mesh.castShadow = b.kind === 'wall';
-      this.holeGroup.add(mesh);
-    }
-
-    for (const c of def.bumpers) {
-      const body = new CANNON.Body({
-        mass: 0,
-        shape: new CANNON.Cylinder(c.radius, c.radius, c.height, 16),
-        material: this.materials.wall,
-      });
-      body.position.set(c.pos[0], c.pos[1] + c.height / 2, c.pos[2]);
-      this.addBody(body);
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(c.radius, c.radius, c.height, 24), bumperMat);
-      mesh.position.copy(body.position as unknown as THREE.Vector3);
-      mesh.castShadow = true;
-      this.holeGroup.add(mesh);
-    }
-
-    for (const s of def.spinners) {
-      const body = new CANNON.Body({
-        type: CANNON.Body.KINEMATIC,
-        mass: 0,
-        material: this.materials.wall,
-      });
-      body.addShape(new CANNON.Box(new CANNON.Vec3(s.length / 2, 0.15, 0.08)));
-      body.position.set(s.pos[0], s.pos[1] + 0.15, s.pos[2]);
-      body.angularVelocity.set(0, s.speed, 0);
-      this.addBody(body);
-      const mesh = new THREE.Group();
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(s.length, 0.3, 0.16), spinMat);
-      bar.castShadow = true;
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.5, 16), spinMat);
-      mesh.add(bar, hub);
-      this.holeGroup.add(mesh);
-      this.spinners.push({ body, mesh });
-    }
-
-    // Loch + Fahne
+    const built = buildHole(def, this.surfaceMats);
+    for (const b of built.bodies) this.world.addBody(b);
+    this.holeBodies = built.bodies;
+    this.spinners = built.spinners;
+    this.surfaceOf = built.surfaceOf;
+    this.bouncy = built.bouncy;
+    this.realCup = built.realCup;
+    this.holeGroup.add(built.group);
     this.cup.set(...def.cup);
-    const cupMesh = new THREE.Mesh(
-      new THREE.CircleGeometry(CUP_R, 32),
-      new THREE.MeshBasicMaterial({ color: 0x111111 }),
-    );
-    cupMesh.rotation.x = -Math.PI / 2;
-    cupMesh.position.set(def.cup[0], def.cup[1] + 0.003, def.cup[2]);
-    const pole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.02, 0.02, 1.4, 8),
-      new THREE.MeshLambertMaterial({ color: 0xffffff }),
-    );
-    pole.position.set(def.cup[0], def.cup[1] + 0.7, def.cup[2]);
-    const flag = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.45, 0.28),
-      new THREE.MeshLambertMaterial({ color: 0xff3355, side: THREE.DoubleSide }),
-    );
-    flag.position.set(def.cup[0] + 0.23, def.cup[1] + 1.25, def.cup[2]);
-    this.holeGroup.add(cupMesh, pole, flag);
 
     // Ball auf den Start
     this.strokes = 0;
@@ -261,15 +202,10 @@ export class Game {
     this.placeBall(new CANNON.Vec3(def.start[0], def.start[1] + BALL_R + 0.01, def.start[2]));
     const dx = def.cup[0] - def.start[0];
     const dz = def.cup[2] - def.start[2];
-    this.yaw = Math.atan2(-dx, -dz);
+    this.yaw = def.startYaw ?? Math.atan2(-dx, -dz);
     this.aimYaw = this.yaw;
     this.cancelCharge();
     for (const g of this.ghosts.values()) g.mesh.visible = false;
-  }
-
-  private addBody(b: CANNON.Body) {
-    this.world.addBody(b);
-    this.holeBodies.push(b);
   }
 
   private placeBall(p: CANNON.Vec3) {
@@ -403,11 +339,13 @@ export class Game {
 
   private shoot(power: number) {
     // Leichter Ball: schon wenig Kraft bringt ihn gut ins Rollen
-    const speed = power * 8 + power * power * MAX_SPEED * 0.55;
+    const speed = (power * 8 + power * power * MAX_SPEED * 0.55) * 0.8;
     const dir = new THREE.Vector3(-Math.sin(this.aimYaw), 0, -Math.cos(this.aimYaw));
     // Kamera schaut nach dem Schlag in Schussrichtung
     this.yaw = this.aimYaw;
     this.ball.velocity.set(dir.x * speed, 0, dir.z * speed);
+    // Ball startet direkt rollend (statt rutschend), so geht keine Energie durchs Anrutschen verloren
+    this.ball.angularVelocity.set((dir.z * speed) / BALL_R, 0, (-dir.x * speed) / BALL_R);
     this.lastRest.copy(this.ball.position);
     this.moving = true;
     this.slowTime = 0;
@@ -442,11 +380,13 @@ export class Game {
     }
 
     if (this.hole && !this.sunk) {
+      const before = this.ball.velocity.clone();
       this.world.step(1 / 120, dt, 8);
+      this.applyBounce(before);
       this.updateBall(dt);
     } else if (this.sunk) {
       this.sinkAnim = Math.min(1, this.sinkAnim + dt * 3);
-      this.ballMesh.position.lerp(new THREE.Vector3(this.cup.x, this.cup.y - BALL_R * 2, this.cup.z), this.sinkAnim);
+      this.ballMesh.position.lerp(new THREE.Vector3(this.cup.x, this.cup.y - CUP_DEPTH + BALL_R, this.cup.z), this.sinkAnim);
     }
 
     for (const s of this.spinners) {
@@ -473,39 +413,58 @@ export class Game {
       return;
     }
 
-    // Im Loch?
+    // Im Loch? Mit echtem Loch muss der Ball wirklich hineinfallen.
     const dx = p.x - this.cup.x;
     const dz = p.z - this.cup.z;
+    const dist = Math.hypot(dx, dz);
     const horiz = Math.hypot(v.x, v.z);
-    if (Math.hypot(dx, dz) < CUP_R - BALL_R * 0.3 && Math.abs(p.y - (this.cup.y + BALL_R)) < 0.2 && horiz < 5) {
+    const inCup = this.realCup
+      ? dist < CUP_R && p.y < this.cup.y - BALL_R * 0.4
+      : dist < CUP_R - BALL_R * 0.3 && Math.abs(p.y - (this.cup.y + BALL_R)) < 0.2 && horiz < 5;
+    if (inCup) {
       this.sunk = true;
       this.moving = false;
+      this.aimArrow.visible = false;
       this.ev.onSunk(this.strokes);
       return;
     }
-    // Leichter Sog zum Loch, damit knappe Putts fallen
-    const dist = Math.hypot(dx, dz);
-    if (dist < CUP_R * 1.6 && horiz < 2.5) {
-      v.x -= (dx / dist) * dt * 2.5;
-      v.z -= (dz / dist) * dt * 2.5;
+    // Ganz leichter Sog am Lochrand, damit knappe, langsame Putts fallen
+    if (dist < CUP_R * 1.3 && dist > 0.001 && horiz < 1.2 && Math.abs(p.y - this.cup.y - BALL_R) < 0.05) {
+      v.x -= (dx / dist) * dt * 1.5;
+      v.z -= (dz / dist) * dt * 1.5;
+    }
+
+    // Untergrund unter dem Ball bestimmt den Rollwiderstand (in der Luft: keiner)
+    const ground = this.groundSurface();
+    const speed = v.length();
+    if (ground && this.moving && speed > 0.001) {
+      const k = Math.max(0, speed - ground.rollDecel * dt) / speed;
+      v.x *= k;
+      v.z *= k;
+      if (v.y > 0) v.y *= k;
+    }
+    // Auf dem Boden rollt der Ball immer sauber (kein Rutschen). So behält er nach Banden
+    // seinen Schwung, statt dass alter Drall ihn abbremst.
+    if (ground) this.ball.angularVelocity.set(v.z / BALL_R, 0, -v.x / BALL_R);
+
+    // Liegt der Ball still und wird wieder bewegt (Hang, Mühle), zählt er wieder als rollend
+    if (!this.moving && speed > 0.4) {
+      this.moving = true;
+      this.slowTime = 0;
+      this.cancelCharge();
     }
 
     if (this.moving) {
-      const speed = v.length();
-      if (speed > 0.001) {
-        const k = Math.max(0, speed - ROLL_DECEL * dt) / speed;
-        v.x *= k;
-        v.z *= k;
-      }
       this.slowTime = speed < STOP_SPEED ? this.slowTime + dt : 0;
       if (this.slowTime > 0.35) {
         v.setZero();
         this.ball.angularVelocity.setZero();
         this.moving = false;
         this.lastRest.copy(p);
-        if (this.strokes >= MAX_STROKES) {
+        const max = this.hole?.maxStrokes ?? MAX_STROKES;
+        if (this.strokes >= max) {
           this.sunk = true;
-          this.ev.onSunk(MAX_STROKES);
+          this.ev.onSunk(max);
         }
       }
     }
@@ -528,6 +487,58 @@ export class Game {
     }
   }
 
+  /**
+   * Abprall an Banden selbst berechnen: Die Physik-Engine schluckt bei so leichten Bällen
+   * viel Energie. Hier wird die Geschwindigkeit sauber an der Bande gespiegelt.
+   */
+  private applyBounce(before: CANNON.Vec3) {
+    for (const c of this.world.contacts) {
+      let other: CANNON.Body;
+      let n: CANNON.Vec3; // zeigt von der Bande zum Ball
+      if (c.bi === this.ball) {
+        other = c.bj;
+        n = c.ni.negate();
+      } else if (c.bj === this.ball) {
+        other = c.bi;
+        n = c.ni.clone();
+      } else continue;
+      if (Math.abs(n.y) > 0.5 || !this.bouncy.has(other)) continue; // nur Banden, kein Boden
+      const surf = this.surfaceOf.get(other);
+      if (!surf) continue;
+      n.y = 0;
+      n.normalize();
+      const vn = before.dot(n);
+      if (vn > -0.2) continue; // bewegt sich nicht auf die Bande zu
+      // v' = v - (1 + e) * (v·n) * n, Höhe bleibt wie von der Physik berechnet
+      const e = surf.restitution;
+      const vy = this.ball.velocity.y;
+      const v = this.ball.velocity.set(before.x - (1 + e) * vn * n.x, vy, before.z - (1 + e) * vn * n.z);
+      // Drall passend zur neuen Richtung, sonst bremst der alte Drall den Ball am Boden ab
+      this.ball.angularVelocity.set(v.z / BALL_R, 0, -v.x / BALL_R);
+      return;
+    }
+  }
+
+  /** Untergrund, auf dem der Ball gerade liegt (Kontakt mit nach oben zeigender Normale) */
+  private groundSurface(): Surface | null {
+    let best: Surface | null = null;
+    for (const c of this.world.contacts) {
+      let other: CANNON.Body;
+      let ny: number;
+      if (c.bi === this.ball) {
+        other = c.bj;
+        ny = -c.ni.y; // ni zeigt von bi nach bj
+      } else if (c.bj === this.ball) {
+        other = c.bi;
+        ny = c.ni.y;
+      } else continue;
+      if (ny < 0.35) continue;
+      const s = this.surfaceOf.get(other);
+      if (s && (!best || s.rollDecel > best.rollDecel)) best = s;
+    }
+    return best;
+  }
+
   private updateCamera(dt: number) {
     const ghost = this.spectateId ? this.ghosts.get(this.spectateId) : undefined;
     const target = ghost && ghost.mesh.visible ? ghost.mesh.position : this.ballMesh.position;
@@ -538,6 +549,9 @@ export class Game {
     );
     this.camera.position.lerp(desired, Math.min(1, dt * 8));
     this.camera.lookAt(target.x, target.y + 0.2, target.z);
+    // Sonne (und Schatten) wandern mit, damit auch lange Bahnen Schatten haben
+    this.sun.position.set(target.x + 6, target.y + 12, target.z + 4);
+    this.sun.target.position.copy(target);
   }
 
   private resize() {

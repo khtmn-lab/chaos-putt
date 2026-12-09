@@ -8,6 +8,8 @@ export const onlineAvailable = supabase !== null;
 
 export interface LobbyMeta {
   name: string;
+  /** Modus/Kurs-ID, siehe src/course/index.ts */
+  mode: string;
   isPublic: boolean;
   maxPlayers: number;
 }
@@ -158,7 +160,7 @@ export class Directory {
       const byCode = new Map<string, LobbyListing>();
       for (const metas of Object.values(state)) {
         const m = metas[0];
-        if (m && m.code) byCode.set(m.code, { code: m.code, name: m.name, host: m.host, players: m.players, maxPlayers: m.maxPlayers, isPublic: true, inGame: m.inGame });
+        if (m && m.code) byCode.set(m.code, { code: m.code, name: m.name, mode: m.mode, host: m.host, players: m.players, maxPlayers: m.maxPlayers, isPublic: true, inGame: m.inGame });
       }
       this.listings = [...byCode.values()].sort((a, b) => Number(a.inGame) - Number(b.inGame) || b.players - a.players);
       this.onChange(this.listings);

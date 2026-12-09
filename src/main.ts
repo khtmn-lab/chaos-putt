@@ -1,5 +1,6 @@
 import './style.css';
-import { COURSE } from './courses';
+import { COURSES, DEFAULT_COURSE, getCourse, type CourseDef } from './course';
+import { CLASSIC } from './course/classic';
 import { Game, MAX_STROKES } from './game';
 import {
   getDirectory,
@@ -15,7 +16,7 @@ import {
 const COLORS = ['#ff4d6d', '#4dabff', '#ffd23f', '#5ee07a', '#c77dff', '#ff8c42', '#ffffff', '#3de0d0'];
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const SCREENS = ['home', 'browse', 'create', 'code', 'lobby', 'hud', 'end'] as const;
+const SCREENS = ['home', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end'] as const;
 let paused = false;
 type Screen = (typeof SCREENS)[number];
 
@@ -32,7 +33,16 @@ let holeIndex = 0;
 let players: PlayerInfo[] = [];
 /** scores[playerId][hole] = Schläge */
 const scores = new Map<string, number[]>();
-const HOLE_TIME = 120; // Sekunden pro Loch im Multiplayer
+/** Aktueller Modus/Kurs */
+let course: CourseDef = getCourse(DEFAULT_COURSE);
+let COURSE = course.holes;
+function setCourse(id: string | undefined) {
+  course = getCourse(id);
+  COURSE = course.holes;
+}
+const holeTime = () => COURSE[holeIndex]?.timeLimit ?? 120;
+const holeMax = () => COURSE[holeIndex]?.maxStrokes ?? MAX_STROKES;
+const SHOWCASE = CLASSIC.holes[2];
 /** Spieler, die beim Start der Runde dabei waren */
 let participants: string[] = [];
 let myStrokes = 0;
@@ -52,7 +62,7 @@ const game = new Game($('stage'), myColor, {
   onBallMove: (p) => room?.sendBall({ id: myId, hole: holeIndex, p, strokes: myStrokes }),
   onSunk: (n) => holeDone(n),
 });
-game.showcase(COURSE[2]);
+game.showcase(SHOWCASE);
 
 // ---------- Navigation ----------
 
@@ -140,7 +150,7 @@ function renderListings(list: LobbyListing[]) {
     li.innerHTML = `
       <div class="info">
         <div class="title">${escapeHtml(l.name)}</div>
-        <div class="meta">Host: ${escapeHtml(l.host)} &middot; ${l.inGame ? 'Spiel läuft' : 'Wartet auf Spieler'}</div>
+        <div class="meta">${escapeHtml(getCourse(l.mode).name)} &middot; Host: ${escapeHtml(l.host)} &middot; ${l.inGame ? 'Spiel läuft' : 'Wartet auf Spieler'}</div>
       </div>
       <span class="count">${l.players}/${l.maxPlayers}</span>`;
     const btn = document.createElement('button');
@@ -170,9 +180,25 @@ function segmented(id: string): () => string {
 const getVisibility = segmented('visibility');
 const getMaxPlayers = segmented('max-players');
 
+// Modus-Auswahl (Lobby erstellen und Solo) aus der Kursliste aufbauen
+function renderModes(id: string) {
+  const box = $(id);
+  box.innerHTML = Object.values(COURSES)
+    .map(
+      (c, i) =>
+        `<button data-value="${c.id}" class="${i === 0 ? 'active' : ''}"><b>${escapeHtml(c.name)}</b><small>${escapeHtml(c.description)}</small></button>`,
+    )
+    .join('');
+  return segmented(id);
+}
+const getMode = renderModes('mode');
+const getSoloMode = renderModes('solo-mode');
+let soloMode = DEFAULT_COURSE;
+
 $('create-confirm').onclick = () => {
   const meta: LobbyMeta = {
     name: $<HTMLInputElement>('lobby-name').value.trim() || `${myName()}s Lobby`,
+    mode: getMode(),
     isPublic: getVisibility() === 'public',
     maxPlayers: Number(getMaxPlayers()),
   };
@@ -263,7 +289,7 @@ function leaveRoom() {
 
 $('leave').onclick = () => {
   leaveRoom();
-  game.showcase(COURSE[2]);
+  game.showcase(SHOWCASE);
   show('home');
 };
 
@@ -312,8 +338,9 @@ function renderLobby() {
   }
   $('lobby-players').innerHTML = slots.join('');
 
-  const par = COURSE.reduce((a, h) => a + h.par, 0);
-  $('course-summary').innerHTML = `${COURSE.length} Bahnen &middot; Par ${par}<br>${COURSE.map((h) => escapeHtml(h.name)).join(', ')}`;
+  const c = getCourse(meta?.mode);
+  const par = c.holes.reduce((a, h) => a + h.par, 0);
+  $('course-summary').innerHTML = `<b>${escapeHtml(c.name)}</b>: ${escapeHtml(c.description)}<br>${c.holes.length} ${c.holes.length === 1 ? 'Bahn' : 'Bahnen'} &middot; Par ${par}`;
 
   const start = $<HTMLButtonElement>('start');
   start.hidden = !room.isHost;
@@ -349,8 +376,9 @@ if (linkCode && onlineAvailable) {
 
 // ---------- Spiel ----------
 
-$('solo').onclick = () => {
+$('solo-start').onclick = () => {
   if (!requireName()) return;
+  soloMode = getSoloMode();
   leaveRoom();
   players = [me()];
   startGame([myId]);
@@ -367,6 +395,7 @@ function startGame(ids: string[]) {
     $('lobby-hint').textContent = 'Eine Runde läuft gerade. Du bist bei der nächsten dabei.';
     return;
   }
+  setCourse(room ? room.meta?.mode : soloMode);
   inGame = true;
   publishListing();
   show('hud');
@@ -383,9 +412,9 @@ function fillMissing(hole: number) {
     if (scores.get(id)?.[hole] != null) continue;
     if (id === myId) {
       myDone = true;
-      room?.sendScore({ id, hole, strokes: MAX_STROKES });
+      room?.sendScore({ id, hole, strokes: COURSE[hole]?.maxStrokes ?? MAX_STROKES });
     }
-    setScore(id, hole, MAX_STROKES);
+    setScore(id, hole, COURSE[hole]?.maxStrokes ?? MAX_STROKES);
   }
 }
 
@@ -413,7 +442,7 @@ function holeDone(strokes: number, timeout = false) {
   const par = COURSE[holeIndex].par;
   setScore(myId, holeIndex, strokes);
   room?.sendScore({ id: myId, hole: holeIndex, strokes });
-  toast(timeout ? 'Zeit abgelaufen' : strokes === 1 ? 'Hole in One!' : strokes >= MAX_STROKES ? 'Zu viele Schläge' : scoreName(strokes - par));
+  toast(timeout ? 'Zeit abgelaufen' : strokes === 1 ? 'Hole in One!' : strokes >= holeMax() ? 'Zu viele Schläge' : scoreName(strokes - par));
   if (!isMulti()) {
     setTimeout(() => {
       if (!inGame) return;
@@ -450,20 +479,20 @@ function updateWaiting() {
 setInterval(() => {
   if (!inGame || !isMulti()) return;
   const elapsed = (performance.now() - holeStartedAt) / 1000;
-  const left = Math.max(0, HOLE_TIME - elapsed);
+  const left = Math.max(0, holeTime() - elapsed);
   const t = $('timer');
   t.textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
   t.classList.toggle('urgent', left <= 15);
 
   if (!myDone && left <= 0) {
     game.forceFinish();
-    holeDone(MAX_STROKES, true);
+    holeDone(holeMax(), true);
   }
 
   if (room?.isHost && !advancing) {
     const allDone = activePlayers().every((p) => scores.get(p.id)?.[holeIndex] != null);
     // Sicherheitsnetz, falls jemand hängt: kurz nach Ablauf der Zeit trotzdem weiter
-    if (allDone || elapsed > HOLE_TIME + 8) {
+    if (allDone || elapsed > holeTime() + 8) {
       advancing = true;
       setTimeout(() => {
         if (!inGame || !room) return;
@@ -532,7 +561,7 @@ $('to-menu').onclick = () => {
     show('lobby');
     renderLobby();
   } else show('home');
-  game.showcase(COURSE[2]);
+  game.showcase(SHOWCASE);
 };
 
 function setScore(id: string, hole: number, strokes: number) {
@@ -600,7 +629,7 @@ $('resume').onclick = () => setPaused(false);
 $('leave-game').onclick = () => {
   leaveRoom();
   inGame = false;
-  game.showcase(COURSE[2]);
+  game.showcase(SHOWCASE);
   show('home');
 };
 

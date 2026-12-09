@@ -36,9 +36,38 @@ Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast f
 
 ## Aufbau
 
-- `src/courses.ts` – alle Bahnen als Daten (Böden, Wände, Rampen, Bumper, Drehmühlen). Neue Bahnen einfach hier anhängen.
-- `src/game.ts` – Three.js-Grafik, cannon-es-Physik, Steuerung, Kamera.
-- `src/net.ts` – Räume über Supabase Realtime, Runden speichern.
-- `src/main.ts` – Menü, Lobby, Punkte, Spielablauf.
+- `src/course/` – alles rund um Bahnen:
+  - `types.ts` – Datenformat (Bauteile, Bahn, Modus)
+  - `builder.ts` – Bausteine: `floor`, `wall`, `walls`, `straight` (auch Rampen), `arc` (Kurven), `halfpipe`, `bumper`, `spinner`
+  - `surfaces.ts` – Untergründe mit Grip, Abprall und Rollwiderstand (`grass`, `wall`, `bumper`, `rubber`, `ice`, `sand`)
+  - `build.ts` – baut aus der Beschreibung Physik und Grafik, inklusive echtem Loch im Boden
+  - `classic.ts`, `chaos.ts` – die Modi; `index.ts` – Liste aller Modi
+- `src/game.ts` – Ball, Physik-Schleife, Steuerung, Kamera, Zuschauen.
+- `src/net.ts` – Räume über Supabase Realtime, öffentliche Lobby-Liste, Runden speichern.
+- `src/main.ts` – Menüs, Lobby, Ablauf, Timer, Punkte.
+
+## Bahnen bauen
+
+Eine Bahn ist eine Liste von Bauteilen. Beispiel:
+
+```ts
+{
+  name: 'Meine Bahn',
+  par: 3,
+  start: [0, 0, 6],
+  cup: [0, 0, -6],              // muss auf einer flachen Bodenplatte liegen
+  pieces: [
+    ...straight([0, 0, 8], [0, 0, -2]),                       // gerade, mit Banden
+    ...straight([0, 0, -2], [0, 1, -6], { walls: 'none' }),   // Rampe ohne Banden
+    ...arc(5, -6, 5, Math.PI, Math.PI * 1.5, 1),              // Rechtskurve
+    floor(-2, -9, 2, -6, 0, 'ice'),                           // Eisplatte
+    bumper(0, 0, -3),
+  ],
+  timeLimit: 180,   // optional, Sekunden im Multiplayer
+  maxStrokes: 12,   // optional
+}
+```
+
+Neuen Untergrund anlegen: Eintrag in `surfaces.ts` ergänzen. Neuen Modus anlegen: Datei in `src/course/` und in `index.ts` eintragen, er erscheint dann automatisch in der Modus-Auswahl.
 
 Zum Testen einzelner Bahnen: `?debug` an die URL hängen und in der Browser-Konsole `cp.loadHole(3)` aufrufen.

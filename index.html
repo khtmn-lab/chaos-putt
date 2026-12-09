@@ -43,7 +43,7 @@
           <span class="action-title">Mit Code beitreten</span>
           <span class="action-text">Code von Freunden eingeben</span>
         </button>
-        <button class="action" id="solo">
+        <button class="action" data-go="solo">
           <span class="action-title">Solo üben</span>
           <span class="action-text">Alle Bahnen allein spielen</span>
         </button>
@@ -77,6 +77,10 @@
         <input id="lobby-name" maxlength="24" autocomplete="off" />
       </div>
       <div class="field">
+        <span class="field-label">Modus</span>
+        <div class="segmented stacked" id="mode"></div>
+      </div>
+      <div class="field">
         <span class="field-label">Sichtbarkeit</span>
         <div class="segmented" id="visibility">
           <button data-value="public" class="active">
@@ -97,6 +101,19 @@
         </div>
       </div>
       <button id="create-confirm" class="btn btn-primary btn-large">Lobby erstellen</button>
+    </section>
+
+    <!-- Solo -->
+    <section id="solo" class="screen sheet hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="home" aria-label="Zurück">&larr;</button>
+        <h2>Solo üben</h2>
+      </div>
+      <div class="field">
+        <span class="field-label">Modus</span>
+        <div class="segmented stacked" id="solo-mode"></div>
+      </div>
+      <button id="solo-start" class="btn btn-primary btn-large">Los geht's</button>
     </section>
 
     <!-- Mit Code beitreten -->
