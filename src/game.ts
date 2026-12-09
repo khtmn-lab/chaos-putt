@@ -45,6 +45,9 @@ export class Game {
   private moving = false;
   private slowTime = 0;
 
+  private menuMode = false;
+  private menuAngle = 0;
+  private menuCenter = new THREE.Vector3();
   private yaw = 0;
   private camDist = 3.2;
   private charging = false;
@@ -128,7 +131,21 @@ export class Game {
 
   // ---------- Bahn laden ----------
 
+  setBallColor(color: string) {
+    (this.ballMesh.material as THREE.MeshStandardMaterial).color.set(color);
+  }
+
+  /** Bahn als langsam umkreiste Kulisse hinter dem Menü zeigen */
+  showcase(def: HoleDef) {
+    this.loadHole(def);
+    this.menuMode = true;
+    this.ballMesh.visible = false;
+    this.aimArrow.visible = false;
+    this.menuCenter.set((def.start[0] + def.cup[0]) / 2, 0, (def.start[2] + def.cup[2]) / 2);
+  }
+
   loadHole(def: HoleDef) {
+    this.menuMode = false;
     this.hole = def;
     for (const b of this.holeBodies) this.world.removeBody(b);
     this.holeBodies = [];
@@ -271,7 +288,7 @@ export class Game {
   // ---------- Eingabe ----------
 
   private canShoot() {
-    return !!this.hole && !this.moving && !this.sunk;
+    return !!this.hole && !this.menuMode && !this.moving && !this.sunk;
   }
 
   private bindInput() {
@@ -333,6 +350,20 @@ export class Game {
 
     if (this.keys.has('a') || this.keys.has('arrowleft')) this.yaw += dt * 1.8;
     if (this.keys.has('d') || this.keys.has('arrowright')) this.yaw -= dt * 1.8;
+
+    if (this.menuMode) {
+      this.menuAngle += dt * 0.12;
+      for (const s of this.spinners) s.body.quaternion.setFromEuler(0, (this.menuAngle * 10) % (Math.PI * 2), 0);
+      const c = this.menuCenter;
+      this.camera.position.set(c.x + Math.sin(this.menuAngle) * 15, 8, c.z + Math.cos(this.menuAngle) * 15);
+      this.camera.lookAt(c.x, 0, c.z);
+      for (const s of this.spinners) {
+        s.mesh.position.copy(s.body.position as unknown as THREE.Vector3);
+        s.mesh.quaternion.copy(s.body.quaternion as unknown as THREE.Quaternion);
+      }
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
 
     if (this.hole && !this.sunk) {
       this.world.step(1 / 120, dt, 8);

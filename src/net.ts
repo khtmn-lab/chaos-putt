@@ -6,11 +6,27 @@ const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 export const supabase: SupabaseClient | null = url && key ? createClient(url, key) : null;
 export const onlineAvailable = supabase !== null;
 
+export interface LobbyMeta {
+  name: string;
+  isPublic: boolean;
+  maxPlayers: number;
+}
+
 export interface PlayerInfo {
   id: string;
   name: string;
   color: string;
   joinedAt: number;
+  /** Nur beim Host gesetzt: Einstellungen der Lobby */
+  lobby?: LobbyMeta;
+}
+
+/** Eintrag in der Liste öffentlicher Spiele */
+export interface LobbyListing extends LobbyMeta {
+  code: string;
+  host: string;
+  players: number;
+  inGame: boolean;
 }
 
 export interface BallState {
@@ -52,7 +68,7 @@ export class Room {
         const list: PlayerInfo[] = [];
         for (const metas of Object.values(state)) {
           const m = metas[0];
-          if (m) list.push({ id: m.id, name: m.name, color: m.color, joinedAt: m.joinedAt });
+          if (m) list.push({ id: m.id, name: m.name, color: m.color, joinedAt: m.joinedAt, lobby: m.lobby });
         }
         list.sort((a, b) => a.joinedAt - b.joinedAt);
         this.players = list;
@@ -80,6 +96,17 @@ export class Room {
     return this.players.length > 0 && this.players[0].id === this.me.id;
   }
 
+  /** Lobby-Einstellungen, wie sie der aktuelle Host veröffentlicht hat */
+  get meta(): LobbyMeta | undefined {
+    return this.players.find((p) => p.lobby)?.lobby ?? this.me.lobby;
+  }
+
+  /** Als neuer Host die Einstellungen übernehmen und veröffentlichen */
+  async claimMeta(meta: LobbyMeta) {
+    this.me = { ...this.me, lobby: meta };
+    await this.channel.track(this.me);
+  }
+
   start() {
     this.channel.send({ type: 'broadcast', event: 'start', payload: {} });
   }
@@ -95,6 +122,57 @@ export class Room {
   leave() {
     this.channel.unsubscribe();
   }
+}
+
+/**
+ * Verzeichnis öffentlicher Lobbys: ein gemeinsamer Presence-Kanal,
+ * in dem jeder Host einer öffentlichen Lobby seinen Eintrag hält.
+ */
+export class Directory {
+  private channel: RealtimeChannel;
+  private ready: Promise<void>;
+  private current: LobbyListing | null = null;
+  listings: LobbyListing[] = [];
+  onChange: (list: LobbyListing[]) => void = () => {};
+
+  constructor() {
+    if (!supabase) throw new Error('Supabase ist nicht konfiguriert');
+    this.channel = supabase.channel('lobby-directory', {
+      config: { presence: { key: crypto.randomUUID() } },
+    });
+    this.channel.on('presence', { event: 'sync' }, () => {
+      const state = this.channel.presenceState<LobbyListing>();
+      const byCode = new Map<string, LobbyListing>();
+      for (const metas of Object.values(state)) {
+        const m = metas[0];
+        if (m && m.code) byCode.set(m.code, { code: m.code, name: m.name, host: m.host, players: m.players, maxPlayers: m.maxPlayers, isPublic: true, inGame: m.inGame });
+      }
+      this.listings = [...byCode.values()].sort((a, b) => Number(a.inGame) - Number(b.inGame) || b.players - a.players);
+      this.onChange(this.listings);
+    });
+    this.ready = new Promise((resolve) => {
+      this.channel.subscribe((status) => {
+        if (status === 'SUBSCRIBED') resolve();
+      });
+    });
+  }
+
+  /** Eigene Lobby eintragen/aktualisieren oder mit null austragen */
+  async publish(listing: LobbyListing | null) {
+    await this.ready;
+    const same = JSON.stringify(listing) === JSON.stringify(this.current);
+    if (same) return;
+    this.current = listing;
+    if (listing) await this.channel.track(listing);
+    else await this.channel.untrack();
+  }
+}
+
+let directory: Directory | null = null;
+export function getDirectory(): Directory | null {
+  if (!supabase) return null;
+  directory ??= new Directory();
+  return directory;
 }
 
 export function randomRoomCode(): string {

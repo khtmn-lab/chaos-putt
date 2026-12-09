@@ -1,174 +1,351 @@
 import './style.css';
 import { COURSE } from './courses';
 import { Game } from './game';
-import { onlineAvailable, randomRoomCode, Room, saveRound, type PlayerInfo } from './net';
+import {
+  getDirectory,
+  onlineAvailable,
+  randomRoomCode,
+  Room,
+  saveRound,
+  type LobbyListing,
+  type LobbyMeta,
+  type PlayerInfo,
+} from './net';
 
 const COLORS = ['#ff4d6d', '#4dabff', '#ffd23f', '#5ee07a', '#c77dff', '#ff8c42', '#ffffff', '#3de0d0'];
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-
-const ui = {
-  menu: $('menu'),
-  lobby: $('lobby'),
-  hud: $('hud'),
-  end: $('end'),
-  name: $<HTMLInputElement>('name'),
-  code: $<HTMLInputElement>('code'),
-  colors: $('colors'),
-  menuError: $('menu-error'),
-  lobbyCode: $('lobby-code'),
-  lobbyPlayers: $('lobby-players'),
-  startBtn: $<HTMLButtonElement>('start'),
-  lobbyHint: $('lobby-hint'),
-  holeInfo: $('hole-info'),
-  strokeInfo: $('stroke-info'),
-  power: $('power-fill'),
-  toast: $('toast'),
-  board: $('board'),
-  endBoard: $('end-board'),
-};
+const SCREENS = ['home', 'browse', 'create', 'code', 'lobby', 'hud', 'end'] as const;
+type Screen = (typeof SCREENS)[number];
 
 // ---------- Zustand ----------
 
 const myId = crypto.randomUUID();
 let myColor = localStorage.getItem('cp-color') ?? COLORS[Math.floor(Math.random() * COLORS.length)];
-ui.name.value = localStorage.getItem('cp-name') ?? '';
+const nameInput = $<HTMLInputElement>('name');
+nameInput.value = localStorage.getItem('cp-name') ?? '';
 
 let room: Room | null = null;
-let game: Game | null = null;
+let inGame = false;
 let holeIndex = 0;
 let players: PlayerInfo[] = [];
 /** scores[playerId][hole] = Schläge */
 const scores = new Map<string, number[]>();
 
-// ---------- Farbwahl ----------
+const game = new Game($('stage'), myColor, {
+  onStroke: (n) => ($('stroke-info').textContent = `Schläge: ${n}`),
+  onPower: (p) => ($('power-fill').style.width = `${p * 100}%`),
+  onBallMove: (p) => room?.sendBall({ id: myId, hole: holeIndex, p }),
+  onSunk: (n) => holeDone(n),
+});
+game.showcase(COURSE[2]);
+
+// ---------- Navigation ----------
+
+function show(screen: Screen) {
+  for (const s of SCREENS) $(s).classList.toggle('hidden', s !== screen);
+  document.body.classList.toggle('playing', screen === 'hud');
+  if (screen === 'browse') watchDirectory();
+}
+
+document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
+  el.addEventListener('click', () => {
+    const target = el.dataset.go as Screen;
+    if (target !== 'home' && !requireName()) return;
+    if (target === 'create') $<HTMLInputElement>('lobby-name').value = `${myName()}s Lobby`;
+    show(target);
+    if (target === 'code') $<HTMLInputElement>('code-input').focus();
+  });
+});
+
+function myName() {
+  return nameInput.value.trim() || 'Spieler';
+}
+
+function requireName(): boolean {
+  if (nameInput.value.trim()) {
+    localStorage.setItem('cp-name', nameInput.value.trim());
+    $('home-error').textContent = '';
+    return true;
+  }
+  $('home-error').textContent = 'Bitte gib zuerst deinen Namen ein.';
+  nameInput.focus();
+  return false;
+}
+
+function me(lobby?: LobbyMeta): PlayerInfo {
+  return { id: myId, name: myName(), color: myColor, joinedAt: Date.now(), lobby };
+}
+
+// ---------- Profil ----------
 
 function renderColors() {
-  ui.colors.innerHTML = '';
+  const box = $('colors');
+  box.innerHTML = '';
   for (const c of COLORS) {
     const b = document.createElement('button');
     b.className = 'swatch' + (c === myColor ? ' active' : '');
     b.style.background = c;
+    b.setAttribute('aria-label', `Farbe ${c}`);
     b.onclick = () => {
       myColor = c;
       localStorage.setItem('cp-color', c);
+      game.setBallColor(c);
       renderColors();
     };
-    ui.colors.appendChild(b);
+    box.appendChild(b);
   }
 }
 renderColors();
 
 if (!onlineAvailable) {
-  document.querySelectorAll<HTMLElement>('.online-only').forEach((el) => (el.style.display = 'none'));
-  $('offline-note').style.display = 'block';
+  document.querySelectorAll<HTMLElement>('.online-only').forEach((el) => (el.hidden = true));
+  $('offline-note').hidden = false;
 }
 
-const params = new URLSearchParams(location.search);
-if (params.get('room')) ui.code.value = params.get('room')!.toUpperCase();
+// ---------- Öffentliche Lobbys ----------
 
-function me(): PlayerInfo {
-  const name = ui.name.value.trim() || 'Spieler';
-  localStorage.setItem('cp-name', name);
-  return { id: myId, name, color: myColor, joinedAt: Date.now() };
+let watching = false;
+function watchDirectory() {
+  const dir = getDirectory();
+  if (!dir || watching) return;
+  watching = true;
+  dir.onChange = renderListings;
+  renderListings(dir.listings);
 }
 
-function show(screen: 'menu' | 'lobby' | 'hud' | 'end') {
-  for (const s of ['menu', 'lobby', 'hud', 'end'] as const) ui[s].classList.toggle('hidden', s !== screen);
+function renderListings(list: LobbyListing[]) {
+  const ul = $('lobby-list');
+  $('lobby-empty').hidden = list.length > 0;
+  ul.innerHTML = '';
+  for (const l of list) {
+    const full = l.players >= l.maxPlayers;
+    const li = document.createElement('li');
+    li.className = 'lobby-item';
+    li.innerHTML = `
+      <div class="info">
+        <div class="title">${escapeHtml(l.name)}</div>
+        <div class="meta">Host: ${escapeHtml(l.host)} &middot; ${l.inGame ? 'Spiel läuft' : 'Wartet auf Spieler'}</div>
+      </div>
+      <span class="count">${l.players}/${l.maxPlayers}</span>`;
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-primary';
+    btn.textContent = full ? 'Voll' : l.inGame ? 'Läuft' : 'Beitreten';
+    btn.disabled = full || l.inGame;
+    btn.onclick = () => joinRoom(l.code);
+    li.appendChild(btn);
+    ul.appendChild(li);
+  }
 }
 
-// ---------- Menü ----------
+// Verzeichnis schon beim Laden verbinden, damit die Liste sofort da ist
+if (onlineAvailable) getDirectory();
 
-$('solo').onclick = () => {
-  const p = me();
-  players = [p];
-  startGame();
+// ---------- Lobby erstellen / beitreten ----------
+
+function segmented(id: string): () => string {
+  const box = $(id);
+  box.querySelectorAll('button').forEach((b) =>
+    b.addEventListener('click', () => {
+      box.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+    }),
+  );
+  return () => (box.querySelector('button.active') as HTMLElement).dataset.value!;
+}
+const getVisibility = segmented('visibility');
+const getMaxPlayers = segmented('max-players');
+
+$('create-confirm').onclick = () => {
+  const meta: LobbyMeta = {
+    name: $<HTMLInputElement>('lobby-name').value.trim() || `${myName()}s Lobby`,
+    isPublic: getVisibility() === 'public',
+    maxPlayers: Number(getMaxPlayers()),
+  };
+  joinRoom(randomRoomCode(), meta);
 };
 
-$('create').onclick = () => joinRoom(randomRoomCode());
-$('join').onclick = () => {
-  const code = ui.code.value.trim().toUpperCase();
-  if (code.length < 4) {
-    ui.menuError.textContent = 'Bitte einen Raumcode eingeben.';
+const codeInput = $<HTMLInputElement>('code-input');
+codeInput.addEventListener('input', () => (codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '')));
+codeInput.addEventListener('keydown', (e) => e.key === 'Enter' && $('code-join').click());
+$('code-join').onclick = () => {
+  const code = codeInput.value.trim();
+  if (code.length < 5) {
+    $('code-error').textContent = 'Der Code hat 5 Zeichen.';
     return;
   }
   joinRoom(code);
 };
 
-async function joinRoom(code: string) {
-  ui.menuError.textContent = '';
+async function joinRoom(code: string, meta?: LobbyMeta) {
+  if (!requireName()) {
+    show('home');
+    return;
+  }
+  $('code-error').textContent = '';
+  const r = new Room(code, me(meta), {
+    onPlayers: (list) => {
+      const gone = players.filter((p) => !list.some((l) => l.id === p.id));
+      for (const g of gone) game.removeGhost(g.id);
+      players = list;
+      onRoomChanged();
+    },
+    onStart: () => startGame(),
+    onBall: (s) => {
+      const p = players.find((x) => x.id === s.id);
+      if (!p) return;
+      game.setGhost(s.id, p.color, inGame && s.hole === holeIndex ? s.p : null);
+    },
+    onScore: (s) => setScore(s.id, s.hole, s.strokes),
+  });
   try {
-    room = new Room(code, me(), {
-      onPlayers: (list) => {
-        const gone = players.filter((p) => !list.some((l) => l.id === p.id));
-        for (const g of gone) game?.removeGhost(g.id);
-        players = list;
-        renderLobby();
-        renderBoard();
-      },
-      onStart: () => startGame(),
-      onBall: (s) => {
-        const p = players.find((x) => x.id === s.id);
-        if (!game || !p) return;
-        game.setGhost(s.id, p.color, s.hole === holeIndex ? s.p : null);
-      },
-      onScore: (s) => {
-        setScore(s.id, s.hole, s.strokes);
-      },
-    });
-    await room.join();
-    history.replaceState(null, '', `?room=${code}`);
-    show('lobby');
-    renderLobby();
+    await r.join();
   } catch (e) {
-    ui.menuError.textContent = (e as Error).message;
-    room = null;
+    $('code-error').textContent = (e as Error).message;
+    return;
+  }
+  room = r;
+
+  // Kurz warten, bis die Spielerliste da ist, dann prüfen, ob es die Lobby gibt und Platz ist
+  await new Promise((res) => setTimeout(res, 700));
+  if (room !== r) return;
+  const lobbyMeta = r.meta;
+  if (!meta && (!lobbyMeta || players.length <= 1)) {
+    leaveRoom();
+    $('code-error').textContent = 'Diese Lobby gibt es nicht (mehr).';
+    show('code');
+    return;
+  }
+  const myIndex = players.findIndex((p) => p.id === myId);
+  if (lobbyMeta && myIndex >= lobbyMeta.maxPlayers) {
+    leaveRoom();
+    $('code-error').textContent = 'Die Lobby ist leider voll.';
+    show('code');
+    return;
+  }
+
+  history.replaceState(null, '', `?room=${code}`);
+  show('lobby');
+  onRoomChanged();
+}
+
+function leaveRoom() {
+  room?.leave();
+  room = null;
+  players = [];
+  inGame = false;
+  getDirectory()?.publish(null);
+  history.replaceState(null, '', location.pathname);
+}
+
+$('leave').onclick = () => {
+  leaveRoom();
+  game.showcase(COURSE[2]);
+  show('home');
+};
+
+/** Wird bei jeder Änderung der Spielerliste aufgerufen */
+function onRoomChanged() {
+  if (!room) return;
+  // Host weg? Dann übernimmt der nächste die Einstellungen.
+  if (room.isHost && !room.me.lobby && room.meta) room.claimMeta(room.meta);
+  publishListing();
+  renderLobby();
+  renderBoard();
+}
+
+function publishListing() {
+  const dir = getDirectory();
+  if (!dir || !room) return;
+  const meta = room.meta;
+  if (room.isHost && meta?.isPublic) {
+    dir.publish({ ...meta, code: room.code, host: myName(), players: players.length, inGame });
+  } else {
+    dir.publish(null);
   }
 }
 
 function renderLobby() {
   if (!room) return;
-  ui.lobbyCode.textContent = room.code;
-  ui.lobbyPlayers.innerHTML = players
-    .map((p, i) => `<li><span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}${i === 0 ? ' 👑' : ''}</li>`)
-    .join('');
-  ui.startBtn.style.display = room.isHost ? '' : 'none';
-  ui.lobbyHint.textContent = room.isHost ? 'Du bist Host. Starte, wenn alle da sind.' : 'Warte, bis der Host startet …';
+  const meta = room.meta;
+  const max = meta?.maxPlayers ?? 8;
+  $('lobby-title').textContent = meta?.name ?? 'Lobby';
+  const badge = $('lobby-badge');
+  badge.textContent = meta?.isPublic ? 'Öffentlich' : 'Privat';
+  badge.classList.toggle('private', !meta?.isPublic);
+  $('lobby-code').textContent = room.code;
+  $('lobby-count').textContent = `(${players.length}/${max})`;
+
+  const slots: string[] = [];
+  for (let i = 0; i < max; i++) {
+    const p = players[i];
+    if (!p) {
+      slots.push('<li class="empty-slot">Freier Platz</li>');
+      continue;
+    }
+    slots.push(
+      `<li class="${p.id === myId ? 'me' : ''}"><span class="dot" style="background:${p.color}"></span><span class="name">${escapeHtml(p.name)}</span>${i === 0 ? '<span class="tag">Host</span>' : ''}</li>`,
+    );
+  }
+  $('lobby-players').innerHTML = slots.join('');
+
+  const par = COURSE.reduce((a, h) => a + h.par, 0);
+  $('course-summary').innerHTML = `${COURSE.length} Bahnen &middot; Par ${par}<br>${COURSE.map((h) => escapeHtml(h.name)).join(', ')}`;
+
+  const start = $<HTMLButtonElement>('start');
+  start.hidden = !room.isHost;
+  $('lobby-hint').textContent = room.isHost
+    ? players.length < 2
+      ? 'Lade Freunde ein oder starte direkt.'
+      : 'Alle bereit? Dann los.'
+    : `Warte, bis ${players[0]?.name ?? 'der Host'} das Spiel startet.`;
 }
 
 $('copy-link').onclick = async () => {
   await navigator.clipboard.writeText(location.href);
-  toast('Einladungslink kopiert!');
+  toast('Einladungslink kopiert', true);
 };
 
-ui.startBtn.onclick = () => {
+$('start').onclick = () => {
   room?.start();
   startGame();
 };
 
+// Einladungslink geöffnet?
+const params = new URLSearchParams(location.search);
+const linkCode = params.get('room')?.toUpperCase();
+if (linkCode && onlineAvailable) {
+  codeInput.value = linkCode;
+  if (nameInput.value.trim()) joinRoom(linkCode);
+  else {
+    show('home');
+    $('home-error').textContent = 'Gib deinen Namen ein und tritt dann mit dem Code bei.';
+  }
+}
+
 // ---------- Spiel ----------
 
+$('solo').onclick = () => {
+  if (!requireName()) return;
+  leaveRoom();
+  players = [me()];
+  startGame();
+};
+
 function startGame() {
+  inGame = true;
+  publishListing();
   show('hud');
   scores.clear();
-  holeIndex = 0;
-  if (!game) {
-    game = new Game($('stage'), myColor, {
-      onStroke: (n) => (ui.strokeInfo.textContent = `Schläge: ${n}`),
-      onPower: (p) => (ui.power.style.width = `${p * 100}%`),
-      onBallMove: (p) => room?.sendBall({ id: myId, hole: holeIndex, p }),
-      onSunk: (n) => holeDone(n),
-    });
-  }
+  game.setBallColor(myColor);
   loadHole(0);
 }
 
 function loadHole(i: number) {
   holeIndex = i;
   const h = COURSE[i];
-  game!.loadHole(h);
-  ui.holeInfo.textContent = `Loch ${i + 1}/${COURSE.length} · ${h.name} · Par ${h.par}`;
-  ui.strokeInfo.textContent = 'Schläge: 0';
+  game.loadHole(h);
+  $('hole-info').textContent = `Loch ${i + 1}/${COURSE.length} · ${h.name} · Par ${h.par}`;
+  $('stroke-info').textContent = 'Schläge: 0';
   renderBoard();
 }
 
@@ -176,7 +353,7 @@ function holeDone(strokes: number) {
   const par = COURSE[holeIndex].par;
   setScore(myId, holeIndex, strokes);
   room?.sendScore({ id: myId, hole: holeIndex, strokes });
-  toast(strokes === 1 ? 'HOLE IN ONE! 🎉' : scoreName(strokes - par));
+  toast(strokes === 1 ? 'Hole in One!' : scoreName(strokes - par));
   setTimeout(() => {
     if (holeIndex + 1 < COURSE.length) loadHole(holeIndex + 1);
     else finish();
@@ -184,21 +361,26 @@ function holeDone(strokes: number) {
 }
 
 function finish() {
+  inGame = false;
+  publishListing();
   const mine = scores.get(myId) ?? [];
-  if (room) saveRound(room.code, me().name, mine);
+  if (room) saveRound(room.code, myName(), mine);
   show('end');
   renderBoard();
+  $('again').hidden = !!room && !room.isHost;
 }
 
 $('again').onclick = () => {
-  if (room && !room.isHost) {
-    toast('Nur der Host kann eine neue Runde starten.');
-    return;
-  }
   room?.start();
   startGame();
 };
-$('to-menu').onclick = () => location.assign(location.pathname);
+$('to-menu').onclick = () => {
+  if (room) {
+    show('lobby');
+    renderLobby();
+  } else show('home');
+  game.showcase(COURSE[2]);
+};
 
 function setScore(id: string, hole: number, strokes: number) {
   const arr = scores.get(id) ?? [];
@@ -213,7 +395,7 @@ function scoreName(diff: number) {
 }
 
 function renderBoard() {
-  const head = `<tr><th></th>${COURSE.map((_, i) => `<th>${i + 1}</th>`).join('')}<th>Σ</th></tr>`;
+  const head = `<tr><th></th>${COURSE.map((_, i) => `<th>${i + 1}</th>`).join('')}<th>Gesamt</th></tr>`;
   const par = `<tr class="par"><td>Par</td>${COURSE.map((h) => `<td>${h.par}</td>`).join('')}<td>${COURSE.reduce((a, h) => a + h.par, 0)}</td></tr>`;
   const rows = players
     .map((p) => {
@@ -225,21 +407,23 @@ function renderBoard() {
     .map(
       ({ p, s, total }) =>
         `<tr${p.id === myId ? ' class="me"' : ''}><td><span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}</td>${COURSE.map(
-          (_, i) => `<td>${s[i] ?? (i === holeIndex && p.id === myId ? '…' : '')}</td>`,
+          (_, i) => `<td>${s[i] ?? (i === holeIndex && p.id === myId ? '·' : '')}</td>`,
         ).join('')}<td><b>${total}</b></td></tr>`,
     )
     .join('');
   const html = `<table>${head}${par}${rows}</table>`;
-  ui.board.innerHTML = html;
-  ui.endBoard.innerHTML = html;
+  $('board').innerHTML = html;
+  $('end-board').innerHTML = html;
 }
 
 let toastTimer = 0;
-function toast(msg: string) {
-  ui.toast.textContent = msg;
-  ui.toast.classList.add('show');
+function toast(msg: string, small = false) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.toggle('small', small);
+  t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => ui.toast.classList.remove('show'), 1600);
+  toastTimer = window.setTimeout(() => t.classList.remove('show'), 1600);
 }
 
 function escapeHtml(s: string) {
@@ -247,13 +431,13 @@ function escapeHtml(s: string) {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Tab') {
+  if (e.key === 'Tab' && inGame) {
     e.preventDefault();
-    ui.board.classList.toggle('hidden');
+    $('board').classList.toggle('hidden');
   }
 });
 
-show('menu');
+if (!linkCode || !onlineAvailable) show('home');
 
-// Entwickler-Hilfe: ?debug in der URL → im Konsolenfenster cp.loadHole(2) usw.
-if (params.has('debug')) Object.assign(window, { cp: { loadHole, get game() { return game; } } });
+// Entwickler-Hilfe: ?debug in der URL → in der Konsole cp.loadHole(2) usw.
+if (params.has('debug')) Object.assign(window, { cp: { loadHole, game } });

@@ -4,38 +4,145 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
     <title>Chaos Putt</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet" />
   </head>
   <body>
     <div id="stage"></div>
+    <div id="shade"></div>
 
-    <section id="menu" class="panel">
-      <h1>⛳ Chaos Putt</h1>
-      <p class="sub">Minigolf mit Freunden, direkt im Browser</p>
-      <label>Dein Name <input id="name" maxlength="16" placeholder="z.B. Knut" /></label>
-      <div class="label">Ballfarbe</div>
-      <div id="colors"></div>
-      <div class="online-only">
-        <button id="create" class="primary">Raum erstellen</button>
-        <div class="row">
-          <input id="code" maxlength="5" placeholder="RAUMCODE" />
-          <button id="join">Beitreten</button>
+    <!-- Startseite -->
+    <main id="home" class="screen">
+      <header class="brand">
+        <div class="logo"><span class="logo-ball"></span>Chaos Putt</div>
+        <p class="tagline">Minigolf mit Freunden. Direkt im Browser, ohne Download.</p>
+      </header>
+
+      <div class="profile card">
+        <div class="field">
+          <span class="field-label">Dein Name</span>
+          <input id="name" maxlength="16" placeholder="Name eingeben" autocomplete="off" />
+        </div>
+        <div class="field">
+          <span class="field-label">Ballfarbe</span>
+          <div id="colors" class="colors"></div>
         </div>
       </div>
-      <button id="solo">Solo üben</button>
-      <p id="offline-note" class="hint" style="display: none">
-        Online-Modus ist aus: Supabase ist noch nicht eingerichtet (siehe README).
-      </p>
-      <p id="menu-error" class="error"></p>
+
+      <div class="actions">
+        <button class="action action-primary online-only" data-go="browse">
+          <span class="action-title">Spiel finden</span>
+          <span class="action-text">Offenen Lobbys beitreten</span>
+        </button>
+        <button class="action online-only" data-go="create">
+          <span class="action-title">Lobby erstellen</span>
+          <span class="action-text">Öffentlich oder privat</span>
+        </button>
+        <button class="action online-only" data-go="code">
+          <span class="action-title">Mit Code beitreten</span>
+          <span class="action-text">Code von Freunden eingeben</span>
+        </button>
+        <button class="action" id="solo">
+          <span class="action-title">Solo üben</span>
+          <span class="action-text">Alle Bahnen allein spielen</span>
+        </button>
+      </div>
+      <p id="offline-note" class="note" hidden>Online-Modus ist nicht verfügbar.</p>
+      <p id="home-error" class="error"></p>
+    </main>
+
+    <!-- Öffentliche Lobbys -->
+    <section id="browse" class="screen sheet hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="home" aria-label="Zurück">&larr;</button>
+        <h2>Spiel finden</h2>
+        <span class="live-dot" title="Live"></span>
+      </div>
+      <ul id="lobby-list" class="lobby-list"></ul>
+      <div id="lobby-empty" class="empty">
+        <p>Gerade ist keine öffentliche Lobby offen.</p>
+        <button class="btn btn-primary" data-go="create">Eigene Lobby erstellen</button>
+      </div>
     </section>
 
-    <section id="lobby" class="panel hidden">
-      <h2>Raum <span id="lobby-code" class="code"></span></h2>
-      <button id="copy-link">🔗 Einladungslink kopieren</button>
-      <ul id="lobby-players"></ul>
-      <p id="lobby-hint" class="hint"></p>
-      <button id="start" class="primary">Spiel starten</button>
+    <!-- Lobby erstellen -->
+    <section id="create" class="screen sheet hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="home" aria-label="Zurück">&larr;</button>
+        <h2>Lobby erstellen</h2>
+      </div>
+      <div class="field">
+        <span class="field-label">Name der Lobby</span>
+        <input id="lobby-name" maxlength="24" autocomplete="off" />
+      </div>
+      <div class="field">
+        <span class="field-label">Sichtbarkeit</span>
+        <div class="segmented" id="visibility">
+          <button data-value="public" class="active">
+            <b>Öffentlich</b><small>Erscheint unter „Spiel finden“</small>
+          </button>
+          <button data-value="private">
+            <b>Privat</b><small>Nur mit Code oder Link</small>
+          </button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="field-label">Maximale Spieler</span>
+        <div class="segmented compact" id="max-players">
+          <button data-value="2">2</button>
+          <button data-value="4">4</button>
+          <button data-value="6">6</button>
+          <button data-value="8" class="active">8</button>
+        </div>
+      </div>
+      <button id="create-confirm" class="btn btn-primary btn-large">Lobby erstellen</button>
     </section>
 
+    <!-- Mit Code beitreten -->
+    <section id="code" class="screen sheet hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="home" aria-label="Zurück">&larr;</button>
+        <h2>Mit Code beitreten</h2>
+      </div>
+      <input id="code-input" class="code-input" maxlength="5" placeholder="XXXXX" autocomplete="off" spellcheck="false" />
+      <button id="code-join" class="btn btn-primary btn-large">Beitreten</button>
+      <p id="code-error" class="error"></p>
+    </section>
+
+    <!-- Lobby -->
+    <section id="lobby" class="screen sheet wide hidden">
+      <div class="sheet-head">
+        <button class="back" id="leave" aria-label="Lobby verlassen">&larr;</button>
+        <div class="lobby-title">
+          <h2 id="lobby-title"></h2>
+          <span id="lobby-badge" class="badge"></span>
+        </div>
+      </div>
+      <div class="lobby-grid">
+        <div>
+          <div class="field-label">Spieler <span id="lobby-count"></span></div>
+          <ul id="lobby-players" class="slots"></ul>
+        </div>
+        <aside class="lobby-side">
+          <div class="invite">
+            <span class="field-label">Lobby-Code</span>
+            <div id="lobby-code" class="big-code"></div>
+            <button id="copy-link" class="btn">Einladungslink kopieren</button>
+          </div>
+          <div class="course-info">
+            <span class="field-label">Kurs</span>
+            <div id="course-summary"></div>
+          </div>
+        </aside>
+      </div>
+      <div class="lobby-foot">
+        <p id="lobby-hint" class="note"></p>
+        <button id="start" class="btn btn-primary btn-large">Spiel starten</button>
+      </div>
+    </section>
+
+    <!-- Im Spiel -->
     <section id="hud" class="hidden">
       <div class="top">
         <span id="hole-info"></span>
@@ -43,15 +150,16 @@
       </div>
       <div id="board" class="hidden"></div>
       <div class="power"><div id="power-fill"></div></div>
-      <div class="help">Klicken &amp; nach unten ziehen = Kraft · seitlich ziehen / A,D = zielen · Mausrad = Zoom · Tab = Punkte</div>
+      <div class="help">Klicken und nach unten ziehen: Kraft &middot; Seitlich ziehen oder A/D: Zielen &middot; Mausrad: Zoom &middot; Tab: Punkte</div>
     </section>
 
-    <section id="end" class="panel hidden">
-      <h2>Runde vorbei! 🏁</h2>
+    <!-- Rundenende -->
+    <section id="end" class="screen sheet wide hidden">
+      <div class="sheet-head"><h2>Runde vorbei</h2></div>
       <div id="end-board"></div>
       <div class="row">
-        <button id="again" class="primary">Nochmal</button>
-        <button id="to-menu">Menü</button>
+        <button id="again" class="btn btn-primary">Nochmal</button>
+        <button id="to-menu" class="btn">Zum Menü</button>
       </div>
     </section>
 

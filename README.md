@@ -1,4 +1,4 @@
-# ⛳ Chaos Putt
+# Chaos Putt
 
 Physik-Minigolf für dich und deine Freunde, direkt im Browser. Alle spielen gleichzeitig im selben Raum, sehen die Bälle der anderen und vergleichen am Ende die Punkte.
 
