@@ -2,6 +2,8 @@
 
 Physik-Minigolf für dich und deine Freunde, direkt im Browser. Alle spielen gleichzeitig im selben Raum, sehen die Bälle der anderen und vergleichen am Ende die Punkte.
 
+**Spielen:** https://khtmn-lab.github.io/chaos-putt/ (Raum erstellen, Einladungslink an Freunde schicken)
+
 ## Steuerung
 
 | Aktion | Maus / Touch | Tastatur |
@@ -18,17 +20,14 @@ Fällt der Ball von der Bahn, kommt er zurück an die letzte Stelle (+1 Strafsch
 
 ```bash
 npm install
-cp .env.example .env   # Supabase-Werte eintragen (für Online-Modus)
 npm run dev
 ```
 
-Ohne `.env` läuft nur der Solo-Modus.
+Jeder Push auf `main` wird automatisch per GitHub Actions auf GitHub Pages veröffentlicht.
 
-## Supabase einrichten
+## Supabase
 
-1. Projekt auf [supabase.com](https://supabase.com) anlegen.
-2. Im SQL-Editor `supabase/migrations/20261209000000_init.sql` ausführen (Tabelle für gespeicherte Runden).
-3. Unter *Project Settings → API* die **Project URL** und den **anon key** in `.env` eintragen.
+Das Supabase-Projekt `chaos-putt` ist eingerichtet, URL und Publishable Key stehen in `.env.production` / `.env.development` (die sind öffentlich gedacht, der Schutz läuft über Row Level Security). Die Tabelle kommt aus `supabase/migrations/`.
 
 Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast für Ballpositionen und Punkte), dafür braucht es keine Tabellen.
 
