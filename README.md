@@ -8,9 +8,10 @@ Physik-Minigolf für dich und deine Freunde, direkt im Browser. Alle spielen gle
 
 | Aktion | Maus / Touch | Tastatur |
 | --- | --- | --- |
-| Zielen | seitlich ziehen | A / D oder ← / → |
-| Schlagen | klicken, nach unten ziehen (Kraft), loslassen | |
-| Abbrechen | | Esc |
+| Umschauen | linke Maustaste halten und ziehen | A / D oder ← / → |
+| Schlagen | rechte Maustaste halten: nach unten = Kraft, seitlich = Richtung; loslassen = Schlag | |
+| Schlag abbrechen | Linksklick beim Aufladen | Esc |
+| Menü (Verlassen) | Menü-Button oben | Esc |
 | Zoom | Mausrad | |
 | Punkte-Tabelle | | Tab |
 

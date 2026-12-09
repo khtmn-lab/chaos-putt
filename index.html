@@ -150,7 +150,32 @@
       </div>
       <div id="board" class="hidden"></div>
       <div class="power"><div id="power-fill"></div></div>
-      <div class="help">Klicken und nach unten ziehen: Kraft &middot; Seitlich ziehen oder A/D: Zielen &middot; Mausrad: Zoom &middot; Tab: Punkte</div>
+      <button id="menu-btn" class="menu-btn" aria-label="Menü">
+        <span></span><span></span><span></span>
+      </button>
+      <div class="help">Linke Maustaste halten: Umschauen &middot; Rechte Maustaste halten: Aufladen und Zielen, loslassen: Schlag &middot; Linksklick oder Esc: Schlag abbrechen &middot; Tab: Punkte &middot; Esc: Menü</div>
+    </section>
+
+    <!-- Pausenmenü -->
+    <section id="pause" class="screen sheet hidden">
+      <div class="sheet-head"><h2>Menü</h2></div>
+      <div class="pause-actions">
+        <button id="resume" class="btn btn-primary btn-large">Weiterspielen</button>
+        <button id="leave-game" class="btn btn-large btn-danger">Lobby verlassen</button>
+      </div>
+      <div class="controls">
+        <span class="field-label">Steuerung</span>
+        <dl>
+          <dt>Linke Maustaste halten</dt><dd>Umschauen</dd>
+          <dt>Rechte Maustaste halten</dt><dd>Schlag aufladen: nach unten ziehen = Kraft, seitlich = Richtung</dd>
+          <dt>Rechte Maustaste loslassen</dt><dd>Schlagen</dd>
+          <dt>Linksklick / Esc beim Aufladen</dt><dd>Schlag abbrechen</dd>
+          <dt>A / D</dt><dd>Kamera drehen (beim Aufladen: Richtung)</dd>
+          <dt>Mausrad</dt><dd>Zoom</dd>
+          <dt>Tab</dt><dd>Punktetabelle</dd>
+          <dt>Handy</dt><dd>Ball antippen und ziehen = Schlag, sonst wischen = Umschauen</dd>
+        </dl>
+      </div>
     </section>
 
     <!-- Rundenende -->

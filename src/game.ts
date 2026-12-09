@@ -4,10 +4,10 @@ import type { HoleDef } from './courses';
 
 const BALL_R = 0.12;
 const CUP_R = 0.27;
-const MAX_SPEED = 13;
+const MAX_SPEED = 14;
 const STOP_SPEED = 0.09;
 const MAX_STROKES = 10;
-const ROLL_DECEL = 1.3; // konstanter Rollwiderstand (m/s²)
+const ROLL_DECEL = 1.1; // konstanter Rollwiderstand (m/s²)
 
 export interface GameEvents {
   onStroke: (strokes: number) => void;
@@ -48,11 +48,18 @@ export class Game {
   private menuMode = false;
   private menuAngle = 0;
   private menuCenter = new THREE.Vector3();
+  /** Blickrichtung der Kamera */
   private yaw = 0;
+  private pitch = 0.5;
+  /** Schussrichtung (nur beim Aufladen unabhängig von der Kamera) */
+  private aimYaw = 0;
+  private drag: 'none' | 'look' | 'charge' = 'none';
+  private dragPointer = -1;
+  paused = false;
   private camDist = 3.2;
   private charging = false;
   private power = 0;
-  private pointerStart = { x: 0, y: 0, yaw: 0 };
+  private pointerStart = { x: 0, y: 0, yaw: 0, pitch: 0 };
   private keys = new Set<string>();
   private lastSend = 0;
   private clock = new THREE.Clock();
@@ -238,6 +245,8 @@ export class Game {
     const dx = def.cup[0] - def.start[0];
     const dz = def.cup[2] - def.start[2];
     this.yaw = Math.atan2(-dx, -dz);
+    this.aimYaw = this.yaw;
+    this.cancelCharge();
     for (const g of this.ghosts.values()) g.mesh.visible = false;
   }
 
@@ -291,50 +300,96 @@ export class Game {
     return !!this.hole && !this.menuMode && !this.moving && !this.sunk;
   }
 
+  /** Aufladen abbrechen. Gibt true zurück, wenn gerade aufgeladen wurde. */
+  cancelCharge(): boolean {
+    const was = this.drag === 'charge';
+    if (was) this.drag = 'none';
+    this.power = 0;
+    this.ev.onPower(0);
+    return was;
+  }
+
+  /** Bildschirmposition des Balls (für Touch: Ball antippen = aufladen) */
+  private ballOnScreen(): { x: number; y: number } {
+    const v = this.ballMesh.position.clone().project(this.camera);
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+  }
+
   private bindInput() {
     const el = this.renderer.domElement;
     el.style.touchAction = 'none';
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
+      if (this.paused || this.menuMode) return;
+      // Während des Aufladens bricht ein Linksklick den Schuss ab
+      if (this.drag === 'charge') {
+        if (e.button === 0) this.cancelCharge();
+        return;
+      }
+      if (this.drag !== 'none') return;
+
+      let mode: 'look' | 'charge' | null = null;
+      if (e.pointerType === 'touch') {
+        const b = this.ballOnScreen();
+        mode = Math.hypot(e.clientX - b.x, e.clientY - b.y) < 90 && this.canShoot() ? 'charge' : 'look';
+      } else if (e.button === 0) mode = 'look';
+      else if (e.button === 2 && this.canShoot()) mode = 'charge';
+      if (!mode) return;
+
       el.setPointerCapture(e.pointerId);
-      this.pointerStart = { x: e.clientX, y: e.clientY, yaw: this.yaw };
-      this.charging = e.button === 0 && this.canShoot();
-      this.power = 0;
+      this.dragPointer = e.pointerId;
+      this.drag = mode;
+      this.pointerStart = { x: e.clientX, y: e.clientY, yaw: mode === 'charge' ? this.yaw : this.yaw, pitch: this.pitch };
+      if (mode === 'charge') {
+        this.aimYaw = this.yaw;
+        this.power = 0;
+      }
     });
     el.addEventListener('pointermove', (e) => {
-      if (!el.hasPointerCapture(e.pointerId)) return;
+      if (e.pointerId !== this.dragPointer || this.drag === 'none') return;
+      // Linke Taste zusätzlich gedrückt (Akkord-Klick) → Aufladen abbrechen
+      if (this.drag === 'charge' && e.pointerType === 'mouse' && e.buttons & 1) {
+        this.cancelCharge();
+        return;
+      }
       const dx = e.clientX - this.pointerStart.x;
       const dy = e.clientY - this.pointerStart.y;
-      this.yaw = this.pointerStart.yaw - dx * 0.006;
-      if (this.charging) {
-        this.power = Math.max(0, Math.min(1, dy / 220));
+      if (this.drag === 'look') {
+        this.yaw = this.pointerStart.yaw - dx * 0.006;
+        this.pitch = Math.max(0.12, Math.min(1.35, this.pointerStart.pitch + dy * 0.005));
+      } else {
+        // Nur die Schussrichtung dreht sich, die Kamera bleibt stehen
+        this.aimYaw = this.pointerStart.yaw - dx * 0.004;
+        this.power = Math.max(0, Math.min(1, dy / 170));
         this.ev.onPower(this.power);
       }
     });
-    el.addEventListener('pointerup', (e) => {
-      el.releasePointerCapture(e.pointerId);
-      if (this.charging && this.power > 0.03 && this.canShoot()) this.shoot(this.power);
-      this.charging = false;
+    const end = (e: PointerEvent) => {
+      if (e.pointerId !== this.dragPointer) return;
+      if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+      this.dragPointer = -1;
+      if (this.drag === 'charge' && this.power > 0.03 && this.canShoot()) this.shoot(this.power);
+      this.drag = 'none';
       this.power = 0;
       this.ev.onPower(0);
-    });
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
     el.addEventListener('wheel', (e) => {
       this.camDist = Math.max(1.5, Math.min(9, this.camDist + e.deltaY * 0.003));
     });
-    window.addEventListener('keydown', (e) => {
-      this.keys.add(e.key.toLowerCase());
-      if (e.key === 'Escape') {
-        this.charging = false;
-        this.power = 0;
-        this.ev.onPower(0);
-      }
-    });
+    window.addEventListener('keydown', (e) => this.keys.add(e.key.toLowerCase()));
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    window.addEventListener('blur', () => this.keys.clear());
   }
 
   private shoot(power: number) {
-    const speed = power * power * MAX_SPEED + power * 1.5;
-    const dir = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    // Leichter Ball: schon wenig Kraft bringt ihn gut ins Rollen
+    const speed = power * 8 + power * power * MAX_SPEED * 0.55;
+    const dir = new THREE.Vector3(-Math.sin(this.aimYaw), 0, -Math.cos(this.aimYaw));
+    // Kamera schaut nach dem Schlag in Schussrichtung
+    this.yaw = this.aimYaw;
     this.ball.velocity.set(dir.x * speed, 0, dir.z * speed);
     this.lastRest.copy(this.ball.position);
     this.moving = true;
@@ -348,8 +403,12 @@ export class Game {
   private tick() {
     const dt = Math.min(this.clock.getDelta(), 0.05);
 
-    if (this.keys.has('a') || this.keys.has('arrowleft')) this.yaw += dt * 1.8;
-    if (this.keys.has('d') || this.keys.has('arrowright')) this.yaw -= dt * 1.8;
+    if (!this.paused) {
+      const turn = (this.keys.has('a') || this.keys.has('arrowleft') ? 1 : 0) - (this.keys.has('d') || this.keys.has('arrowright') ? 1 : 0);
+      if (this.drag === 'charge') this.aimYaw += turn * dt * 1.2;
+      else this.yaw += turn * dt * 1.8;
+    }
+    if (this.drag !== 'charge') this.aimYaw = this.yaw;
 
     if (this.menuMode) {
       this.menuAngle += dt * 0.12;
@@ -445,7 +504,7 @@ export class Game {
     this.aimArrow.visible = showArrow;
     if (showArrow) {
       this.aimArrow.position.set(p.x, p.y, p.z);
-      this.aimArrow.rotation.set(0, this.yaw, 0);
+      this.aimArrow.rotation.set(0, this.aimYaw, 0);
       const len = 0.4 + this.power * 2.2;
       this.aimArrow.scale.set(1, 1, len);
       (this.aimArrow.material as THREE.MeshBasicMaterial).color.setHSL(0.33 - this.power * 0.33, 1, 0.55);
@@ -455,9 +514,9 @@ export class Game {
   private updateCamera(dt: number) {
     const target = this.ballMesh.position;
     const desired = new THREE.Vector3(
-      target.x + Math.sin(this.yaw) * this.camDist,
-      target.y + this.camDist * 0.55 + 0.3,
-      target.z + Math.cos(this.yaw) * this.camDist,
+      target.x + Math.sin(this.yaw) * this.camDist * Math.cos(this.pitch),
+      target.y + this.camDist * Math.sin(this.pitch) + 0.3,
+      target.z + Math.cos(this.yaw) * this.camDist * Math.cos(this.pitch),
     );
     this.camera.position.lerp(desired, Math.min(1, dt * 8));
     this.camera.lookAt(target.x, target.y + 0.2, target.z);

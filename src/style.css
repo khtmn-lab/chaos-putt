@@ -144,3 +144,16 @@ tr.me td { color: var(--accent-2); }
   .lobby-grid { grid-template-columns: 1fr; }
   .slots { grid-template-columns: 1fr; }
 }
+
+/* ---------- Pausenmenü ---------- */
+#pause { background: rgba(10, 16, 36, 0.55); backdrop-filter: blur(6px); z-index: 5; }
+.pause-actions { display: flex; flex-direction: column; gap: 12px; }
+.btn-danger { background: rgba(255, 77, 109, 0.14); border-color: rgba(255, 77, 109, 0.45); color: #ffb3c0; }
+.btn-danger:hover { background: rgba(255, 77, 109, 0.25); }
+.controls { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+.controls dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 10px 0 0; font-size: 0.9rem; }
+.controls dt { font-weight: 800; white-space: nowrap; }
+.controls dd { margin: 0; color: var(--muted); font-weight: 700; }
+.menu-btn { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); pointer-events: auto; width: 44px; height: 40px; border-radius: 12px; background: var(--panel); backdrop-filter: blur(10px); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; }
+.menu-btn span { width: 18px; height: 2.5px; border-radius: 2px; background: #fff; }
+@media (max-width: 620px) { .controls dl { grid-template-columns: 1fr; gap: 2px; } .controls dd { margin-bottom: 6px; } }

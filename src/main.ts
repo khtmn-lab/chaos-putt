@@ -16,6 +16,7 @@ const COLORS = ['#ff4d6d', '#4dabff', '#ffd23f', '#5ee07a', '#c77dff', '#ff8c42'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const SCREENS = ['home', 'browse', 'create', 'code', 'lobby', 'hud', 'end'] as const;
+let paused = false;
 type Screen = (typeof SCREENS)[number];
 
 // ---------- Zustand ----------
@@ -43,6 +44,7 @@ game.showcase(COURSE[2]);
 // ---------- Navigation ----------
 
 function show(screen: Screen) {
+  setPaused(false);
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== screen);
   document.body.classList.toggle('playing', screen === 'hud');
   if (screen === 'browse') watchDirectory();
@@ -355,6 +357,7 @@ function holeDone(strokes: number) {
   room?.sendScore({ id: myId, hole: holeIndex, strokes });
   toast(strokes === 1 ? 'Hole in One!' : scoreName(strokes - par));
   setTimeout(() => {
+    if (!inGame) return;
     if (holeIndex + 1 < COURSE.length) loadHole(holeIndex + 1);
     else finish();
   }, 1800);
@@ -430,7 +433,31 @@ function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
+// ---------- Pausenmenü ----------
+
+function setPaused(p: boolean) {
+  paused = p;
+  game.paused = p;
+  if (p) game.cancelCharge();
+  $('pause').classList.toggle('hidden', !p);
+  $('leave-game').textContent = room ? 'Lobby verlassen' : 'Zum Hauptmenü';
+}
+
+$('menu-btn').onclick = () => setPaused(true);
+$('resume').onclick = () => setPaused(false);
+$('leave-game').onclick = () => {
+  leaveRoom();
+  inGame = false;
+  game.showcase(COURSE[2]);
+  show('home');
+};
+
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && inGame && !$('hud').classList.contains('hidden')) {
+    if (paused) setPaused(false);
+    else if (!game.cancelCharge()) setPaused(true);
+    return;
+  }
   if (e.key === 'Tab' && inGame) {
     e.preventDefault();
     $('board').classList.toggle('hidden');
