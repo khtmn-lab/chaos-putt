@@ -206,7 +206,11 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
     },
     onStart: (ids) => startGame(ids),
     onHole: (i) => inGame && participants.includes(myId) && beginHole(i),
-    onFinish: () => inGame && participants.includes(myId) && finish(),
+    onFinish: () => {
+      if (!inGame || !participants.includes(myId)) return;
+      fillMissing(holeIndex);
+      finish();
+    },
     onBall: (s) => {
       const p = players.find((x) => x.id === s.id);
       if (!p) return;
@@ -372,7 +376,21 @@ function startGame(ids: string[]) {
   beginHole(0);
 }
 
+/** Wer ein Loch nicht beendet hat (Zeit abgelaufen, Verbindung weg), bekommt die Maximalzahl */
+function fillMissing(hole: number) {
+  if (!isMulti()) return;
+  for (const id of participants) {
+    if (scores.get(id)?.[hole] != null) continue;
+    if (id === myId) {
+      myDone = true;
+      room?.sendScore({ id, hole, strokes: MAX_STROKES });
+    }
+    setScore(id, hole, MAX_STROKES);
+  }
+}
+
 function beginHole(i: number) {
+  if (inGame && i > holeIndex) fillMissing(holeIndex);
   holeIndex = i;
   myDone = false;
   myStrokes = 0;
@@ -454,6 +472,7 @@ setInterval(() => {
           beginHole(holeIndex + 1);
         } else {
           room.finish();
+          fillMissing(holeIndex);
           finish();
         }
       }, 2500);
