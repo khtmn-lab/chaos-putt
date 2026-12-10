@@ -35,6 +35,8 @@ export interface Zone {
   halfW: number;
   halfD: number;
   strength?: number;
+  height: [number, number];
+  tag?: string;
 }
 
 export const CUP_R = 0.2;
@@ -370,9 +372,12 @@ function buildTrack(piece: TrackPiece, out: BuiltHole, addBody: (b: CANNON.Body,
   const track: BuiltTrack = { piece, samples: meshes.samples, floorBodies: new Set() };
   const trackIndex = out.tracks.push(track) - 1;
   for (const f of meshes.floors) {
-    const body = new CANNON.Body({ mass: 0, shape: new CANNON.Trimesh(f.positions, f.indices) });
-    addBody(body, f.surface);
-    track.floorBodies.add(body);
+    // Physik in kleine Stücke teilen: große Dreiecksnetze machen jeden Physik-Schritt teuer
+    for (const chunk of chunkTrimesh(f.positions, f.indices, 8 * (K - 1) * 2)) {
+      const body = new CANNON.Body({ mass: 0, shape: chunk });
+      addBody(body, f.surface);
+      track.floorBodies.add(body);
+    }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(f.positions, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(f.colors, 3));
@@ -387,9 +392,11 @@ function buildTrack(piece: TrackPiece, out: BuiltHole, addBody: (b: CANNON.Body,
   }
   buildSkirts(piece, meshes.samples, out);
   for (const w of meshes.walls) {
-    const body = new CANNON.Body({ mass: 0, shape: new CANNON.Trimesh(w.physPositions, w.physIndices) });
-    addBody(body, 'wall');
-    out.bouncy.add(body);
+    for (const chunk of chunkTrimesh(w.physPositions, w.physIndices, 24)) {
+      const body = new CANNON.Body({ mass: 0, shape: chunk });
+      addBody(body, 'wall');
+      out.bouncy.add(body);
+    }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(w.visPositions, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(w.visColors, 3));
@@ -400,6 +407,30 @@ function buildTrack(piece: TrackPiece, out: BuiltHole, addBody: (b: CANNON.Body,
     mesh.receiveShadow = true;
     out.group.add(mesh);
   }
+}
+
+/** Dreiecksnetz in Stücke mit höchstens per Dreiecken teilen (Dreiecke liegen der Reihe nach entlang der Strecke) */
+function chunkTrimesh(positions: number[], indices: number[], per: number): CANNON.Trimesh[] {
+  const out: CANNON.Trimesh[] = [];
+  const tris = indices.length / 3;
+  for (let t0 = 0; t0 < tris; t0 += per) {
+    const map = new Map<number, number>();
+    const pos: number[] = [];
+    const idx: number[] = [];
+    for (let t = t0; t < Math.min(tris, t0 + per); t++)
+      for (let k = 0; k < 3; k++) {
+        const v = indices[t * 3 + k];
+        let n = map.get(v);
+        if (n === undefined) {
+          n = pos.length / 3;
+          map.set(v, n);
+          pos.push(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]);
+        }
+        idx.push(n);
+      }
+    out.push(new CANNON.Trimesh(pos, idx));
+  }
+  return out;
 }
 
 /** Erdwände an den Seiten und Enden der Strecke bis hinunter zum Gelände */
@@ -475,6 +506,8 @@ function buildZone(z: ZonePiece, out: BuiltHole) {
     halfW: z.size[0] / 2,
     halfD: z.size[1] / 2,
     strength: z.strength,
+    height: z.height ?? [-0.1, 0.5],
+    tag: z.tag,
   });
   if (z.visual === null) return;
   const group = new THREE.Group();

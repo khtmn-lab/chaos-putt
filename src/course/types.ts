@@ -8,7 +8,7 @@ export type Vec3 = [number, number, number];
 export type Quat = [number, number, number, number];
 
 /** Untergründe bestimmen Grip, Abprall und Rollwiderstand, siehe surfaces.ts */
-export type SurfaceId = 'grass' | 'wall' | 'bumper' | 'ice' | 'sand' | 'rubber';
+export type SurfaceId = 'grass' | 'wall' | 'bumper' | 'ice' | 'sand' | 'rubber' | 'sticky' | 'oil';
 
 export interface BoxPiece {
   type: 'box';
@@ -76,7 +76,7 @@ export interface ZonePiece {
    * launch = schleudert nach oben, launchpad = schießt schräg nach oben in Pfeilrichtung,
    * magnet = zieht zur Mitte, wind = wie ein leichter Booster in Pfeilrichtung (auch in der Luft)
    */
-  effect: 'surface' | 'boost' | 'launch' | 'launchpad' | 'magnet' | 'wind';
+  effect: 'surface' | 'boost' | 'launch' | 'launchpad' | 'magnet' | 'wind' | 'mine' | 'beer';
   surface?: SurfaceId;
   pos: Vec3;
   /** Flächennormale (für schräge Untergründe) */
@@ -86,6 +86,10 @@ export interface ZonePiece {
   color: number;
   /** Stärke des Effekts (m/s² bzw. m/s beim Trampolin) */
   strength?: number;
+  /** Höhenbereich über der Fläche, in dem die Zone wirkt (Standard -0.1 bis 0.5) */
+  height?: [number, number];
+  /** Kennung, z.B. die Id des Gegenstands (Mine wird nach dem Auslösen entfernt) */
+  tag?: string;
   visual?: null;
 }
 
@@ -161,6 +165,11 @@ export type ItemType =
   | 'magnet'
   | 'wrecker'
   | 'launchpad'
+  | 'movingwall'
+  | 'sticky'
+  | 'oil'
+  | 'mine'
+  | 'beer'
   | 'fan';
 
 /** Von Spielern platzierter Gegenstand */

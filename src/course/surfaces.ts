@@ -16,5 +16,7 @@ export const SURFACES: Record<SurfaceId, Surface> = {
   bumper: { friction: 0.0, restitution: 1.15, rollDecel: 1.1, color: 0xe8465a },
   rubber: { friction: 0.05, restitution: 1.0, rollDecel: 1.1, color: 0x2b2d42 },
   ice: { friction: 0.005, restitution: 0.1, rollDecel: 0.2, color: 0xa8e6ff },
+  sticky: { friction: 0.4, restitution: 0.02, rollDecel: 6, color: 0xf4a62a },
+  oil: { friction: 0.005, restitution: 0.1, rollDecel: 0, color: 0x1c1b24 },
   sand: { friction: 0.3, restitution: 0.05, rollDecel: 3.2, color: 0xe9cf8a },
 };

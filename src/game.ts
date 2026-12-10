@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import type { HoleDef, SurfaceId } from './course';
 import { buildHole, buildPieces, CUP_DEPTH, CUP_R, updateMovers, type BuiltHole, type BuiltTrack, type Mover, type SurfaceMaterials, type Zone } from './course/build';
-import { isTerrain, itemPieces, KEEP_FREE, previewPieces, TERRAIN_ITEMS, TERRAIN_LENGTH } from './course/items';
+import { ANYWHERE_ITEMS, isTerrain, itemPieces, KEEP_FREE, previewPieces, TERRAIN_ITEMS, TERRAIN_LENGTH } from './course/items';
+import { Effects } from './effects';
+import { sfx } from './sound';
 import { locateOnTrack, patchOverlay } from './course/terrain';
 import { buildScenery, createSky } from './scenery';
 import type { ItemType, PlacedItem, Vec3 } from './course/types';
@@ -17,6 +19,7 @@ const FOG_FAR = 150;
 const now = () => Date.now() / 1000;
 const MAX_SPEED = 14;
 const STOP_SPEED = 0.09;
+const PHYS_STEP = 1 / 240;
 export const MAX_STROKES = 10;
 
 export interface GameEvents {
@@ -24,11 +27,24 @@ export interface GameEvents {
   onSunk: (strokes: number) => void;
   onBallMove: (pos: [number, number, number]) => void;
   onPower: (power: number) => void;
+  /** Einmal-Gegenstand ausgelöst (Mine): für alle entfernen */
+  onItemUsed?: (id: string) => void;
+  /** Gespiegelte Steuerung: verbleibende Schläge (0 = vorbei) */
+  onMirror?: (shots: number) => void;
+  /** Lustiges Ereignis für eine Einblendung */
+  onFun?: (text: string) => void;
 }
 
 interface Ghost {
   mesh: THREE.Mesh;
   target: THREE.Vector3;
+  /** Kollisionskörper (kinematisch), folgt der angezeigten Position */
+  body: CANNON.Body;
+  vel: THREE.Vector3;
+  lastAt: number;
+  /** Zusammenstoßen erst, wenn sich die Bälle einmal getrennt haben (kein Glitch beim gemeinsamen Start) */
+  armed: boolean;
+  inWorld: boolean;
 }
 
 export class Game {
@@ -46,6 +62,20 @@ export class Game {
   /** Animierte Teile der Gegenstände */
   private anims: ((t: number) => void)[] = [];
   private sky: THREE.Mesh;
+  private terrain: THREE.Object3D | null = null;
+  private fx = new Effects();
+  /** gespiegelte Steuerung für so viele Schläge */
+  private mirror = 0;
+  /** Zonen, in denen der Ball im letzten Bild war (für einmalige Effekte und Töne) */
+  private zonesIn = new Set<string | Zone>();
+  private usedTags = new Set<string>();
+  private oilTimer = 0;
+  private lastOilAt = new THREE.Vector3();
+  private rocketTimer = 0;
+  private lastGround: Surface | null = null;
+  private moverContacts = new Set<CANNON.Body>();
+  private moverBodies = new Set<CANNON.Body>();
+  private ghostMat!: CANNON.Material;
   private surfaceOf = new Map<CANNON.Body, Surface>();
   private bouncy = new Set<CANNON.Body>();
   private realCup = false;
@@ -142,6 +172,7 @@ export class Game {
     this.scene.add(sun);
 
     this.scene.add(this.holeGroup);
+    this.scene.add(this.fx.group);
     this.scene.add(this.itemsGroup);
 
     // Physik
@@ -155,6 +186,7 @@ export class Game {
       this.surfaceMats[id] = m;
       this.world.addContactMaterial(new CANNON.ContactMaterial(ballMat, m, { friction: surf.friction, restitution: surf.restitution }));
     }
+    this.ghostMat = this.surfaceMats.rubber;
 
     this.ball = new CANNON.Body({
       mass: 0.05,
@@ -198,6 +230,11 @@ export class Game {
     this.movers = [...this.baseMovers];
     this.zones = [...this.baseZones];
     this.patches = [];
+    this.moverBodies = new Set(this.movers.map((m) => m.body));
+    for (const g of this.ghosts.values()) if (g.inWorld) {
+      this.bouncy.add(g.body);
+      this.surfaceOf.set(g.body, SURFACES.rubber);
+    }
     this.anims = [];
   }
 
@@ -227,6 +264,7 @@ export class Game {
     for (const [b, s] of built.surfaceOf) this.surfaceOf.set(b, s);
     for (const b of built.bouncy) this.bouncy.add(b);
     this.movers.push(...built.movers);
+    for (const m of built.movers) this.moverBodies.add(m.body);
     this.zones.push(...built.zones);
     // Eis/Sand: Stück der Strecke in voller Breite, spätere liegen oben
     items.forEach((item, i) => {
@@ -300,7 +338,9 @@ export class Game {
     const r = this.renderer.domElement.getBoundingClientRect();
     this.mouse.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(this.mouse, this.camera);
-    const hits = this.raycaster.intersectObjects(this.placeable, false);
+    // Ventilator & Co. dürfen auch aufs Gelände neben der Strecke
+    const targets = ANYWHERE_ITEMS.includes(this.build.type) && this.terrain ? [...this.placeable, this.terrain] : this.placeable;
+    const hits = this.raycaster.intersectObjects(targets, false);
     const h = hits[0];
     if (!h || !h.face) {
       this.build.hit = null;
@@ -341,10 +381,12 @@ export class Game {
     const cup = this.cup;
     b.valid =
       b.type === 'bomb' ||
-      (isTerrain(b.type) ? b.patchKey !== null : n.y > 0.75 && p.distanceTo(start) > KEEP_FREE.start && p.distanceTo(cup) > KEEP_FREE.cup);
+      (isTerrain(b.type)
+        ? b.patchKey !== null
+        : n.y > (ANYWHERE_ITEMS.includes(b.type) ? 0.5 : 0.75) && p.distanceTo(start) > KEEP_FREE.start && p.distanceTo(cup) > KEEP_FREE.cup);
     b.preview.position.copy(p);
     b.preview.quaternion
-      .setFromUnitVectors(new THREE.Vector3(0, 1, 0), n)
+      .setFromUnitVectors(new THREE.Vector3(0, 1, 0), ANYWHERE_ITEMS.includes(b.type) ? new THREE.Vector3(0, 1, 0) : n)
       .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), b.yaw));
     b.preview.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -408,7 +450,17 @@ export class Game {
     this.clearItems();
     this.realCup = built.realCup;
     this.holeGroup.add(built.group);
-    this.holeGroup.add(buildScenery(def, built));
+    const scenery = buildScenery(def, built);
+    this.holeGroup.add(scenery);
+    this.terrain = scenery.getObjectByName('terrain') ?? null;
+    this.fx.clear();
+    this.mirror = 0;
+    this.ev.onMirror?.(0);
+    this.usedTags.clear();
+    this.zonesIn.clear();
+    this.oilTimer = 0;
+    this.rocketTimer = 0;
+    for (const g of this.ghosts.values()) g.armed = false;
     this.cup.set(...def.cup);
 
     // Ball auf den Start
@@ -441,25 +493,75 @@ export class Game {
     if (!g) {
       const mesh = new THREE.Mesh(
         new THREE.SphereGeometry(BALL_R, 20, 14),
-        new THREE.MeshStandardMaterial({ color, roughness: 0.4, transparent: true, opacity: 0.75 }),
+        new THREE.MeshStandardMaterial({ color, roughness: 0.4, transparent: true, opacity: 0.85 }),
       );
       mesh.castShadow = true;
       this.scene.add(mesh);
-      g = { mesh, target: new THREE.Vector3() };
+      const body = new CANNON.Body({ type: CANNON.Body.KINEMATIC, mass: 0, shape: new CANNON.Sphere(BALL_R), material: this.ghostMat });
+      this.surfaceOf.set(body, SURFACES.rubber);
+      g = { mesh, target: new THREE.Vector3(), body, vel: new THREE.Vector3(), lastAt: 0, armed: false, inWorld: false };
       this.ghosts.set(id, g);
     }
     if (!pos) {
       g.mesh.visible = false;
+      this.ghostBody(g, false);
       return;
     }
-    if (!g.mesh.visible) g.mesh.position.set(...pos);
+    const now = performance.now();
+    if (!g.mesh.visible) {
+      g.mesh.position.set(...pos);
+      g.vel.set(0, 0, 0);
+      g.armed = false;
+    } else if (g.lastAt) {
+      // Geschwindigkeit aus den letzten beiden Positionen schätzen (für echte Stöße)
+      const dt = Math.max(0.03, (now - g.lastAt) / 1000);
+      g.vel.set(pos[0] - g.target.x, pos[1] - g.target.y, pos[2] - g.target.z).divideScalar(dt).clampLength(0, 15);
+    }
+    g.lastAt = now;
     g.mesh.visible = true;
     g.target.set(...pos);
+  }
+
+  private ghostOf(body: CANNON.Body): Ghost | undefined {
+    for (const g of this.ghosts.values()) if (g.body === body) return g;
+    return undefined;
+  }
+
+  private ghostBody(g: Ghost, on: boolean) {
+    if (on && !g.inWorld) {
+      this.world.addBody(g.body);
+      this.bouncy.add(g.body);
+      this.surfaceOf.set(g.body, SURFACES.rubber);
+    }
+    if (!on && g.inWorld) this.world.removeBody(g.body);
+    g.inWorld = on;
+  }
+
+  /** Kollisionskörper der Mitspieler auf ihre angezeigte Position setzen */
+  private updateGhostBodies() {
+    const me = this.ball.position;
+    for (const g of this.ghosts.values()) {
+      const active = g.mesh.visible && !!this.hole && !this.sunk && !this.menuMode;
+      if (!active) {
+        this.ghostBody(g, false);
+        continue;
+      }
+      const p = g.mesh.position;
+      const d = Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z);
+      // erst scharf schalten, wenn die Bälle sich nicht (mehr) überlappen; tief ineinander = wieder aus
+      if (!g.armed && d > BALL_R * 2 + 0.05) g.armed = true;
+      if (g.armed && d < BALL_R * 1.2) g.armed = false;
+      this.ghostBody(g, g.armed);
+      g.body.position.set(p.x, p.y, p.z);
+      if (performance.now() - g.lastAt > 250) g.vel.set(0, 0, 0);
+      g.body.velocity.set(g.vel.x, g.vel.y, g.vel.z);
+    }
   }
 
   removeGhost(id: string) {
     const g = this.ghosts.get(id);
     if (g) {
+      this.ghostBody(g, false);
       this.scene.remove(g.mesh);
       this.ghosts.delete(id);
     }
@@ -539,11 +641,11 @@ export class Game {
       const dx = e.clientX - this.pointerStart.x;
       const dy = e.clientY - this.pointerStart.y;
       if (this.drag === 'look') {
-        this.yaw = this.pointerStart.yaw - dx * 0.006;
+        this.yaw = this.pointerStart.yaw - dx * 0.006 * this.mirrorSign;
         this.pitch = Math.max(0.12, Math.min(1.35, this.pointerStart.pitch + dy * 0.005));
       } else {
         // Nur die Schussrichtung dreht sich, die Kamera bleibt stehen
-        this.aimYaw = this.pointerStart.yaw - dx * 0.004;
+        this.aimYaw = this.pointerStart.yaw - dx * 0.004 * this.mirrorSign;
         this.power = Math.max(0, Math.min(1, dy / 170));
         this.ev.onPower(this.power);
       }
@@ -591,6 +693,23 @@ export class Game {
     this.lastDir = null;
     this.strokes++;
     this.ev.onStroke(this.strokes);
+    sfx.play('putt', 0.4 + power * 0.6);
+    // Bierfass: gespiegelte Steuerung zählt Schläge herunter
+    if (this.mirror > 0) {
+      this.mirror--;
+      this.ev.onMirror?.(this.mirror);
+    }
+  }
+
+  /** -1 = Steuerung links/rechts vertauscht (Bierfass) */
+  private get mirrorSign() {
+    return this.mirror > 0 ? -1 : 1;
+  }
+
+  /** Explosion an einer Stelle zeigen (z.B. Mine eines Mitspielers, Bombe) */
+  explodeAt(pos: Vec3, scale = 1) {
+    this.fx.explode(new THREE.Vector3(...pos), scale);
+    sfx.play('boom', scale);
   }
 
   // ---------- Spielschleife ----------
@@ -607,7 +726,7 @@ export class Game {
       this.buildTarget.x += (-Math.sin(this.yaw) * fwd + Math.cos(this.yaw) * side) * speed;
       this.buildTarget.z += (-Math.cos(this.yaw) * fwd - Math.sin(this.yaw) * side) * speed;
     } else if (!this.paused) {
-      const turn = (this.keys.has('a') || this.keys.has('arrowleft') ? 1 : 0) - (this.keys.has('d') || this.keys.has('arrowright') ? 1 : 0);
+      const turn = ((this.keys.has('a') || this.keys.has('arrowleft') ? 1 : 0) - (this.keys.has('d') || this.keys.has('arrowright') ? 1 : 0)) * this.mirrorSign;
       if (this.drag === 'charge') this.aimYaw += turn * dt * 1.2;
       else this.yaw += turn * dt * 1.8;
     }
@@ -625,6 +744,7 @@ export class Game {
     }
 
     const t = this.time();
+    this.fx.update(dt);
     for (const a of this.anims) a(t);
     if (!this.hole || this.sunk) updateMovers(this.movers, t);
     if (this.hole && !this.sunk) {
@@ -641,14 +761,36 @@ export class Game {
     this.renderer.render(this.scene, this.camera);
   }
 
+  private physAcc = 0;
+
   /** Uhr für bewegte Hindernisse (Tests können sie ersetzen) */
   time = now;
 
   /** Ein Physik-Schritt: Hindernisse bewegen, Welt rechnen, eigene Ball-Regeln anwenden */
   simulate(dt: number, t = this.time()) {
     updateMovers(this.movers, t);
+    this.updateGhostBodies();
     const before = this.ball.velocity.clone();
-    this.world.step(1 / 240, dt, 16);
+    // Eigene feste Teilschritte: cannon bricht sonst bei langsamen Rechnern Teilschritte ab
+    // und die Physik läuft langsamer als die echte Zeit (der Ball wirkt dann träge).
+    this.physAcc += dt;
+    let n = 0;
+    while (this.physAcc >= PHYS_STEP && n < 16) {
+      this.world.step(PHYS_STEP);
+      this.physAcc -= PHYS_STEP;
+      n++;
+    }
+    if (n >= 16) this.physAcc = 0;
+    // Treffer durch bewegte Hindernisse (Abrissbirne, Mauer, Mühle): Klang beim ersten Kontakt
+    const touching = new Set<CANNON.Body>();
+    for (const c of this.world.contacts) {
+      const other = c.bi === this.ball ? c.bj : c.bj === this.ball ? c.bi : null;
+      if (other && this.moverBodies.has(other)) {
+        touching.add(other);
+        if (!this.moverContacts.has(other)) sfx.play('clang', 0.8);
+      }
+    }
+    this.moverContacts = touching;
     this.applyBounce(before);
     this.applyLanding(before);
     this.updateBall(dt);
@@ -681,6 +823,7 @@ export class Game {
       this.moving = false;
       this.aimArrow.visible = false;
       this.ev.onSunk(this.strokes);
+      sfx.play('cup');
       return;
     }
     // Ganz leichter Sog am Lochrand, damit knappe, langsame Putts fallen
@@ -694,50 +837,82 @@ export class Game {
     // Zonen (Eis, Sand, Booster, Trampolin, Magnet, Wind)
     const local = new THREE.Vector3();
     let zoneActive = false;
+    const inNow = new Set<string | Zone>();
+    const kick = () => {
+      this.moving = true;
+      this.slowTime = 0;
+    };
     for (const z of this.zones) {
       local.set(p.x - z.center.x, p.y - z.center.y, p.z - z.center.z).applyQuaternion(z.inv);
-      if (Math.abs(local.x) > z.halfW || Math.abs(local.z) > z.halfD || local.y < -0.1) continue;
-      const kick = () => {
-        this.moving = true;
-        this.slowTime = 0;
-      };
+      if (Math.abs(local.x) > z.halfW || Math.abs(local.z) > z.halfD || local.y < z.height[0] || local.y > z.height[1]) continue;
+      const key = z.tag ?? z;
+      const entered = !this.zonesIn.has(key);
+      inNow.add(key);
       if (z.effect === 'wind') {
-        // wie ein leichter Booster vom Ventilator weg, wirkt auch in der Luft
-        if (local.y > 4.5) continue;
+        // wie ein Booster vom Ventilator weg, wirkt auch in der Luft: kann Bälle von der Strecke pusten
         const along = v.x * z.dir.x + v.z * z.dir.z;
-        if (along < 8) {
-          const a = (z.strength ?? 9) * dt;
+        if (along < 11) {
+          const a = (z.strength ?? 16) * dt;
           v.x += z.dir.x * a;
           v.z += z.dir.z * a;
           kick();
         }
+        if (entered) sfx.play('whoosh');
         continue;
       }
       if (z.effect === 'magnet') {
-        if (local.y > 1) continue;
         const d = Math.hypot(local.x, local.z);
         if (d > z.halfW || d < 0.4) continue;
         zoneActive = true;
+        if (entered) sfx.play('magnet', 0.7);
         const a = ((z.strength ?? 6) * (1 - d / z.halfW) * dt) / d;
         v.x -= (p.x - z.center.x) * a;
         v.z -= (p.z - z.center.z) * a;
         if (v.length() > 0.25) kick();
         continue;
       }
-      if (!ground || local.y > 0.5) continue;
+      if (z.effect === 'beer') {
+        if (entered) {
+          this.mirror = 3;
+          this.ev.onMirror?.(this.mirror);
+          this.ev.onFun?.('Prost! Steuerung gespiegelt');
+          sfx.play('hiccup');
+        }
+        continue;
+      }
+      if (z.effect === 'mine') {
+        if (z.tag && !this.usedTags.has(z.tag)) {
+          this.usedTags.add(z.tag);
+          // ab in die Stratosphäre
+          v.set((Math.random() - 0.5) * 1.5, 34, (Math.random() - 0.5) * 1.5);
+          kick();
+          this.rocketTimer = 2.2;
+          this.fx.explode(z.center.clone(), 1);
+          sfx.play('boom');
+          setTimeout(() => sfx.play('rocket'), 120);
+          this.ev.onFun?.('Ab in die Stratosphäre!');
+          this.ev.onItemUsed?.(z.tag);
+        }
+        continue;
+      }
+      if (!ground) continue;
       if (z.effect === 'surface' && z.surface) ground = z.surface;
       if (z.effect === 'launch' && Math.hypot(v.x, v.z) > 0.5) {
         v.y = Math.max(v.y, z.strength ?? 6.5);
+        sfx.play('boing');
         kick();
       }
       if (z.effect === 'launchpad') {
         // schräg nach oben in Pfeilrichtung schießen
         const h = Math.hypot(z.dir.x, z.dir.z) || 1;
         v.set((z.dir.x / h) * 6, z.strength ?? 6.5, (z.dir.z / h) * 6);
+        sfx.play('whoosh');
+        sfx.play('boing', 0.5);
         kick();
       }
       if (z.effect === 'boost') {
         const along = v.x * z.dir.x + v.y * z.dir.y + v.z * z.dir.z;
+        if (entered) sfx.play('zap');
         if (along < 13) {
           v.x += z.dir.x * 28 * dt;
           v.y += z.dir.y * 28 * dt;
@@ -746,6 +921,42 @@ export class Game {
         }
       }
     }
+    this.zonesIn = inNow;
+
+    // Untergrund-Töne beim Wechsel
+    if (ground && ground !== this.lastGround && this.moving) {
+      if (ground === SURFACES.sand || ground === SURFACES.sticky) sfx.play('squish', 0.8);
+      if (ground === SURFACES.ice || ground === SURFACES.oil) sfx.play('slip', 0.8);
+    }
+    if (ground) this.lastGround = ground;
+
+    // Öl: beschleunigt etwas, solange der Ball drauf ist, danach rutscht er mit Ölspur weiter
+    if (ground === SURFACES.oil && this.moving) {
+      const hs0 = Math.hypot(v.x, v.z);
+      if (hs0 > 0.2 && hs0 < 11) {
+        v.x += (v.x / hs0) * 5 * dt;
+        v.z += (v.z / hs0) * 5 * dt;
+      }
+      this.oilTimer = 2.5;
+    }
+    if (this.oilTimer > 0) {
+      this.oilTimer -= dt;
+      if (ground && ground !== SURFACES.oil) ground = { ...ground, rollDecel: Math.min(ground.rollDecel, 0.15) };
+      const here = new THREE.Vector3(p.x, p.y, p.z);
+      if (ground && here.distanceTo(this.lastOilAt) > 0.14) {
+        this.lastOilAt.copy(here);
+        const n = this.groundNormal;
+        this.fx.oil(here.addScaledVector(new THREE.Vector3(n.x, n.y, n.z), -BALL_R + 0.005), new THREE.Vector3(n.x, n.y, n.z));
+      }
+    }
+    // Raketen-Rauch nach der Mine
+    if (this.rocketTimer > 0) {
+      this.rocketTimer -= dt;
+      const at = new THREE.Vector3(p.x, p.y, p.z);
+      this.fx.flame(at);
+      if (Math.random() < 0.6) this.fx.smoke(at, 0.12, 1.4);
+    }
+
     const speed = v.length();
     const gentle = !!ground && this.groundNormal.y > 0.97;
     // Hin- und Herrollen erkennen: Richtung kehrt sich ohne Bande um
@@ -840,6 +1051,23 @@ export class Game {
         n = c.ni.clone();
       } else continue;
       if (Math.abs(n.y) > 0.5 || !this.bouncy.has(other)) continue; // nur Banden, kein Boden
+      const ghost = this.ghostOf(other);
+      if (ghost) {
+        // Zusammenstoß zweier gleich schwerer Bälle: Tempo entlang der Stoßrichtung wird getauscht
+        n.y = 0;
+        n.normalize();
+        const gv = new CANNON.Vec3(ghost.vel.x, 0, ghost.vel.z);
+        const vrel = before.dot(n) - gv.dot(n);
+        if (vrel > -0.05) continue;
+        const k = ((1 + 0.9) / 2) * vrel;
+        const v = this.ball.velocity.set(before.x - k * n.x, Math.max(this.ball.velocity.y, 0), before.z - k * n.z);
+        this.ball.angularVelocity.set(v.z / BALL_R, 0, -v.x / BALL_R);
+        this.bouncedNow = true;
+        this.moving = true;
+        this.slowTime = 0;
+        sfx.play('bonk', Math.min(1, -vrel / 5));
+        return;
+      }
       const surf = this.surfaceOf.get(other);
       if (!surf) continue;
       n.y = 0;
@@ -855,6 +1083,10 @@ export class Game {
       // Drall passend zur neuen Richtung, sonst bremst der alte Drall den Ball am Boden ab
       this.ball.angularVelocity.set(v.z / BALL_R, 0, -v.x / BALL_R);
       this.bouncedNow = true;
+      const loud = Math.min(1, -vn / 6);
+      if (this.moverBodies.has(other)) sfx.play('clang', loud);
+      else if (surf === SURFACES.bumper) sfx.play('bonk', loud);
+      else sfx.play('wall', loud);
       return;
     }
   }
@@ -869,6 +1101,7 @@ export class Game {
       if (ny < 0.5) continue;
       // Geschwindigkeit entlang der Normale umkehren und dämpfen
       this.ball.velocity.y = Math.max(this.ball.velocity.y, -before.y * 0.42);
+      sfx.play('thud', Math.min(1, -before.y / 10));
       return;
     }
   }
@@ -915,6 +1148,8 @@ export class Game {
     );
     this.camera.position.lerp(desired, Math.min(1, dt * 8));
     this.camera.lookAt(target.x, target.y + 0.2, target.z);
+    // nach dem Bierfass schwankt die Kamera ein wenig
+    if (this.mirror > 0) this.camera.rotateZ(Math.sin(performance.now() / 600) * 0.06);
     // Sonne (und Schatten) wandern mit, damit auch lange Bahnen Schatten haben
     this.sun.position.set(target.x + 6, target.y + 12, target.z + 4);
     this.sun.target.position.copy(target);

@@ -185,3 +185,10 @@ tr.me td { color: var(--accent-2); }
 .build-hint { margin: 0; text-align: center; color: var(--muted); font-weight: 700; font-size: 0.88rem; }
 body.building #hud .help, body.building #hud .power { display: none; }
 @media (max-width: 620px) { .offers { grid-template-columns: 1fr; } }
+
+#mirror-info { background: rgba(244, 166, 42, 0.9); color: #2b2d42; animation: wobble 1.2s ease-in-out infinite; }
+@keyframes wobble { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+.volume { display: flex; flex-direction: column; gap: 8px; }
+.volume-row { display: flex; align-items: center; gap: 12px; }
+.volume-row input[type='range'] { flex: 1; accent-color: #ff5a6e; height: 6px; cursor: pointer; }
+#volume-value { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }

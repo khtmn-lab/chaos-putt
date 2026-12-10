@@ -166,6 +166,7 @@
         <div class="top-right">
           <span id="stroke-info"></span>
           <span id="timer" hidden>2:00</span>
+          <span id="mirror-info" hidden>Gespiegelt</span>
         </div>
       </div>
       <div id="wait-info" hidden></div>
@@ -198,6 +199,13 @@
       <div class="pause-actions">
         <button id="resume" class="btn btn-primary btn-large">Weiterspielen</button>
         <button id="leave-game" class="btn btn-large btn-danger">Lobby verlassen</button>
+      </div>
+      <div class="volume">
+        <label class="field-label" for="volume">Lautstärke</label>
+        <div class="volume-row">
+          <input id="volume" type="range" min="0" max="100" step="1" />
+          <span id="volume-value">60%</span>
+        </div>
       </div>
       <div class="controls">
         <span class="field-label">Steuerung</span>

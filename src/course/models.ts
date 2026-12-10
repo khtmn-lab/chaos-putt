@@ -442,3 +442,115 @@ export function fanModel(radius: number, hub: number, reach: number, width: numb
     });
   });
 }
+
+/** Schienen der beweglichen Mauer */
+export function movingWallRails(travel: number) {
+  const g = new THREE.Group();
+  g.add(basePlate(travel + 0.4, 0.62));
+  for (const z of [-0.16, 0.16]) g.add(mesh(rbox(travel, 0.04, 0.06, 0.02), metal(PALETTE.steel), 0, 0.075, z, false));
+  for (const x of [-travel / 2, travel / 2]) {
+    g.add(mesh(rbox(0.18, 0.22, 0.5, 0.06), mat(PALETTE.navy), x, 0.11, 0));
+    g.add(rivet(x, 0.23, 0, 0.05));
+  }
+  return g;
+}
+
+/** Bewegter Teil der beweglichen Mauer (Ursprung = Mitte der Wand) */
+export function movingWallBlock(w: number, h: number, d: number) {
+  const g = new THREE.Group();
+  const bw = w / 3;
+  for (let r = 0; r < 2; r++)
+    for (let i = 0; i < 3 + (r % 2); i++) {
+      let x0 = -w / 2 + i * bw - (r % 2 ? bw / 2 : 0);
+      let x1 = x0 + bw;
+      x0 = Math.max(x0, -w / 2);
+      x1 = Math.min(x1, w / 2);
+      g.add(mesh(rbox(x1 - x0 - 0.03, h / 2 - 0.03, d, 0.04), mat((i + r) % 2 ? PALETTE.sky : 0x3f86d6), (x0 + x1) / 2, -h / 4 + (r * h) / 2, 0));
+    }
+  g.add(mesh(rbox(w + 0.06, 0.06, d + 0.04, 0.03), mat(PALETTE.cream), 0, h / 2 + 0.02, 0));
+  // Räder
+  for (const x of [-w / 2 + 0.2, w / 2 - 0.2])
+    for (const z of [-0.16, 0.16]) {
+      const wheel = mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.05, 14), mat(PALETTE.navy), x, -h / 2 + 0.03, z, false);
+      wheel.rotation.x = Math.PI / 2;
+      g.add(wheel);
+    }
+  // Augen, damit sie lustig guckt
+  for (const x of [-0.22, 0.22]) {
+    g.add(mesh(new THREE.SphereGeometry(0.09, 14, 10), mat(0xffffff), x, 0.05, -d / 2 - 0.02, false));
+    g.add(mesh(new THREE.SphereGeometry(0.045, 10, 8), mat(PALETTE.navy), x, 0.05, -d / 2 - 0.09, false));
+  }
+  return g;
+}
+
+/** Mine: flache Scheibe mit blinkendem Licht */
+export function mineModel() {
+  const g = new THREE.Group();
+  const body = new THREE.Group();
+  body.name = 'mine-body';
+  body.add(mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.12, 28), mat(0x5a6b3c, { roughness: 0.7 }), 0, 0.06, 0));
+  body.add(mesh(new THREE.CylinderGeometry(0.26, 0.34, 0.06, 28), mat(0x6f8248, { roughness: 0.7 }), 0, 0.15, 0));
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    body.add(rivet(Math.cos(a) * 0.36, 0.12, Math.sin(a) * 0.36, 0.03));
+  }
+  body.add(mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.08, 16), metal(PALETTE.steel), 0, 0.21, 0));
+  const lampMat = mat(PALETTE.coral, { emissive: 0xff2020, emissiveIntensity: 1 });
+  body.add(mesh(new THREE.SphereGeometry(0.06, 14, 10), lampMat, 0, 0.27, 0, false));
+  g.add(body);
+  // Warnring
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.62, 0.7, 40).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: PALETTE.coral, transparent: true, opacity: 0.5, depthWrite: false }),
+  );
+  ring.position.y = 0.02;
+  g.add(ring);
+  return animate(g, (t) => {
+    const on = Math.floor(t * 2.5) % 2 === 0;
+    lampMat.emissiveIntensity = on ? 1.6 : 0.1;
+  });
+}
+
+/** Bierfass: liegt quer, der Ball rollt hindurch (entlang z). Innenbreite etwa 1 m. */
+export function beerBarrelModel(radius: number, length: number) {
+  const outer = new THREE.Group();
+  const g = new THREE.Group();
+  g.position.y = radius;
+  outer.add(g);
+  const staves = 18;
+  const wood = [mat(0xb5793f, { roughness: 0.75 }), mat(0x9c6431, { roughness: 0.75 })];
+  // Dauben als Ring aus abgerundeten Brettern, leicht bauchig
+  for (let i = 0; i < staves; i++) {
+    const a = (i / staves) * Math.PI * 2;
+    const seg = new THREE.Group();
+    seg.rotation.z = a;
+    const w = ((Math.PI * 2 * radius) / staves) * 1.02;
+    for (let k = 0; k < 3; k++) {
+      const z = (k - 1) * (length / 3);
+      const r = radius + (k === 1 ? 0.06 : 0);
+      seg.add(mesh(rbox(w, 0.08, length / 3 + 0.02, 0.02), wood[i % 2], 0, r, z));
+    }
+    g.add(seg);
+  }
+  // Eisenreifen
+  for (const z of [-length / 2 + 0.15, -length / 6, length / 6, length / 2 - 0.15]) {
+    const hoop = mesh(new THREE.TorusGeometry(radius + (Math.abs(z) < length / 4 ? 0.1 : 0.05), 0.035, 8, 48), metal(PALETTE.iron), 0, 0, z);
+    g.add(hoop);
+  }
+  // Schild mit Hopfen-Symbol oben
+  g.add(mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.04, 24), mat(PALETTE.cream), 0, radius + 0.12, 0));
+  g.add(mesh(new THREE.SphereGeometry(0.11, 12, 10).scale(1, 1.3, 1), mat(0x7cb342), 0, radius + 0.16, 0));
+  // Schaum, der oben herausquillt
+  const foam = mat(0xfffbef, { roughness: 0.9 });
+  for (let i = 0; i < 7; i++) {
+    const a = 0.5 + i * 0.35;
+    g.add(mesh(new THREE.SphereGeometry(0.12 + (i % 3) * 0.04, 12, 10), foam, Math.cos(a) * 0.15, radius + 0.08, -length / 2 + 0.05 + (i % 2) * 0.08));
+  }
+  // Bierpfütze vorne
+  const puddle = mesh(new THREE.CircleGeometry(0.5, 24).rotateX(-Math.PI / 2).scale(1.4, 1, 1), mat(0xf2b134, { roughness: 0.15 }), 0, 0.012, -length / 2 - 0.45, false);
+  outer.add(puddle);
+  // dunkles Inneres, damit man sieht, dass es hohl ist
+  const inner = mesh(new THREE.CylinderGeometry(radius - 0.05, radius - 0.05, length, 24, 1, true, 0.9, Math.PI * 2 - 1.8).rotateX(Math.PI / 2), mat(0x3b2412, { side: THREE.BackSide, roughness: 1 }), 0, 0, 0, false);
+  g.add(inner);
+  return outer;
+}

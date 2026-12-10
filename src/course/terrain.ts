@@ -26,6 +26,51 @@ function noiseTex(key: string, base: string, draw: (g: CanvasRenderingContext2D,
 }
 
 function terrainTexture(surface: SurfaceId) {
+  if (surface === 'sticky')
+    return noiseTex('sticky', '#f4a62a', (g, rnd) => {
+      // Honig-Schleim: helle Schlieren, Blasen und Fäden
+      for (let i = 0; i < 30; i++) {
+        g.fillStyle = `rgba(255,${200 + Math.floor(rnd() * 40)},90,${0.25 + rnd() * 0.3})`;
+        g.beginPath();
+        g.ellipse(rnd() * 256, rnd() * 256, 18 + rnd() * 40, 8 + rnd() * 16, rnd() * Math.PI, 0, Math.PI * 2);
+        g.fill();
+      }
+      for (let i = 0; i < 70; i++) {
+        const x = rnd() * 256, y = rnd() * 256, r = 2 + rnd() * 7;
+        g.fillStyle = 'rgba(190,100,10,0.35)';
+        g.beginPath();
+        g.arc(x, y, r, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = 'rgba(255,250,220,0.85)';
+        g.beginPath();
+        g.arc(x - r * 0.35, y - r * 0.35, r * 0.3, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.strokeStyle = 'rgba(255,235,170,0.5)';
+      g.lineWidth = 2;
+      for (let i = 0; i < 12; i++) {
+        g.beginPath();
+        let x = rnd() * 256, y = rnd() * 256;
+        g.moveTo(x, y);
+        for (let k = 0; k < 4; k++) g.quadraticCurveTo(x + (rnd() - 0.5) * 60, y + (rnd() - 0.5) * 60, (x += (rnd() - 0.5) * 50), (y += (rnd() - 0.5) * 50));
+        g.stroke();
+      }
+    });
+  if (surface === 'oil')
+    return noiseTex('oil', '#1c1b24', (g, rnd) => {
+      // Ölfilm mit Regenbogen-Schimmer
+      const cols = ['255,80,160', '80,200,255', '120,255,140', '255,220,80', '170,110,255'];
+      for (let i = 0; i < 26; i++) {
+        const x = rnd() * 256, y = rnd() * 256, r = 20 + rnd() * 50;
+        const grad = g.createRadialGradient(x, y, r * 0.4, x, y, r);
+        const c = cols[Math.floor(rnd() * cols.length)];
+        grad.addColorStop(0, `rgba(${c},0)`);
+        grad.addColorStop(0.7, `rgba(${c},0.22)`);
+        grad.addColorStop(1, `rgba(${c},0)`);
+        g.fillStyle = grad;
+        g.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+    });
   if (surface === 'sand')
     return noiseTex('sand', '#e9cf8a', (g, rnd) => {
       // Rippel und Körner
@@ -95,11 +140,11 @@ export function patchOverlay(track: BuiltTrack, d0: number, d1: number, surface:
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
-  const ice = surface === 'ice';
+  const shiny = surface === 'ice' || surface === 'oil' || surface === 'sticky';
   const mat = new THREE.MeshStandardMaterial({
     map: terrainTexture(surface),
-    roughness: ice ? 0.15 : 0.95,
-    metalness: ice ? 0.1 : 0,
+    roughness: surface === 'oil' ? 0.08 : shiny ? 0.2 : 0.95,
+    metalness: surface === 'oil' ? 0.4 : shiny ? 0.1 : 0,
     transparent: opacity < 1,
     opacity,
     side: THREE.DoubleSide,

@@ -1,3 +1,4 @@
+import { sfx } from './sound';
 import './style.css';
 import { COURSES, DEFAULT_COURSE, getCourse, type CourseDef } from './course';
 import { CLASSIC } from './course/classic';
@@ -73,7 +74,34 @@ const game = new Game($('stage'), myColor, {
   onPower: (p) => ($('power-fill').style.width = `${p * 100}%`),
   onBallMove: (p) => room?.sendBall({ id: myId, hole: holeIndex, p, strokes: myStrokes }),
   onSunk: (n) => holeDone(n),
+  onItemUsed: (id) => {
+    room?.sendUsed(id);
+    removeItem(id);
+  },
+  onMirror: (n) => {
+    const el = $('mirror-info');
+    el.hidden = n <= 0;
+    el.textContent = `Gespiegelt (${n})`;
+  },
+  onFun: (text) => toast(text, true),
 });
+
+/** Gegenstand entfernen (Mine nach dem Auslösen) */
+function removeItem(id: string) {
+  const before = items.length;
+  items = items.filter((i) => i.id !== id);
+  if (items.length !== before) game.setItems(items);
+}
+
+// Lautstärke im ESC-Menü
+const volume = $<HTMLInputElement>('volume');
+volume.value = String(Math.round(sfx.volume * 100));
+$('volume-value').textContent = `${volume.value}%`;
+volume.oninput = () => {
+  sfx.setVolume(Number(volume.value) / 100);
+  $('volume-value').textContent = `${volume.value}%`;
+};
+volume.onchange = () => sfx.play('pop');
 game.showcase(SHOWCASE);
 
 // ---------- Navigation ----------
@@ -258,6 +286,12 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
       if (item) placeItem(item);
       else placedBy.add(owner);
       renderBuild();
+    },
+    onUsed: (id) => {
+      if (!inGame) return;
+      const it = items.find((i) => i.id === id);
+      if (it) game.explodeAt(it.pos);
+      removeItem(id);
     },
     onFinish: () => {
       if (!inGame || !participants.includes(myId)) return;
@@ -502,6 +536,8 @@ function pickItem(type: ItemType) {
 }
 
 function placeItem(item: PlacedItem) {
+  if (item.type === 'bomb') game.explodeAt(item.pos, 1.4);
+  else sfx.play('pop');
   items = applyItem(items, item);
   placedBy.add(item.owner);
   game.setItems(items);

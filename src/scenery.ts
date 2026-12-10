@@ -118,6 +118,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole): THREE.Group {
   groundGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   groundGeo.computeVertexNormals();
   const ground = new THREE.Mesh(groundGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  ground.name = 'terrain';
   ground.receiveShadow = true;
   group.add(ground);
 

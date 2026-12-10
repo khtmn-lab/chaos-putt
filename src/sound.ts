@@ -1,0 +1,199 @@
+// Lustige Soundeffekte, komplett im Browser erzeugt (Web Audio, keine Dateien).
+// Lautstärke 0..1 wird gespeichert (ESC-Menü).
+
+export type SoundName =
+  | 'putt'
+  | 'cup'
+  | 'wall'
+  | 'boing'
+  | 'bonk'
+  | 'whoosh'
+  | 'zap'
+  | 'magnet'
+  | 'clang'
+  | 'boom'
+  | 'rocket'
+  | 'pop'
+  | 'squish'
+  | 'slip'
+  | 'hiccup'
+  | 'splash'
+  | 'thud';
+
+class Sfx {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private last = new Map<SoundName, number>();
+  volume = Number(localStorage.getItem('cp-volume') ?? '0.6');
+
+  setVolume(v: number) {
+    this.volume = Math.max(0, Math.min(1, v));
+    localStorage.setItem('cp-volume', String(this.volume));
+    if (this.master) this.master.gain.value = this.volume;
+  }
+
+  /** Browser erlauben Ton erst nach einer Nutzeraktion */
+  unlock() {
+    if (!this.ctx) {
+      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.volume;
+      this.master.connect(this.ctx.destination);
+    }
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  /** Abspielen; strength 0..1 skaliert die Lautstärke (z.B. nach Aufprall-Tempo) */
+  play(name: SoundName, strength = 1) {
+    if (!this.ctx || !this.master || this.volume <= 0 || this.ctx.state !== 'running') return;
+    // gleiches Geräusch nicht im Dauerfeuer
+    const now = this.ctx.currentTime;
+    if (now - (this.last.get(name) ?? -1) < 0.08) return;
+    this.last.set(name, now);
+    const s = Math.max(0.05, Math.min(1, strength));
+    try {
+      SOUNDS[name](this.ctx, this.master, now, s);
+    } catch {
+      /* Ton ist nicht wichtig genug für einen Absturz */
+    }
+  }
+}
+
+type Synth = (ctx: AudioContext, out: AudioNode, t: number, s: number) => void;
+
+function env(ctx: AudioContext, out: AudioNode, t: number, peak: number, attack: number, decay: number) {
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+  g.connect(out);
+  return g;
+}
+
+function tone(ctx: AudioContext, out: AudioNode, t: number, type: OscillatorType, f0: number, f1: number, dur: number, peak: number, attack = 0.005) {
+  const o = ctx.createOscillator();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+  o.connect(env(ctx, out, t, peak, attack, dur));
+  o.start(t);
+  o.stop(t + attack + dur + 0.05);
+  return o;
+}
+
+let noiseBuf: AudioBuffer | null = null;
+function noise(ctx: AudioContext, out: AudioNode, t: number, dur: number, peak: number, filter: BiquadFilterType, f0: number, f1 = f0, q = 1, attack = 0.005) {
+  if (!noiseBuf) {
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuf;
+  const f = ctx.createBiquadFilter();
+  f.type = filter;
+  f.Q.value = q;
+  f.frequency.setValueAtTime(f0, t);
+  f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+  src.connect(f);
+  f.connect(env(ctx, out, t, peak, attack, dur));
+  src.start(t);
+  src.stop(t + attack + dur + 0.05);
+}
+
+const SOUNDS: Record<SoundName, Synth> = {
+  // Schläger trifft Ball
+  putt: (c, o, t, s) => {
+    tone(c, o, t, 'triangle', 900, 300, 0.07, 0.5 * s);
+    noise(c, o, t, 0.04, 0.25 * s, 'bandpass', 3000, 1500, 2);
+  },
+  // Ball fällt ins Loch: Plopp und kleine Fanfare
+  cup: (c, o, t) => {
+    tone(c, o, t, 'sine', 300, 120, 0.15, 0.6);
+    [523, 659, 784, 1046].forEach((f, i) => tone(c, o, t + 0.15 + i * 0.09, 'square', f, f, 0.12, 0.12));
+  },
+  wall: (c, o, t, s) => {
+    tone(c, o, t, 'sine', 220, 140, 0.08, 0.5 * s);
+    noise(c, o, t, 0.05, 0.2 * s, 'lowpass', 1200, 400);
+  },
+  // Trampolin
+  boing: (c, o, t, s) => {
+    const osc = tone(c, o, t, 'sine', 180, 180, 0.5, 0.6 * s);
+    osc.frequency.setValueAtTime(140, t);
+    osc.frequency.exponentialRampToValueAtTime(620, t + 0.12);
+    osc.frequency.exponentialRampToValueAtTime(260, t + 0.45);
+    const lfo = c.createOscillator();
+    const lg = c.createGain();
+    lfo.frequency.value = 18;
+    lg.gain.value = 40;
+    lfo.connect(lg).connect(osc.frequency);
+    lfo.start(t);
+    lfo.stop(t + 0.55);
+  },
+  // Bumper
+  bonk: (c, o, t, s) => {
+    tone(c, o, t, 'square', 660, 330, 0.12, 0.25 * s);
+    tone(c, o, t, 'sine', 990, 500, 0.15, 0.3 * s);
+  },
+  // Ventilator, Launchpad
+  whoosh: (c, o, t, s) => noise(c, o, t, 0.6, 0.5 * s, 'bandpass', 400, 2400, 1.5, 0.15),
+  // Booster
+  zap: (c, o, t, s) => {
+    tone(c, o, t, 'sawtooth', 200, 1400, 0.25, 0.2 * s);
+    tone(c, o, t + 0.05, 'square', 400, 1800, 0.2, 0.1 * s);
+  },
+  magnet: (c, o, t, s) => {
+    const osc = tone(c, o, t, 'sawtooth', 70, 90, 0.5, 0.18 * s, 0.08);
+    const lfo = c.createOscillator();
+    const lg = c.createGain();
+    lfo.frequency.value = 9;
+    lg.gain.value = 25;
+    lfo.connect(lg).connect(osc.frequency);
+    lfo.start(t);
+    lfo.stop(t + 0.6);
+  },
+  // Abrissbirne, bewegliche Mauer
+  clang: (c, o, t, s) => {
+    [180, 410, 730, 1130].forEach((f) => tone(c, o, t, 'sine', f, f * 0.97, 0.9, 0.18 * s));
+    noise(c, o, t, 0.1, 0.4 * s, 'highpass', 2000);
+  },
+  // Bombe, Mine
+  boom: (c, o, t, s) => {
+    tone(c, o, t, 'sine', 120, 30, 0.8, 0.9 * s);
+    noise(c, o, t, 1.2, 0.8 * s, 'lowpass', 1800, 80, 0.7);
+  },
+  // Mine: Ball fliegt ab
+  rocket: (c, o, t, s) => {
+    tone(c, o, t, 'sine', 400, 2400, 1.6, 0.18 * s, 0.05);
+    noise(c, o, t, 1.4, 0.3 * s, 'bandpass', 600, 3000, 1, 0.05);
+  },
+  // Gegenstand abgestellt
+  pop: (c, o, t, s) => {
+    tone(c, o, t, 'sine', 300, 900, 0.08, 0.5 * s);
+    tone(c, o, t + 0.07, 'sine', 700, 1200, 0.06, 0.3 * s);
+  },
+  // Sand, Klebefläche
+  squish: (c, o, t, s) => {
+    noise(c, o, t, 0.25, 0.4 * s, 'lowpass', 900, 200, 4, 0.03);
+    tone(c, o, t, 'sine', 160, 70, 0.25, 0.3 * s, 0.03);
+  },
+  // Eis, Öl
+  slip: (c, o, t, s) => {
+    tone(c, o, t, 'sine', 1200, 500, 0.35, 0.2 * s, 0.02);
+    noise(c, o, t, 0.3, 0.15 * s, 'highpass', 4000, 2000);
+  },
+  // Bierfass
+  hiccup: (c, o, t, s) => {
+    tone(c, o, t, 'triangle', 300, 900, 0.09, 0.5 * s);
+    tone(c, o, t + 0.25, 'sawtooth', 110, 80, 0.35, 0.25 * s, 0.02);
+    noise(c, o, t + 0.25, 0.3, 0.12 * s, 'lowpass', 500, 200);
+  },
+  splash: (c, o, t, s) => noise(c, o, t, 0.4, 0.4 * s, 'bandpass', 1500, 500, 1, 0.01),
+  // Landung
+  thud: (c, o, t, s) => tone(c, o, t, 'sine', 140, 60, 0.12, 0.5 * s),
+};
+
+export const sfx = new Sfx();
+for (const ev of ['pointerdown', 'keydown', 'touchstart'] as const) window.addEventListener(ev, () => sfx.unlock(), { passive: true });

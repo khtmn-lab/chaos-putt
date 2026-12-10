@@ -51,6 +51,8 @@ type Handlers = {
   onHole: (index: number, items?: PlacedItem[]) => void;
   onBuild: (round: number) => void;
   onPlace: (owner: string, item: PlacedItem | null) => void;
+  /** Einmal-Gegenstand (Mine) wurde ausgelöst und verschwindet */
+  onUsed?: (id: string) => void;
   onFinish: () => void;
   onBall: (s: BallState) => void;
   onScore: (s: ScoreMsg) => void;
@@ -86,6 +88,7 @@ export class Room {
       .on('broadcast', { event: 'hole' }, ({ payload }) => this.h.onHole(payload.index, payload.items))
       .on('broadcast', { event: 'build' }, ({ payload }) => this.h.onBuild(payload.round))
       .on('broadcast', { event: 'place' }, ({ payload }) => this.h.onPlace(payload.owner, payload.item ?? null))
+      .on('broadcast', { event: 'used' }, ({ payload }) => this.h.onUsed?.(payload.id))
       .on('broadcast', { event: 'finish' }, () => this.h.onFinish())
       .on('broadcast', { event: 'ball' }, ({ payload }) => this.h.onBall(payload as BallState))
       .on('broadcast', { event: 'score' }, ({ payload }) => this.h.onScore(payload as ScoreMsg));
@@ -129,6 +132,10 @@ export class Room {
 
   startBuild(round: number) {
     this.channel.send({ type: 'broadcast', event: 'build', payload: { round } });
+  }
+
+  sendUsed(id: string) {
+    this.channel.send({ type: 'broadcast', event: 'used', payload: { id } });
   }
 
   sendPlace(owner: string, item: PlacedItem | null) {
