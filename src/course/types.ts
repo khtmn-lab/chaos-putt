@@ -1,6 +1,8 @@
 // Datenformat für Bahnen. Alles hier ist reine Beschreibung, gebaut wird in game.ts.
 // Einheiten ≈ Meter, y zeigt nach oben.
 
+import type { Object3D } from 'three';
+
 export type Vec3 = [number, number, number];
 /** Quaternion [x, y, z, w] */
 export type Quat = [number, number, number, number];
@@ -17,6 +19,8 @@ export interface BoxPiece {
   quat?: Quat;
   surface?: SurfaceId;
   color?: number;
+  /** null = unsichtbar (Grafik kommt z.B. von einem Modell) */
+  visual?: null;
 }
 
 export interface BumperPiece {
@@ -27,6 +31,7 @@ export interface BumperPiece {
   height: number;
   surface?: SurfaceId;
   color?: number;
+  visual?: null;
 }
 
 export interface SpinnerPiece {
@@ -66,7 +71,11 @@ export interface TrackPiece {
 /** Fläche ohne Kollision, die den Ball beeinflusst (Eis, Sand, Booster) */
 export interface ZonePiece {
   type: 'zone';
-  effect: 'surface' | 'boost';
+  /**
+   * surface = anderer Untergrund, boost = beschleunigt in Pfeilrichtung,
+   * launch = schleudert nach oben, magnet = zieht zur Mitte, wind = schiebt in Pfeilrichtung (auch in der Luft)
+   */
+  effect: 'surface' | 'boost' | 'launch' | 'magnet' | 'wind';
   surface?: SurfaceId;
   pos: Vec3;
   /** Flächennormale (für schräge Untergründe) */
@@ -74,9 +83,43 @@ export interface ZonePiece {
   yaw: number;
   size: [number, number];
   color: number;
+  /** Stärke des Effekts (m/s² bzw. m/s beim Trampolin) */
+  strength?: number;
+  visual?: null;
 }
 
-export type Piece = BoxPiece | BumperPiece | SpinnerPiece | TrackPiece | ZonePiece;
+/**
+ * Bewegtes Hindernis (kinematisch). Die Bewegung hängt nur von der Uhrzeit ab,
+ * dadurch sieht jeder Spieler dasselbe.
+ * spin  = dreht um die lokale y-Achse (freq = Umdrehungen/s, negativ = andersrum)
+ * swing = pendelt um die lokale z-Achse durch pos (amp in Radiant)
+ * slide = gleitet entlang der lokalen x-Achse (amp in Metern)
+ */
+export interface MoverPiece {
+  type: 'mover';
+  motion: 'spin' | 'swing' | 'slide';
+  /** Drehpunkt bzw. Mitte der Bewegung */
+  pos: Vec3;
+  quat?: Quat;
+  /** Kollisionsbox (volle Maße) und ihre Lage relativ zu pos in Ruhestellung */
+  size: Vec3;
+  offset: Vec3;
+  amp: number;
+  freq: number;
+  phase?: number;
+  surface?: SurfaceId;
+  color?: number;
+  /** Eigene Grafik in lokalen Koordinaten des bewegten Teils */
+  visual?: Object3D;
+}
+
+/** Reine Deko ohne Physik (z.B. Modell eines Gegenstands), schon in Weltkoordinaten */
+export interface DecoPiece {
+  type: 'deco';
+  visual: Object3D;
+}
+
+export type Piece = BoxPiece | BumperPiece | SpinnerPiece | TrackPiece | ZonePiece | MoverPiece | DecoPiece;
 
 export interface HoleDef {
   name: string;
@@ -103,7 +146,20 @@ export interface CourseDef {
   party?: { rounds: number };
 }
 
-export type ItemType = 'block' | 'bumper' | 'spinner' | 'kicker' | 'ice' | 'sand' | 'booster' | 'bomb';
+export type ItemType =
+  | 'block'
+  | 'bumper'
+  | 'spinner'
+  | 'kicker'
+  | 'ice'
+  | 'sand'
+  | 'booster'
+  | 'bomb'
+  | 'trampoline'
+  | 'magnet'
+  | 'pendulum'
+  | 'slider'
+  | 'fan';
 
 /** Von Spielern platzierter Gegenstand */
 export interface PlacedItem {

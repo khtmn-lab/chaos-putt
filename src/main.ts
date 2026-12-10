@@ -502,7 +502,7 @@ function pickItem(type: ItemType) {
 }
 
 function placeItem(item: PlacedItem) {
-  items = applyItem(items, item);
+  items = applyItem(items, item, (p) => game.segmentAt(p));
   placedBy.add(item.owner);
   game.setItems(items);
 }

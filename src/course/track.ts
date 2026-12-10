@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { SurfaceId, TrackPiece, Vec3 } from './types';
 
 /** Punkte pro Querschnitt (ungerade, damit es eine Mittellinie gibt) */
-const K = 23;
+export const K = 23;
 /** Abstand der Querschnitte entlang der Strecke in Metern */
 const STEP = 0.35;
 /** Länge der weichen Überblendung zwischen flach und Halfpipe */
@@ -67,7 +67,7 @@ export function sampleTrack(t: TrackPiece): TrackSample[] {
 }
 
 /** Querschnittspunkt j (0..K-1) einer Probe: seitlicher Versatz und Höhe */
-function profile(s: TrackSample, j: number, width: number): THREE.Vector3 {
+export function profile(s: TrackSample, j: number, width: number): THREE.Vector3 {
   const a = j / (K - 1);
   const half = width / 2;
   const theta = (a - 0.5) * Math.PI;

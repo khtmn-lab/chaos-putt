@@ -2,8 +2,27 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { SURFACES, type Surface } from './surfaces';
-import { buildTrackMeshes } from './track';
-import type { BoxPiece, HoleDef, Piece, SurfaceId, ZonePiece } from './types';
+import { buildTrackMeshes, K, profile, type TrackSample } from './track';
+import type { BoxPiece, HoleDef, MoverPiece, Piece, SurfaceId, TrackPiece, ZonePiece } from './types';
+
+/** Höhe des Geländes rund um die Bahnen (nur Grafik, der Ball fällt bei y < -1 ins Aus) */
+export const GROUND_Y = -1.5;
+
+/** Bewegtes Hindernis zur Laufzeit */
+export interface Mover {
+  body: CANNON.Body;
+  mesh: THREE.Object3D;
+  piece: MoverPiece;
+  anchor: THREE.Vector3;
+  q0: THREE.Quaternion;
+}
+
+/** Strecke zur Laufzeit (für Untergründe, die einen ganzen Abschnitt bedecken) */
+export interface BuiltTrack {
+  piece: TrackPiece;
+  samples: TrackSample[];
+  floorBodies: Set<CANNON.Body>;
+}
 
 /** Laufzeitdaten einer Zone (Eis, Sand, Booster) */
 export interface Zone {
@@ -15,9 +34,10 @@ export interface Zone {
   dir: THREE.Vector3;
   halfW: number;
   halfD: number;
+  strength?: number;
 }
 
-export const CUP_R = 0.27;
+export const CUP_R = 0.2;
 export const CUP_DEPTH = 0.3;
 /** Kantenlänge des (quadratischen) Physik-Schachts unter dem runden Loch */
 const SHAFT = CUP_R * 2 * 0.82;
@@ -25,26 +45,28 @@ const SHAFT = CUP_R * 2 * 0.82;
 export interface BuiltHole {
   group: THREE.Group;
   bodies: CANNON.Body[];
-  spinners: { body: CANNON.Body; mesh: THREE.Object3D }[];
   surfaceOf: Map<CANNON.Body, Surface>;
   /** Körper, an denen der Ball federnd abprallt (Banden, Bumper, Mühlen) */
   bouncy: Set<CANNON.Body>;
   /** true, wenn das Loch wirklich im Boden ausgespart ist */
   realCup: boolean;
   zones: Zone[];
-  /** Flächen, auf denen Gegenstände platziert werden dürfen */
+  /** Flächen, auf denen Gegenstände platziert werden dürfen (userData.track = Index in tracks) */
   placeable: THREE.Object3D[];
+  movers: Mover[];
+  tracks: BuiltTrack[];
 }
 
 const emptyBuilt = (): BuiltHole => ({
   group: new THREE.Group(),
   bodies: [],
-  spinners: [],
   surfaceOf: new Map(),
   bouncy: new Set(),
   realCup: false,
   zones: [],
   placeable: [],
+  movers: [],
+  tracks: [],
 });
 
 /** Zusätzliche Bauteile (z.B. platzierte Gegenstände) bauen */
@@ -84,6 +106,8 @@ export function buildHole(def: HoleDef, mats: SurfaceMaterials): BuiltHole {
       buildCupFloor(piece, def, out, addBody);
       out.realCup = true;
     } else buildPiece(piece, out, addBody);
+    // Erdsockel unter Bodenplatten, damit die Bahn nicht in der Luft schwebt
+    if (piece.type === 'box' && piece.role === 'floor') buildEarth(piece, out);
   }
   if (!cupFloor) console.warn(`[${def.name}] Kein flacher Boden unter dem Loch gefunden: Loch wird nur aufgemalt.`);
 
@@ -117,6 +141,7 @@ function buildPiece(piece: Piece, out: BuiltHole, addBody: (b: CANNON.Body, s: S
     if (piece.quat) body.quaternion.set(...piece.quat);
     addBody(body, surface);
     if (piece.role === 'wall') out.bouncy.add(body);
+    if (piece.visual === null) return;
 
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lambert(piece.color ?? SURFACES[surface].color));
     mesh.position.set(...piece.pos);
@@ -131,6 +156,7 @@ function buildPiece(piece: Piece, out: BuiltHole, addBody: (b: CANNON.Body, s: S
     body.position.set(piece.pos[0], piece.pos[1] + piece.height / 2, piece.pos[2]);
     addBody(body, surface);
     out.bouncy.add(body);
+    if (piece.visual === null) return;
     const mesh = new THREE.Mesh(
       new THREE.CylinderGeometry(piece.radius, piece.radius, piece.height, 24),
       lambert(piece.color ?? SURFACES[surface].color),
@@ -139,21 +165,126 @@ function buildPiece(piece: Piece, out: BuiltHole, addBody: (b: CANNON.Body, s: S
     mesh.castShadow = true;
     out.group.add(mesh);
   } else if (piece.type === 'spinner') {
-    const body = new CANNON.Body({ type: CANNON.Body.KINEMATIC, mass: 0 });
-    body.addShape(new CANNON.Box(new CANNON.Vec3(piece.length / 2, 0.15, 0.08)));
-    body.position.set(piece.pos[0], piece.pos[1] + 0.15, piece.pos[2]);
-    body.angularVelocity.set(0, piece.speed, 0);
-    addBody(body, 'wall');
-    out.bouncy.add(body);
+    // Klassische Mühle = Mover, der sich dreht
     const mat = lambert(piece.color ?? 0x7a5cff);
-    const mesh = new THREE.Group();
+    const visual = new THREE.Group();
     const bar = new THREE.Mesh(new THREE.BoxGeometry(piece.length, 0.3, 0.16), mat);
     bar.castShadow = true;
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.5, 16), mat);
-    mesh.add(bar, hub);
-    out.group.add(mesh);
-    out.spinners.push({ body, mesh });
+    visual.add(bar, hub);
+    buildMover(
+      { type: 'mover', motion: 'spin', pos: piece.pos, size: [piece.length, 0.3, 0.16], offset: [0, 0.15, 0], amp: 0, freq: piece.speed / (Math.PI * 2), visual },
+      out,
+      addBody,
+    );
+  } else if (piece.type === 'mover') {
+    buildMover(piece, out, addBody);
+  } else if (piece.type === 'deco') {
+    out.group.add(piece.visual);
   }
+}
+
+function buildMover(piece: MoverPiece, out: BuiltHole, addBody: (b: CANNON.Body, s: SurfaceId) => void) {
+  const [w, h, d] = piece.size;
+  const body = new CANNON.Body({ type: CANNON.Body.KINEMATIC, mass: 0 });
+  body.addShape(new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, d / 2)));
+  addBody(body, piece.surface ?? 'wall');
+  out.bouncy.add(body);
+  let mesh = piece.visual;
+  if (!mesh) {
+    mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lambert(piece.color ?? SURFACES.wall.color));
+    mesh.castShadow = true;
+  }
+  out.group.add(mesh);
+  const q0 = piece.quat ? new THREE.Quaternion(...piece.quat) : new THREE.Quaternion();
+  const m: Mover = { body, mesh, piece, anchor: new THREE.Vector3(...piece.pos), q0 };
+  out.movers.push(m);
+  updateMovers([m], 0);
+}
+
+const _q = new THREE.Quaternion();
+const _v = new THREE.Vector3();
+const _w = new THREE.Vector3();
+const _axis = new THREE.Vector3();
+
+/** Bewegte Hindernisse auf den Stand zur Zeit t (Sekunden) setzen, inkl. Geschwindigkeit für saubere Stöße */
+export function updateMovers(movers: Mover[], t: number) {
+  for (const m of movers) {
+    const p = m.piece;
+    const om = Math.PI * 2 * p.freq;
+    const ph = p.phase ?? 0;
+    const off = _v.set(...p.offset);
+    const vel = new THREE.Vector3();
+    _w.set(0, 0, 0);
+    if (p.motion === 'spin') {
+      _axis.set(0, 1, 0).applyQuaternion(m.q0);
+      _q.copy(m.q0).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (om * t + ph) % (Math.PI * 2)));
+      _w.copy(_axis).multiplyScalar(om);
+    } else if (p.motion === 'swing') {
+      _axis.set(0, 0, 1).applyQuaternion(m.q0);
+      const th = p.amp * Math.sin(om * t + ph);
+      _q.copy(m.q0).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), th));
+      _w.copy(_axis).multiplyScalar(p.amp * om * Math.cos(om * t + ph));
+    } else {
+      _q.copy(m.q0);
+      off.x += p.amp * Math.sin(om * t + ph);
+      vel.set(1, 0, 0).applyQuaternion(m.q0).multiplyScalar(p.amp * om * Math.cos(om * t + ph));
+    }
+    off.applyQuaternion(_q);
+    if (p.motion !== 'slide') vel.crossVectors(_w, off);
+    const pos = off.add(m.anchor);
+    m.body.position.set(pos.x, pos.y, pos.z);
+    m.body.quaternion.set(_q.x, _q.y, _q.z, _q.w);
+    m.body.velocity.set(vel.x, vel.y, vel.z);
+    m.body.angularVelocity.set(_w.x, _w.y, _w.z);
+    m.mesh.position.copy(pos);
+    m.mesh.quaternion.copy(_q);
+  }
+}
+
+/** Erdsockel unter einer Bodenplatte bis hinunter zum Gelände */
+function buildEarth(p: BoxPiece, out: BuiltHole) {
+  const tmp = new THREE.Mesh(new THREE.BoxGeometry(...p.size));
+  tmp.position.set(...p.pos);
+  if (p.quat) tmp.quaternion.set(...p.quat);
+  tmp.updateMatrixWorld();
+  const bb = new THREE.Box3().setFromObject(tmp);
+  const top = bb.min.y + 0.02;
+  if (top <= GROUND_Y) return;
+  const inset = 0.01;
+  const w = bb.max.x - bb.min.x - inset * 2;
+  const d = bb.max.z - bb.min.z - inset * 2;
+  const h = top - GROUND_Y;
+  const geo = new THREE.BoxGeometry(w, h, d);
+  earthColors(geo, GROUND_Y, top);
+  const mesh = new THREE.Mesh(geo, earthMat());
+  mesh.position.set((bb.min.x + bb.max.x) / 2, GROUND_Y + h / 2, (bb.min.z + bb.max.z) / 2);
+  mesh.receiveShadow = true;
+  out.group.add(mesh);
+}
+
+let _earthMat: THREE.MeshLambertMaterial | null = null;
+function earthMat() {
+  return (_earthMat ??= new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+}
+
+/** Erde: oben hell, unten dunkel */
+function earthColors(geo: THREE.BufferGeometry, y0: number, y1: number) {
+  geo.computeBoundingBox();
+  const pos = geo.attributes.position;
+  const top = new THREE.Color(0x8b5e3c);
+  const bottom = new THREE.Color(0x4e3222);
+  const c = new THREE.Color();
+  const colors: number[] = [];
+  const offset = geo.boundingBox ? (geo.boundingBox.min.y + geo.boundingBox.max.y) / 2 : 0;
+  for (let i = 0; i < pos.count; i++) {
+    // BoxGeometry ist um 0 zentriert, Skirts liegen schon in Weltkoordinaten
+    const y = pos.getY(i) - offset + (y0 + y1) / 2;
+    const a = THREE.MathUtils.clamp((y - y0) / Math.max(0.01, y1 - y0), 0, 1);
+    c.copy(bottom).lerp(top, a);
+    colors.push(c.r, c.g, c.b);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
 }
 
 /** Bodenplatte mit echtem Loch: Physik aus 4 Teilen um einen Schacht, Grafik mit runder Aussparung */
@@ -234,11 +365,14 @@ function buildFlag(def: HoleDef, out: BuiltHole, realCup: boolean) {
   out.group.add(pole, flag);
 }
 
-function buildTrack(piece: Extract<Piece, { type: 'track' }>, out: BuiltHole, addBody: (b: CANNON.Body, s: SurfaceId) => void) {
+function buildTrack(piece: TrackPiece, out: BuiltHole, addBody: (b: CANNON.Body, s: SurfaceId) => void) {
   const meshes = buildTrackMeshes(piece);
+  const track: BuiltTrack = { piece, samples: meshes.samples, floorBodies: new Set() };
+  const trackIndex = out.tracks.push(track) - 1;
   for (const f of meshes.floors) {
     const body = new CANNON.Body({ mass: 0, shape: new CANNON.Trimesh(f.positions, f.indices) });
     addBody(body, f.surface);
+    track.floorBodies.add(body);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(f.positions, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(f.colors, 3));
@@ -247,9 +381,11 @@ function buildTrack(piece: Extract<Piece, { type: 'track' }>, out: BuiltHole, ad
     const color = f.surface === 'grass' ? 0xffffff : SURFACES[f.surface].color;
     const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, vertexColors: f.surface === 'grass', side: THREE.DoubleSide }));
     mesh.receiveShadow = true;
+    mesh.userData.track = trackIndex;
     out.group.add(mesh);
     out.placeable.push(mesh);
   }
+  buildSkirts(piece, meshes.samples, out);
   for (const w of meshes.walls) {
     const body = new CANNON.Body({ mass: 0, shape: new CANNON.Trimesh(w.physPositions, w.physIndices) });
     addBody(body, 'wall');
@@ -263,6 +399,63 @@ function buildTrack(piece: Extract<Piece, { type: 'track' }>, out: BuiltHole, ad
     mesh.receiveShadow = true;
     out.group.add(mesh);
   }
+}
+
+/** Erdwände an den Seiten und Enden der Strecke bis hinunter zum Gelände */
+function buildSkirts(t: TrackPiece, samples: TrackSample[], out: BuiltHole) {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const add = (v: THREE.Vector3) => {
+    positions.push(v.x, v.y, v.z, v.x, GROUND_Y, v.z);
+  };
+  const strip = (pts: THREE.Vector3[]) => {
+    const base = positions.length / 3;
+    for (const p of pts) add(p);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = base + i * 2, b = a + 1, c = a + 2, d = a + 3;
+      indices.push(a, b, c, b, d, c);
+    }
+  };
+  for (const side of [-1, 1]) {
+    const pts = samples.map((s) => {
+      const wall = !!t.segments[s.seg]?.walls && s.pipe < 0.05;
+      const edge = profile(s, side < 0 ? 0 : K - 1, t.width);
+      if (wall) edge.addScaledVector(s.right, side * 0.2).addScaledVector(s.up, -0.02);
+      else edge.addScaledVector(s.up, -0.02);
+      return edge;
+    });
+    strip(pts);
+  }
+  // Enden
+  for (const s of [samples[0], samples[samples.length - 1]]) {
+    const pts: THREE.Vector3[] = [];
+    for (let j = 0; j < K; j++) pts.push(profile(s, j, t.width).addScaledVector(s.up, -0.02));
+    strip(pts);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  let maxY = -Infinity;
+  for (let i = 1; i < positions.length; i += 3) maxY = Math.max(maxY, positions[i]);
+  earthColorsWorld(geo, GROUND_Y, Math.max(maxY, GROUND_Y + 0.5));
+  const mesh = new THREE.Mesh(geo, earthMat());
+  mesh.receiveShadow = true;
+  out.group.add(mesh);
+}
+
+function earthColorsWorld(geo: THREE.BufferGeometry, y0: number, y1: number) {
+  const pos = geo.attributes.position;
+  const top = new THREE.Color(0x8b5e3c);
+  const bottom = new THREE.Color(0x4e3222);
+  const c = new THREE.Color();
+  const colors: number[] = [];
+  for (let i = 0; i < pos.count; i++) {
+    const a = THREE.MathUtils.clamp((pos.getY(i) - y0) / (y1 - y0), 0, 1);
+    c.copy(bottom).lerp(top, Math.sqrt(a));
+    colors.push(c.r, c.g, c.b);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
 }
 
 function buildZone(z: ZonePiece, out: BuiltHole) {
@@ -279,7 +472,9 @@ function buildZone(z: ZonePiece, out: BuiltHole) {
     dir: new THREE.Vector3(0, 0, -1).applyQuaternion(q),
     halfW: z.size[0] / 2,
     halfD: z.size[1] / 2,
+    strength: z.strength,
   });
+  if (z.visual === null) return;
   const group = new THREE.Group();
   group.position.copy(center).addScaledVector(normal, 0.015);
   group.quaternion.copy(q);
