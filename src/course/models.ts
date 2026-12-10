@@ -719,116 +719,76 @@ export function catModel() {
   return g;
 }
 
-export type PowerKind = 'power' | 'banana' | 'lob' | 'cat';
+export type PowerKind = 'power' | 'banana' | 'lob' | 'cat' | 'shaky' | 'jelly';
 
-const iconCache = new Map<PowerKind, THREE.CanvasTexture>();
-/** Symbol auf der Münze (gezeichnet, keine Emojis) */
-function powerIcon(kind: PowerKind) {
-  let t = iconCache.get(kind);
-  if (t) return t;
+let mysteryTex: THREE.CanvasTexture | null = null;
+/** Fragezeichen-Seite der Überraschungskiste */
+function mysteryFace() {
+  if (mysteryTex) return mysteryTex;
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d')!;
-  const good = kind !== 'cat';
-  g.fillStyle = good ? '#2ec4b6' : '#ef6f6c';
-  g.beginPath();
-  g.arc(64, 64, 62, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = '#fff1d6';
-  g.beginPath();
-  g.arc(64, 64, 52, 0, Math.PI * 2);
-  g.fill();
-  g.lineJoin = g.lineCap = 'round';
-  if (kind === 'power') {
-    // Blitz
-    g.fillStyle = '#ffc857';
-    g.strokeStyle = '#2b2d42';
-    g.lineWidth = 5;
-    g.beginPath();
-    for (const [x, y] of [[72, 18], [38, 70], [60, 70], [50, 110], [90, 54], [68, 54], [80, 18]]) g.lineTo(x, y);
-    g.closePath();
-    g.fill();
-    g.stroke();
-  } else if (kind === 'banana') {
-    g.strokeStyle = '#2b2d42';
-    g.lineWidth = 26;
-    g.beginPath();
-    g.arc(64, 30, 60, Math.PI * 0.28, Math.PI * 0.72);
-    g.stroke();
-    g.strokeStyle = '#ffd84d';
-    g.lineWidth = 18;
-    g.stroke();
-    g.fillStyle = '#6b4a1e';
-    g.fillRect(96, 66, 10, 10);
-  } else if (kind === 'lob') {
-    // Bogen-Pfeil
-    g.strokeStyle = '#2b2d42';
-    g.lineWidth = 10;
-    g.beginPath();
-    g.arc(64, 92, 40, Math.PI * 1.05, Math.PI * 1.85);
-    g.stroke();
-    g.fillStyle = '#2b2d42';
-    g.beginPath();
-    g.moveTo(100, 78);
-    g.lineTo(108, 52);
-    g.lineTo(84, 62);
-    g.closePath();
-    g.fill();
-    g.fillStyle = '#ef6f6c';
-    g.beginPath();
-    g.arc(30, 96, 9, 0, Math.PI * 2);
-    g.fill();
-  } else {
-    // Katzenkopf
-    g.fillStyle = '#8e7dbe';
-    g.beginPath();
-    g.moveTo(30, 44);
-    g.lineTo(40, 20);
-    g.lineTo(56, 38);
-    g.lineTo(72, 38);
-    g.lineTo(88, 20);
-    g.lineTo(98, 44);
-    g.arc(64, 68, 38, -0.2, Math.PI + 0.2);
-    g.fill();
-    g.fillStyle = '#2b2d42';
-    for (const x of [50, 78]) {
-      g.beginPath();
-      g.ellipse(x, 62, 5, 8, 0, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.fillStyle = '#ef6f6c';
-    g.beginPath();
-    g.moveTo(58, 76);
-    g.lineTo(70, 76);
-    g.lineTo(64, 83);
-    g.fill();
-  }
-  t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  iconCache.set(kind, t);
-  return t;
+  const grad = g.createLinearGradient(0, 0, 128, 128);
+  grad.addColorStop(0, '#9d8cd0');
+  grad.addColorStop(1, '#6f5fae');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = 'rgba(255,241,214,0.35)';
+  g.lineWidth = 6;
+  g.strokeRect(8, 8, 112, 112);
+  g.font = 'bold 92px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#2b2d42';
+  g.fillText('?', 67, 72);
+  g.fillStyle = '#ffc857';
+  g.fillText('?', 64, 68);
+  mysteryTex = new THREE.CanvasTexture(c);
+  mysteryTex.colorSpace = THREE.SRGBColorSpace;
+  return mysteryTex;
 }
 
-/** Schwebende Münze für ein Power-Up (grüner Rand) oder Anti-Up (roter Rand) */
-export function powerupModel(kind: PowerKind) {
+/** Schwebende Überraschungskiste: man sieht nicht, was drin ist */
+export function mysteryBoxModel() {
   const g = new THREE.Group();
-  const coin = new THREE.Group();
-  coin.position.y = 0.45;
-  const icon = mat(0xffffff, { map: powerIcon(kind), roughness: 0.4, emissive: 0x222222 });
-  const rim = glossy(kind === 'cat' ? PALETTE.coral : PALETTE.teal);
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 32).rotateX(Math.PI / 2), [rim, icon, icon]);
-  disc.castShadow = true;
-  coin.add(disc);
-  coin.add(mesh(new THREE.TorusGeometry(0.22, 0.025, 8, 32), metal(PALETTE.gold), 0, 0, 0, false));
-  g.add(coin);
+  const box = new THREE.Group();
+  box.position.y = 0.45;
+  const face = mat(0xffffff, { map: mysteryFace(), roughness: 0.35, emissive: 0x1a1030 });
+  box.add(mesh(rbox(0.32, 0.32, 0.32, 0.05), face, 0, 0, 0));
+  // goldene Schleife
+  const ribbon = metal(PALETTE.gold);
+  box.add(mesh(rbox(0.335, 0.335, 0.06, 0.02), ribbon, 0, 0, 0, false));
+  box.add(mesh(rbox(0.06, 0.335, 0.335, 0.02), ribbon, 0, 0, 0, false));
+  for (const r of [0.6, -0.6]) {
+    const loop = mesh(new THREE.TorusGeometry(0.06, 0.02, 8, 16), ribbon, r * 0.1, 0.2, 0, false);
+    loop.rotation.set(0, Math.PI / 2, r);
+    box.add(loop);
+  }
+  g.add(box);
+  // funkelnde Sternchen
+  const sparkMat = new THREE.MeshBasicMaterial({ color: 0xfff1d6, transparent: true, opacity: 0.9, depthWrite: false });
+  const sparks: THREE.Mesh[] = [];
+  for (let i = 0; i < 4; i++) {
+    const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.035), sparkMat);
+    sparks.push(sp);
+    g.add(sp);
+  }
   const glow = new THREE.Mesh(
-    new THREE.RingGeometry(0.18, 0.3, 32).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: kind === 'cat' ? PALETTE.coral : PALETTE.teal, transparent: true, opacity: 0.45, depthWrite: false }),
+    new THREE.CircleGeometry(0.3, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: PALETTE.purple, transparent: true, opacity: 0.35, depthWrite: false }),
   );
-  glow.position.y = 0.02;
+  glow.position.y = 0.015;
   g.add(glow);
   return animate(g, (t) => {
-    coin.rotation.y = t * 2;
-    coin.position.y = 0.45 + Math.sin(t * 3) * 0.06;
+    box.rotation.y = t * 1.6;
+    box.rotation.x = Math.sin(t * 1.3) * 0.15;
+    box.position.y = 0.45 + Math.sin(t * 3) * 0.06;
+    sparks.forEach((sp, i) => {
+      const a = t * 1.8 + (i * Math.PI) / 2;
+      sp.position.set(Math.cos(a) * 0.32, 0.45 + Math.sin(t * 2.4 + i) * 0.18, Math.sin(a) * 0.32);
+      sp.rotation.y = t * 4;
+      sp.scale.setScalar(0.6 + 0.4 * Math.sin(t * 6 + i * 2));
+    });
+    (glow.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.12 * Math.sin(t * 3);
   });
 }

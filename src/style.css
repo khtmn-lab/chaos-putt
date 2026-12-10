@@ -193,4 +193,4 @@ body.building #hud .help, body.building #hud .power { display: none; }
 .volume { display: flex; flex-direction: column; gap: 8px; }
 .volume-row { display: flex; align-items: center; gap: 12px; }
 .volume-row input[type='range'] { flex: 1; accent-color: #ff5a6e; height: 6px; cursor: pointer; }
-#volume-value { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+#volume-value, #music-value { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }

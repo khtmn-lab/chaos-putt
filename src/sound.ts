@@ -23,7 +23,11 @@ export type SoundName =
   | 'pickup'
   | 'power'
   | 'meow'
-  | 'belt';
+  | 'belt'
+  | 'wobble'
+  | 'sparkle'
+  | 'click'
+  | 'roll';
 
 class Sfx {
   private ctx: AudioContext | null = null;
@@ -46,8 +50,47 @@ class Sfx {
       this.master = this.ctx.createGain();
       this.master.gain.value = this.volume;
       this.master.connect(this.ctx.destination);
+      for (const fn of this.unlockHandlers.splice(0)) fn();
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  /** Für die Musik: gemeinsamer AudioContext (null bis zur ersten Nutzeraktion) */
+  get context() {
+    return this.ctx;
+  }
+  private unlockHandlers: (() => void)[] = [];
+  onUnlock(fn: () => void) {
+    if (this.ctx) fn();
+    else this.unlockHandlers.push(fn);
+  }
+
+  // Dauerhaftes Rollgeräusch, Lautstärke und Klang nach Tempo und Untergrund
+  private roll: { gain: GainNode; filter: BiquadFilterNode } | null = null;
+  setRoll(speed: number, surface: string | null) {
+    const c = this.ctx;
+    if (!c || !this.master || c.state !== 'running') return;
+    if (!this.roll) {
+      const buf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+      const d = buf.getChannelData(0);
+      let last = 0;
+      // braunes Rauschen: weich, wie Rollen auf Rasen
+      for (let i = 0; i < d.length; i++) d[i] = last = (last + (Math.random() * 2 - 1) * 0.08) * 0.985;
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const filter = c.createBiquadFilter();
+      filter.type = 'lowpass';
+      const gain = c.createGain();
+      gain.gain.value = 0;
+      src.connect(filter).connect(gain).connect(this.master);
+      src.start();
+      this.roll = { gain, filter };
+    }
+    const k = surface ? Math.min(1, speed / 7) : 0;
+    const bright = surface === 'ice' || surface === 'oil' ? 2600 : surface === 'sand' || surface === 'sticky' ? 300 : 700;
+    this.roll.filter.frequency.setTargetAtTime(bright * (0.6 + k), c.currentTime, 0.05);
+    this.roll.gain.gain.setTargetAtTime(k * 0.9, c.currentTime, 0.06);
   }
 
   /** Abspielen; strength 0..1 skaliert die Lautstärke (z.B. nach Aufprall-Tempo) */
@@ -224,6 +267,22 @@ const SOUNDS: Record<SoundName, Synth> = {
     osc.disconnect();
     osc.connect(f).connect(env(c, o, t, 0.5 * s, 0.05, 0.5));
   },
+  // Zitterhand, Wackelpudding
+  wobble: (c, o, t, s) => {
+    const osc = tone(c, o, t, 'sine', 300, 300, 0.6, 0.35 * s, 0.02);
+    const lfo = c.createOscillator();
+    const lg = c.createGain();
+    lfo.frequency.value = 12;
+    lg.gain.value = 90;
+    lfo.connect(lg).connect(osc.frequency);
+    lfo.start(t);
+    lfo.stop(t + 0.65);
+  },
+  // Überraschungskiste glitzert / Einsammeln
+  sparkle: (c, o, t, s) => [1568, 2093, 2637, 3136].forEach((f, i) => tone(c, o, t + i * 0.04, 'sine', f, f * 1.01, 0.18, 0.12 * s)),
+  // Menü-Knöpfe
+  click: (c, o, t, s) => tone(c, o, t, 'triangle', 1200, 800, 0.04, 0.25 * s),
+  roll: (c, o, t, s) => noise(c, o, t, 0.1, 0.05 * s, 'lowpass', 400),
   // Förderband
   belt: (c, o, t, s) => {
     for (let i = 0; i < 4; i++) tone(c, o, t + i * 0.05, 'square', 120, 100, 0.03, 0.12 * s);

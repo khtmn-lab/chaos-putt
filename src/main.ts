@@ -1,4 +1,5 @@
 import { sfx } from './sound';
+import { music } from './music';
 import './style.css';
 import { COURSES, DEFAULT_COURSE, getCourse, type CourseDef } from './course';
 import { CLASSIC } from './course/classic';
@@ -79,12 +80,13 @@ const game = new Game($('stage'), myColor, {
     removeItem(id);
   },
   onHit: (id, dv) => room?.sendHit(id, dv),
-  onPowerup: (held, cat) => {
+  onPowerup: (held, antis) => {
     const el = $('power-info');
-    const names = { power: 'POWER Schlag', lob: 'Lupfer', banana: 'Bananenschale (nach dem Schlag F)', cat: '' };
-    el.hidden = !held;
-    el.textContent = held ? names[held] : '';
-    $('cat-info').hidden = !cat;
+    const names: Record<string, string> = { power: 'POWER Schlag', lob: 'Lupfer', banana: 'Bananenschale (nach dem Schlag F)' };
+    el.hidden = !held || !names[held];
+    el.textContent = held ? names[held] ?? '' : '';
+    $('cat-info').hidden = !antis.length;
+    $('cat-info').textContent = antis.join(' · ');
   },
   onDropBanana: (pos, normal) => {
     const item: PlacedItem = { id: crypto.randomUUID(), type: 'banana', pos, normal, yaw: Math.random() * Math.PI * 2, owner: myId };
@@ -115,6 +117,17 @@ volume.oninput = () => {
   $('volume-value').textContent = `${volume.value}%`;
 };
 volume.onchange = () => sfx.play('pop');
+const musicVol = $<HTMLInputElement>('music-volume');
+musicVol.value = String(Math.round(music.volume * 100));
+$('music-value').textContent = `${musicVol.value}%`;
+musicVol.oninput = () => {
+  music.setVolume(Number(musicVol.value) / 100);
+  $('music-value').textContent = `${musicVol.value}%`;
+};
+// Klick-Geräusch für alle Knöpfe
+document.addEventListener('click', (e) => {
+  if ((e.target as HTMLElement).closest('button, .btn, [data-go]')) sfx.play('click', 0.6);
+});
 game.showcase(SHOWCASE);
 
 // ---------- Navigation ----------
@@ -127,6 +140,7 @@ function show(screen: Screen) {
   }
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== screen);
   document.body.classList.toggle('playing', screen === 'hud');
+  music.play(screen === 'hud' ? 'game' : 'menu');
   if (screen === 'browse') watchDirectory();
 }
 
@@ -849,6 +863,8 @@ if (!linkCode || !onlineAvailable) show('home');
 // Entwickler-Hilfe: ?debug in der URL → in der Konsole cp.loadHole(2) usw.
 if (params.has('debug')) Object.assign(window, { cp: {
       loadHole: beginHole,
+      music,
+      sfx,
       game,
       holeDone,
       state: () => ({ holeIndex, myDone, spectating, participants, phase, items: items.length }),

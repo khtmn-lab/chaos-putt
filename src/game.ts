@@ -6,7 +6,7 @@ import { ANYWHERE_ITEMS, isTerrain, itemPieces, KEEP_FREE, previewPieces, TERRAI
 import { Effects } from './effects';
 import { sfx } from './sound';
 import { hazardTexture, locateOnTrack, patchOverlay, trackFrameAt } from './course/terrain';
-import { catModel, powerupModel, type PowerKind } from './course/models';
+import { catModel, mysteryBoxModel, type PowerKind } from './course/models';
 import { TANK_R, TankField } from './tanks';
 import { buildScenery, createSky } from './scenery';
 import type { ItemType, PlacedItem, Vec3 } from './course/types';
@@ -24,6 +24,30 @@ const STOP_SPEED = 0.09;
 const PHYS_STEP = 1 / 240;
 export const MAX_STROKES = 10;
 
+/** Dellen eines Golfballs als Bump-Map */
+function dimpleTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, 256, 128);
+  for (let row = 0; row < 16; row++)
+    for (let col = 0; col < 32; col++) {
+      const x = col * 8 + (row % 2) * 4 + 4, y = row * 8 + 4;
+      const grad = g.createRadialGradient(x, y, 0, x, y, 3.6);
+      grad.addColorStop(0, '#888');
+      grad.addColorStop(1, '#fff');
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(x, y, 3.6, 0, Math.PI * 2);
+      g.fill();
+    }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping;
+  return t;
+}
+
 export interface GameEvents {
   onStroke: (strokes: number) => void;
   onSunk: (strokes: number) => void;
@@ -38,13 +62,13 @@ export interface GameEvents {
   /** Eigener Ball hat einen Mitspieler getroffen: dieser bekommt dv als Rückstoß */
   onHit?: (id: string, dv: [number, number, number]) => void;
   /** Power-Up in der Hand und ob Katzi hinter einem her ist */
-  onPowerup?: (held: PowerKind | null, cat: boolean) => void;
+  onPowerup?: (held: PowerKind | null, antis: string[]) => void;
   /** Bananenschale ablegen (für alle als Gegenstand) */
   onDropBanana?: (pos: Vec3, normal: Vec3) => void;
 }
 
-const POWER_KINDS: PowerKind[] = ['power', 'banana', 'lob', 'cat'];
-const RESPAWN = 15;
+const POWER_KINDS: PowerKind[] = ['power', 'banana', 'lob', 'cat', 'shaky', 'jelly'];
+const RESPAWN = 25;
 
 interface Pickup {
   idx: number;
@@ -80,6 +104,9 @@ export class Game {
   private patches: { track: number; d0: number; d1: number; surface: Surface }[] = [];
   /** Animierte Teile der Gegenstände */
   private anims: ((t: number) => void)[] = [];
+  /** Animationen der Bahn selbst (Fahne) */
+  private holeAnims: ((t: number) => void)[] = [];
+  private trailAt = 0;
   private sky: THREE.Mesh;
   private terrain: THREE.Object3D | null = null;
   private fx = new Effects();
@@ -101,6 +128,10 @@ export class Game {
   private held: PowerKind | null = null;
   private bananaReady = false;
   private catOn = false;
+  /** Zitterhand / Wackelpudding: verbleibende Schläge */
+  private shaky = 0;
+  private jelly = 0;
+  private jellyNow = false;
   private idle = 0;
   private cat: { model: THREE.Object3D; t: number; dir: THREE.Vector3; pushed: boolean } | null = null;
   private lastGround: Surface | null = null;
@@ -229,7 +260,7 @@ export class Game {
 
     this.ballMesh = new THREE.Mesh(
       new THREE.SphereGeometry(BALL_R, 24, 16),
-      new THREE.MeshStandardMaterial({ color: ballColor, roughness: 0.35 }),
+      new THREE.MeshPhysicalMaterial({ color: ballColor, roughness: 0.4, clearcoat: 0.8, clearcoatRoughness: 0.15, bumpMap: dimpleTexture(), bumpScale: 0.6 }),
     );
     this.ballMesh.castShadow = true;
     this.scene.add(this.ballMesh);
@@ -495,6 +526,10 @@ export class Game {
     const scenery = buildScenery(def, built);
     this.holeGroup.add(scenery);
     this.terrain = scenery.getObjectByName('terrain') ?? null;
+    this.holeAnims = [];
+    built.group.traverse((o) => {
+      if (typeof o.userData.update === 'function') this.holeAnims.push(o.userData.update);
+    });
     this.fx.clear();
     this.mirror = 0;
     this.ev.onMirror?.(0);
@@ -508,7 +543,10 @@ export class Game {
     this.bananaReady = false;
     this.catOn = false;
     this.removeCat();
-    this.ev.onPowerup?.(null, false);
+    this.shaky = 0;
+    this.jelly = 0;
+    this.jellyNow = false;
+    this.emitPowerups();
     for (const g of this.ghosts.values()) g.armed = false;
     this.cup.set(...def.cup);
 
@@ -751,10 +789,14 @@ export class Game {
   private shoot(power: number) {
     // Leichter Ball: schon wenig Kraft bringt ihn gut ins Rollen
     let speed = (power * 8 + power * power * MAX_SPEED * 0.55) * 0.8;
-    const dir = new THREE.Vector3(-Math.sin(this.aimYaw), 0, -Math.cos(this.aimYaw));
+    const aim = this.aimYaw + this.aimWobble;
+    const dir = new THREE.Vector3(-Math.sin(aim), 0, -Math.cos(aim));
     // Kamera schaut nach dem Schlag in Schussrichtung
-    this.yaw = this.aimYaw;
+    this.yaw = aim;
     const held = this.held;
+    if (this.shaky > 0) this.shaky--;
+    this.jellyNow = this.jelly > 0;
+    if (this.jelly > 0) this.jelly--;
     if (held === 'power') {
       // POWER Schlag: deutlich mehr als das normale Maximum
       speed = speed * 1.6 + 1.5;
@@ -773,10 +815,8 @@ export class Game {
       this.ball.angularVelocity.set((dir.z * speed) / BALL_R, 0, (-dir.x * speed) / BALL_R);
     }
     this.bananaReady = held === 'banana';
-    if (held === 'power' || held === 'lob') {
-      this.held = null;
-      this.ev.onPowerup?.(null, this.catOn);
-    }
+    if (held === 'power' || held === 'lob') this.held = null;
+    this.emitPowerups();
     this.idle = 0;
     this.lastRest.copy(this.ball.position);
     this.moving = true;
@@ -786,6 +826,10 @@ export class Game {
     this.strokes++;
     this.ev.onStroke(this.strokes);
     sfx.play('putt', 0.4 + power * 0.6);
+    {
+      const bp = this.ball.position;
+      this.fx.hit(new THREE.Vector3(bp.x, bp.y - BALL_R + 0.01, bp.z), dir, power);
+    }
     // Bierfass: gespiegelte Steuerung zählt Schläge herunter
     if (this.mirror > 0) {
       this.mirror--;
@@ -827,6 +871,7 @@ export class Game {
     if (this.menuMode) {
       this.menuAngle += dt * 0.12;
       updateMovers(this.movers, now());
+      for (const a of this.holeAnims) a(now());
       const c = this.menuCenter;
       this.camera.position.set(c.x + Math.sin(this.menuAngle) * 15, 8, c.z + Math.cos(this.menuAngle) * 15);
       this.camera.lookAt(c.x, 0, c.z);
@@ -838,6 +883,7 @@ export class Game {
     const t = this.time();
     this.fx.update(dt);
     for (const a of this.anims) a(t);
+    for (const a of this.holeAnims) a(t);
     this.updateTanks(t, dt);
     this.updatePickups(t);
     if (!this.hole || this.sunk) updateMovers(this.movers, t);
@@ -849,6 +895,18 @@ export class Game {
     }
 
     for (const g of this.ghosts.values()) g.mesh.position.lerp(g.target, Math.min(1, dt * 12));
+    // Rollgeräusch
+    {
+      const v = this.ball.velocity;
+      const rolling = !!this.hole && !this.sunk && !this.menuMode && !this.paused && this.moving && this.airTime === 0;
+      const gid = this.lastGround ? (Object.keys(SURFACES) as SurfaceId[]).find((k) => SURFACES[k] === this.lastGround) ?? 'grass' : 'grass';
+      sfx.setRoll(rolling ? Math.hypot(v.x, v.z) : 0, rolling ? gid : null);
+    }
+    // Wackelpudding: Ball wabbelt
+    if (this.jelly > 0 || this.jellyNow) {
+      const w = Math.sin(performance.now() / 1000 * 13) * 0.13;
+      this.ballMesh.scale.set(1 + w, 1 - w, 1 + w);
+    } else this.ballMesh.scale.setScalar(1);
 
     this.updateCamera(dt);
     this.sky.position.copy(this.camera.position);
@@ -969,7 +1027,7 @@ export class Game {
       const total = track.samples[track.samples.length - 1].dist;
       const from = 7, to = total - 5;
       if (to <= from) continue;
-      const count = THREE.MathUtils.clamp(Math.round((to - from) / 22), 2, 12);
+      const count = THREE.MathUtils.clamp(Math.round((to - from) / 50), 1, 5);
       for (let i = 0; i < count; i++, idx++) {
         const d = from + ((i + 0.2 + rnd(idx * 3) * 0.6) / count) * (to - from);
         const f = trackFrameAt(track, d);
@@ -984,7 +1042,7 @@ export class Game {
 
   private showPickup(pk: Pickup) {
     this.pickupGroup.remove(pk.model);
-    pk.model = powerupModel(pk.kind);
+    pk.model = mysteryBoxModel();
     pk.model.position.copy(pk.pos);
     pk.model.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pk.up);
     this.pickupGroup.add(pk.model);
@@ -1023,18 +1081,43 @@ export class Game {
       this.markUsed(id);
       this.ev.onItemUsed?.(id);
       sfx.play('pickup');
+      sfx.play('sparkle', 0.7);
       if (pk.kind === 'cat') {
         this.catOn = true;
         this.idle = 0;
         this.ev.onFun?.('Oh nein, Katzi!');
         sfx.play('meow', 0.6);
+      } else if (pk.kind === 'shaky') {
+        this.shaky = 3;
+        this.ev.onFun?.('Zitterhand! 3 Schläge');
+        sfx.play('wobble');
+      } else if (pk.kind === 'jelly') {
+        this.jelly = 3;
+        this.jellyNow = this.moving;
+        this.ev.onFun?.('Wackelpudding! 3 Schläge');
+        sfx.play('wobble');
       } else {
         this.held = pk.kind;
         this.bananaReady = false;
         this.ev.onFun?.(pk.kind === 'power' ? 'POWER Schlag eingesammelt' : pk.kind === 'lob' ? 'Lupfer eingesammelt' : 'Bananenschale eingesammelt');
       }
-      this.ev.onPowerup?.(this.held, this.catOn);
+      this.emitPowerups();
     }
+  }
+
+  private emitPowerups() {
+    const antis: string[] = [];
+    if (this.catOn) antis.push('Katzi');
+    if (this.shaky > 0) antis.push(`Zitterhand (${this.shaky})`);
+    if (this.jelly > 0 || this.jellyNow) antis.push(`Wackelpudding (${this.jelly})`);
+    this.ev.onPowerup?.(this.held, antis);
+  }
+
+  /** Zitterhand: Zielrichtung wackelt beim Aufladen */
+  private get aimWobble() {
+    if (this.shaky <= 0 || this.drag !== 'charge') return 0;
+    const t = performance.now() / 1000;
+    return Math.sin(t * 4.3) * 0.2 + Math.sin(t * 10.7) * 0.07;
   }
 
   /** Bananenschale hinter dem rollenden Ball ablegen (Taste F nach dem Schlag) */
@@ -1048,7 +1131,7 @@ export class Game {
     const pos: Vec3 = [p.x - (v.x / hs) * 0.6 - n.x * BALL_R, p.y - n.y * BALL_R, p.z - (v.z / hs) * 0.6 - n.z * BALL_R];
     this.held = null;
     this.bananaReady = false;
-    this.ev.onPowerup?.(null, this.catOn);
+    this.emitPowerups();
     this.ev.onDropBanana?.(pos, [n.x, n.y, n.z]);
   }
 
@@ -1111,6 +1194,13 @@ export class Game {
     const v = this.ball.velocity;
     this.ballMesh.position.set(p.x, p.y, p.z);
     this.ballMesh.quaternion.set(this.ball.quaternion.x, this.ball.quaternion.y, this.ball.quaternion.z, this.ball.quaternion.w);
+    // Leuchtspur bei hohem Tempo
+    const spd = v.length();
+    this.trailAt += dt;
+    if (spd > 5 && this.trailAt > 0.025) {
+      this.trailAt = 0;
+      this.fx.trail(this.ballMesh.position.clone(), (this.ballMesh.material as THREE.MeshStandardMaterial).color);
+    }
 
     // Ins Aus gefallen → zurück zur letzten Ruheposition (+1 Strafschlag)
     if (p.y < -1) {
@@ -1134,6 +1224,7 @@ export class Game {
       this.aimArrow.visible = false;
       this.ev.onSunk(this.strokes);
       sfx.play('cup');
+      this.fx.confetti(new THREE.Vector3(this.cup.x, this.cup.y + 0.1, this.cup.z));
       return;
     }
     // Ganz leichter Sog am Lochrand, damit knappe, langsame Putts fallen
@@ -1270,6 +1361,13 @@ export class Game {
     }
     this.zonesIn = inNow;
     this.airTime = ground ? 0 : this.airTime + dt;
+    // Wackelpudding: Ball hüpft beim Rollen unkontrolliert
+    if (this.jellyNow && this.moving && ground && Math.hypot(v.x, v.z) > 0.4 && Math.random() < 2.2 * dt) {
+      v.y += 0.9 + Math.random() * 1.1;
+      v.x += (Math.random() - 0.5) * 1.2;
+      v.z += (Math.random() - 0.5) * 1.2;
+      sfx.play('boing', 0.25);
+    }
     this.collideTanks();
     this.collectPickups();
 
@@ -1355,6 +1453,10 @@ export class Game {
         this.reversals = 0;
         this.lastDir = null;
         this.lastRest.copy(p);
+        if (this.jellyNow) {
+          this.jellyNow = false;
+          this.emitPowerups();
+        }
         const max = this.hole?.maxStrokes ?? MAX_STROKES;
         if (this.strokes >= max) {
           this.sunk = true;
@@ -1378,7 +1480,7 @@ export class Game {
     this.aimArrow.visible = showArrow;
     if (showArrow) {
       this.aimArrow.position.set(p.x, p.y, p.z);
-      this.aimArrow.rotation.set(0, this.aimYaw, 0);
+      this.aimArrow.rotation.set(0, this.aimYaw + this.aimWobble, 0);
       const len = 0.4 + this.power * 2.2;
       this.aimArrow.scale.set(1, 1, len);
       (this.aimArrow.material as THREE.MeshBasicMaterial).color.setHSL(0.33 - this.power * 0.33, 1, 0.55);
@@ -1435,6 +1537,8 @@ export class Game {
       // Geschwindigkeit entlang der Normale umkehren und dämpfen
       this.ball.velocity.y = Math.max(this.ball.velocity.y, -before.y * 0.42);
       sfx.play('thud', Math.min(1, -before.y / 10));
+      const bp = this.ball.position;
+      this.fx.dust(new THREE.Vector3(bp.x, bp.y - BALL_R, bp.z), Math.min(1.5, -before.y / 6));
       return;
     }
   }

@@ -361,14 +361,41 @@ function buildFlag(def: HoleDef, out: BuiltHole, realCup: boolean) {
     disc.position.set(cx, cy + 0.003, cz);
     out.group.add(disc);
   }
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.7, 8), lambert(0xffffff));
-  pole.position.set(cx, cy + 0.85 - CUP_DEPTH, cz);
-  const flag = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.45, 0.28),
-    new THREE.MeshLambertMaterial({ color: MAP.flag, side: THREE.DoubleSide }),
-  );
-  flag.position.set(cx + 0.23, cy + 1.25, cz);
-  out.group.add(pole, flag);
+  // Fahnenstange mit Streifen, goldener Knauf, wehende Fahne
+  const flagGroup = new THREE.Group();
+  const poleH = 1.7;
+  const y0 = cy - CUP_DEPTH;
+  const stripes = 8;
+  for (let i = 0; i < stripes; i++) {
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, poleH / stripes, 10), lambert(i % 2 ? MAP.flag : 0xfff1d6));
+    seg.position.set(cx, y0 + (i + 0.5) * (poleH / stripes), cz);
+    seg.castShadow = true;
+    flagGroup.add(seg);
+  }
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffc857, metalness: 0.7, roughness: 0.3 }));
+  knob.position.set(cx, y0 + poleH + 0.03, cz);
+  flagGroup.add(knob);
+  const W = 0.5, H = 0.32;
+  const clothGeo = new THREE.PlaneGeometry(W, H, 14, 6).translate(W / 2, 0, 0);
+  const base = clothGeo.attributes.position.array.slice() as Float32Array;
+  const cloth = new THREE.Mesh(clothGeo, new THREE.MeshLambertMaterial({ color: MAP.flag, side: THREE.DoubleSide }));
+  cloth.position.set(cx + 0.015, y0 + poleH - H / 2 - 0.02, cz);
+  cloth.castShadow = true;
+  flagGroup.add(cloth);
+  // wehen: Welle läuft von der Stange nach außen
+  flagGroup.userData.update = (t: number) => {
+    const pos = clothGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = base[i * 3];
+      const y = base[i * 3 + 1];
+      const k = x / W;
+      pos.setZ(i, Math.sin(x * 9 - t * 6) * 0.06 * k + Math.sin(y * 7 + t * 3) * 0.015 * k);
+      pos.setY(i, y - k * k * 0.04);
+    }
+    pos.needsUpdate = true;
+    clothGeo.computeVertexNormals();
+  };
+  out.group.add(flagGroup);
 }
 
 function buildTrack(piece: TrackPiece, out: BuiltHole, addBody: (b: CANNON.Body, s: SurfaceId) => void) {

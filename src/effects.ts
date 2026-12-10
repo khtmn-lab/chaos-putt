@@ -14,6 +14,9 @@ interface Particle {
 
 const puffGeo = new THREE.IcosahedronGeometry(1, 1);
 const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
+const confettiGeo = new THREE.PlaneGeometry(0.05, 0.08);
+const ringGeo = new THREE.RingGeometry(0.8, 1, 32).rotateX(-Math.PI / 2);
+const trailGeo = new THREE.SphereGeometry(1, 10, 8);
 const discGeo = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
 
 export class Effects {
@@ -73,6 +76,70 @@ export class Effects {
     this.add({ obj: m, vel: new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.6 + Math.random() * 0.6, (Math.random() - 0.5) * 0.6), life: 0, max: life, grow: size * 1.5, gravity: 0, fade: true });
   }
 
+  /** Konfetti beim Einlochen */
+  confetti(pos: THREE.Vector3) {
+    const cols = [0xef6f6c, 0xffc857, 0x2ec4b6, 0x8e7dbe, 0x56a3f5, 0xfff1d6];
+    for (let i = 0; i < 70; i++) {
+      const m = new THREE.Mesh(confettiGeo, new THREE.MeshBasicMaterial({ color: cols[i % cols.length], side: THREE.DoubleSide, transparent: true }));
+      m.position.copy(pos);
+      const a = Math.random() * Math.PI * 2;
+      const r = 0.8 + Math.random() * 1.6;
+      this.add({
+        obj: m,
+        vel: new THREE.Vector3(Math.cos(a) * r, 3 + Math.random() * 3, Math.sin(a) * r),
+        life: 0,
+        max: 1.8 + Math.random() * 0.8,
+        grow: 0,
+        gravity: 5,
+        spin: new THREE.Vector3(Math.random() * 14, Math.random() * 14, 0),
+        fade: true,
+      });
+    }
+  }
+
+  /** Staubwolke (Landung, kräftiger Schlag) */
+  dust(pos: THREE.Vector3, amount = 1) {
+    const n = Math.round(6 * amount);
+    for (let i = 0; i < n; i++) {
+      const m = new THREE.Mesh(puffGeo, new THREE.MeshLambertMaterial({ color: 0xe8dcc0, transparent: true, opacity: 0.7, depthWrite: false, flatShading: true }));
+      m.position.copy(pos);
+      m.scale.setScalar(0.04);
+      const a = (i / n) * Math.PI * 2;
+      this.add({ obj: m, vel: new THREE.Vector3(Math.cos(a) * 0.9, 0.25, Math.sin(a) * 0.9), life: 0, max: 0.5, grow: 0.25, gravity: 0, fade: true });
+    }
+  }
+
+  /** Grasschnipsel und Ring beim Schlag */
+  hit(pos: THREE.Vector3, dir: THREE.Vector3, power: number) {
+    const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false }));
+    ring.position.copy(pos);
+    ring.scale.setScalar(0.1);
+    this.add({ obj: ring, vel: new THREE.Vector3(), life: 0, max: 0.35, grow: 1.2 + power * 1.5, gravity: 0, fade: true });
+    for (let i = 0; i < 4 + power * 8; i++) {
+      const m = new THREE.Mesh(cubeGeo, new THREE.MeshBasicMaterial({ color: Math.random() < 0.5 ? 0x5bb872 : 0x86b95c, transparent: true }));
+      m.position.copy(pos);
+      m.scale.set(0.015, 0.04, 0.015);
+      this.add({
+        obj: m,
+        vel: new THREE.Vector3(-dir.x * (0.3 + Math.random()) + (Math.random() - 0.5), 1 + Math.random() * 1.5, -dir.z * (0.3 + Math.random()) + (Math.random() - 0.5)),
+        life: 0,
+        max: 0.6,
+        grow: 0,
+        gravity: 6,
+        spin: new THREE.Vector3(10, 6, 0),
+        fade: true,
+      });
+    }
+  }
+
+  /** Leuchtspur hinter schnellen Bällen */
+  trail(pos: THREE.Vector3, color: THREE.Color) {
+    const m = new THREE.Mesh(trailGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false }));
+    m.position.copy(pos);
+    m.scale.setScalar(0.07);
+    this.add({ obj: m, vel: new THREE.Vector3(), life: 0, max: 0.3, grow: -0.2, gravity: 0, fade: true });
+  }
+
   /** Funke/Flamme hinter dem Ball */
   flame(pos: THREE.Vector3) {
     const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: Math.random() < 0.5 ? 0xff7b00 : 0xffd166, transparent: true, opacity: 1, depthWrite: false }));
@@ -118,7 +185,7 @@ export class Effects {
       }
       p.vel.y -= p.gravity * dt;
       p.obj.position.addScaledVector(p.vel, dt);
-      if (p.grow) p.obj.scale.addScalar(p.grow * dt);
+      if (p.grow) p.obj.scale.addScalar(p.grow * dt).max(new THREE.Vector3(0.001, 0.001, 0.001));
       if (p.spin) {
         p.obj.rotation.x += p.spin.x * dt;
         p.obj.rotation.y += p.spin.y * dt;
