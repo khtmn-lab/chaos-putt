@@ -83,7 +83,7 @@ export class Effects {
 
   /** Öltropfen auf dem Boden (verblasst langsam) */
   oil(pos: THREE.Vector3, up: THREE.Vector3) {
-    const m = new THREE.Mesh(discGeo, new THREE.MeshStandardMaterial({ color: 0x15141c, roughness: 0.1, metalness: 0.5, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
+    const m = new THREE.Mesh(discGeo, new THREE.MeshStandardMaterial({ color: 0x1d1c26, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
     m.position.copy(pos).addScaledVector(up, 0.01);
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
     m.scale.set(0.09 + Math.random() * 0.05, 1, 0.09 + Math.random() * 0.05);

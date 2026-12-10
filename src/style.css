@@ -186,6 +186,8 @@ tr.me td { color: var(--accent-2); }
 body.building #hud .help, body.building #hud .power { display: none; }
 @media (max-width: 620px) { .offers { grid-template-columns: 1fr; } }
 
+#power-info { background: rgba(46, 196, 182, 0.92); color: #10302d; font-weight: 700; }
+#cat-info { background: rgba(239, 111, 108, 0.92); color: #fff; font-weight: 700; }
 #mirror-info { background: rgba(244, 166, 42, 0.9); color: #2b2d42; animation: wobble 1.2s ease-in-out infinite; }
 @keyframes wobble { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
 .volume { display: flex; flex-direction: column; gap: 8px; }

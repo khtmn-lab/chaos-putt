@@ -76,7 +76,7 @@ export interface ZonePiece {
    * launch = schleudert nach oben, launchpad = schießt schräg nach oben in Pfeilrichtung,
    * magnet = zieht zur Mitte, wind = wie ein leichter Booster in Pfeilrichtung (auch in der Luft)
    */
-  effect: 'surface' | 'boost' | 'launch' | 'launchpad' | 'magnet' | 'wind' | 'mine' | 'beer';
+  effect: 'surface' | 'boost' | 'launch' | 'launchpad' | 'magnet' | 'wind' | 'mine' | 'beer' | 'conveyor' | 'banana';
   surface?: SurfaceId;
   pos: Vec3;
   /** Flächennormale (für schräge Untergründe) */
@@ -170,7 +170,11 @@ export type ItemType =
   | 'oil'
   | 'mine'
   | 'beer'
-  | 'fan';
+  | 'fan'
+  | 'conveyor'
+  | 'tanks'
+  /** Bananenschale aus dem Power-Up (wird nicht in der Bau-Phase angeboten) */
+  | 'banana';
 
 /** Von Spielern platzierter Gegenstand */
 export interface PlacedItem {

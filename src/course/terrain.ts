@@ -6,7 +6,7 @@ import type { SurfaceId } from './types';
 
 const texCache = new Map<string, THREE.Texture>();
 
-function noiseTex(key: string, base: string, draw: (g: CanvasRenderingContext2D, rnd: () => number) => void) {
+function noiseTex(key: string, base: string, draw: (g: CanvasRenderingContext2D, rnd: () => number) => void, wrap = false) {
   let t = texCache.get(key);
   if (t) return t;
   const c = document.createElement('canvas');
@@ -16,7 +16,16 @@ function noiseTex(key: string, base: string, draw: (g: CanvasRenderingContext2D,
   g.fillRect(0, 0, 256, 256);
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  draw(g, rnd);
+  // wrap: alles 9x versetzt zeichnen, damit die Kachel nahtlos wiederholt
+  const offs = wrap ? [-256, 0, 256] : [0];
+  for (const ox of offs)
+    for (const oy of offs) {
+      seed = 7;
+      g.save();
+      g.translate(ox, oy);
+      draw(g, rnd);
+      g.restore();
+    }
   t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -57,18 +66,76 @@ function terrainTexture(surface: SurfaceId) {
       }
     });
   if (surface === 'oil')
-    return noiseTex('oil', '#1c1b24', (g, rnd) => {
-      // Ölfilm mit Regenbogen-Schimmer
-      const cols = ['255,80,160', '80,200,255', '120,255,140', '255,220,80', '170,110,255'];
-      for (let i = 0; i < 26; i++) {
-        const x = rnd() * 256, y = rnd() * 256, r = 20 + rnd() * 50;
-        const grad = g.createRadialGradient(x, y, r * 0.4, x, y, r);
-        const c = cols[Math.floor(rnd() * cols.length)];
-        grad.addColorStop(0, `rgba(${c},0)`);
-        grad.addColorStop(0.7, `rgba(${c},0.22)`);
-        grad.addColorStop(1, `rgba(${c},0)`);
+    return noiseTex('oil', '#24222e', (g, rnd) => {
+      // Dickes, glänzendes Öl: dunkle Lachen, weiche Wellen, ein dezenter kühler Schimmer und Tropfen
+      for (let i = 0; i < 18; i++) {
+        const x = rnd() * 256, y = rnd() * 256, r = 30 + rnd() * 50;
+        const grad = g.createRadialGradient(x, y, 0, x, y, r);
+        grad.addColorStop(0, 'rgba(12,11,18,0.75)');
+        grad.addColorStop(1, 'rgba(12,11,18,0)');
         g.fillStyle = grad;
         g.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+      // dezenter kühler Glanz, großflächig und weich
+      for (let i = 0; i < 6; i++) {
+        const x = rnd() * 256, y = rnd() * 256, r = 40 + rnd() * 40;
+        const grad = g.createRadialGradient(x, y, 0, x, y, r);
+        grad.addColorStop(0, 'rgba(110,125,190,0.14)');
+        grad.addColorStop(1, 'rgba(110,125,190,0)');
+        g.fillStyle = grad;
+        g.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+      g.lineCap = 'round';
+      for (let i = 0; i < 22; i++) {
+        let x = rnd() * 256, y = rnd() * 256;
+        g.strokeStyle = `rgba(255,255,255,${0.05 + rnd() * 0.08})`;
+        g.lineWidth = 2 + rnd() * 5;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.quadraticCurveTo(x + 15 + rnd() * 20, y + (rnd() - 0.5) * 14, (x += 30 + rnd() * 30), (y += (rnd() - 0.5) * 10));
+        g.stroke();
+      }
+      for (let i = 0; i < 40; i++) {
+        const x = rnd() * 256, y = rnd() * 256, r = 1.5 + rnd() * 4;
+        g.fillStyle = 'rgba(8,8,12,0.8)';
+        g.beginPath();
+        g.arc(x, y, r, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = 'rgba(255,255,255,0.55)';
+        g.beginPath();
+        g.arc(x - r * 0.3, y - r * 0.35, r * 0.28, 0, Math.PI * 2);
+        g.fill();
+      }
+    }, true);
+  if (surface === 'grass')
+    return noiseTex('tanks', '#5f9e57', (g, rnd) => {
+      // Übungsplatz: Wiese mit Kettenspuren und kleinen Kratern
+      for (let i = 0; i < 1800; i++) {
+        g.fillStyle = rnd() < 0.5 ? 'rgba(130,190,100,0.5)' : 'rgba(60,110,55,0.45)';
+        g.fillRect(rnd() * 256, rnd() * 256, 2, 4);
+      }
+      g.strokeStyle = 'rgba(70,60,40,0.35)';
+      g.lineWidth = 7;
+      g.setLineDash([5, 4]);
+      for (let i = 0; i < 4; i++) {
+        const x = rnd() * 256, y = rnd() * 256, r = 40 + rnd() * 70;
+        for (const o of [-9, 9]) {
+          g.beginPath();
+          g.arc(x, y, r + o, rnd() * 6, rnd() * 6 + 2);
+          g.stroke();
+        }
+      }
+      g.setLineDash([]);
+      for (let i = 0; i < 6; i++) {
+        const x = rnd() * 256, y = rnd() * 256, r = 6 + rnd() * 8;
+        const grad = g.createRadialGradient(x, y, 0, x, y, r * 1.6);
+        grad.addColorStop(0, 'rgba(60,45,30,0.8)');
+        grad.addColorStop(0.6, 'rgba(110,85,55,0.5)');
+        grad.addColorStop(1, 'rgba(110,85,55,0)');
+        g.fillStyle = grad;
+        g.beginPath();
+        g.arc(x, y, r * 1.6, 0, Math.PI * 2);
+        g.fill();
       }
     });
   if (surface === 'sand')
@@ -111,7 +178,7 @@ function terrainTexture(surface: SurfaceId) {
 }
 
 /** Belag über das Streckenstück von d0 bis d1 (Meter entlang der Strecke), volle Breite */
-export function patchOverlay(track: BuiltTrack, d0: number, d1: number, surface: SurfaceId, opacity = 1): THREE.Mesh {
+export function patchOverlay(track: BuiltTrack, d0: number, d1: number, surface: SurfaceId, opacity = 1, texture?: THREE.Texture): THREE.Mesh {
   const { samples, piece } = track;
   let from = samples.findIndex((s) => s.dist >= d0);
   if (from < 0) from = samples.length - 2;
@@ -141,10 +208,16 @@ export function patchOverlay(track: BuiltTrack, d0: number, d1: number, surface:
   geo.setIndex(indices);
   geo.computeVertexNormals();
   const shiny = surface === 'ice' || surface === 'oil' || surface === 'sticky';
-  const mat = new THREE.MeshStandardMaterial({
-    map: terrainTexture(surface),
-    roughness: surface === 'oil' ? 0.08 : shiny ? 0.2 : 0.95,
-    metalness: surface === 'oil' ? 0.4 : shiny ? 0.1 : 0,
+  const oil = surface === 'oil';
+  const mat = new THREE.MeshPhysicalMaterial({
+    map: texture ?? terrainTexture(surface),
+    roughness: oil ? 0.22 : shiny ? 0.2 : 0.95,
+    metalness: 0,
+    clearcoat: oil ? 1 : surface === 'ice' ? 0.6 : 0,
+    clearcoatRoughness: 0.05,
+    sheen: oil ? 0.6 : 0,
+    sheenColor: new THREE.Color(0x6a7bd0),
+    sheenRoughness: 0.4,
     transparent: opacity < 1,
     opacity,
     side: THREE.DoubleSide,
@@ -172,4 +245,34 @@ export function locateOnTrack(tracks: BuiltTrack[], pos: THREE.Vector3): { track
     }
   });
   return best;
+}
+
+/** Warnstreifen (gelb/marineblau) für Ränder */
+export function hazardTexture() {
+  return noiseTex('hazard', '#ffc857', (g) => {
+    g.fillStyle = '#2b2d42';
+    for (let x = -256; x < 512; x += 64) {
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x + 32, 0);
+      g.lineTo(x + 32 + 256, 256);
+      g.lineTo(x + 256, 256);
+      g.closePath();
+      g.fill();
+    }
+  });
+}
+
+/** Lage auf der Strecke bei d Metern: Mitte, Richtung, rechts, oben */
+export function trackFrameAt(track: BuiltTrack, d: number) {
+  const s = track.samples;
+  let i = s.findIndex((x) => x.dist >= d);
+  if (i <= 0) i = 1;
+  const a = s[i - 1], b = s[i];
+  const k = THREE.MathUtils.clamp((d - a.dist) / Math.max(1e-6, b.dist - a.dist), 0, 1);
+  const center = a.center.clone().lerp(b.center, k);
+  const fwd = b.center.clone().sub(a.center).normalize();
+  const right = a.right.clone().lerp(b.right, k).normalize();
+  const up = a.up.clone().lerp(b.up, k).normalize();
+  return { center, fwd, right, up };
 }

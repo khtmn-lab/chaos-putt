@@ -78,6 +78,19 @@ const game = new Game($('stage'), myColor, {
     room?.sendUsed(id);
     removeItem(id);
   },
+  onHit: (id, dv) => room?.sendHit(id, dv),
+  onPowerup: (held, cat) => {
+    const el = $('power-info');
+    const names = { power: 'POWER Schlag', lob: 'Lupfer', banana: 'Bananenschale (nach dem Schlag F)', cat: '' };
+    el.hidden = !held;
+    el.textContent = held ? names[held] : '';
+    $('cat-info').hidden = !cat;
+  },
+  onDropBanana: (pos, normal) => {
+    const item: PlacedItem = { id: crypto.randomUUID(), type: 'banana', pos, normal, yaw: Math.random() * Math.PI * 2, owner: myId };
+    placeItem(item);
+    room?.sendPlace(myId, item);
+  },
   onMirror: (n) => {
     const el = $('mirror-info');
     el.hidden = n <= 0;
@@ -289,9 +302,13 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
     },
     onUsed: (id) => {
       if (!inGame) return;
+      game.markUsed(id);
       const it = items.find((i) => i.id === id);
-      if (it) game.explodeAt(it.pos);
+      if (it?.type === 'mine') game.explodeAt(it.pos);
       removeItem(id);
+    },
+    onHit: (target, dv) => {
+      if (inGame && target === myId) game.receiveHit(dv);
     },
     onFinish: () => {
       if (!inGame || !participants.includes(myId)) return;
@@ -572,6 +589,7 @@ function beginHole(i: number) {
   const h = COURSE[i];
   game.loadHole(h);
   game.setItems(items);
+  game.setPowerups(i * 101 + items.length);
   $('hole-info').textContent = course.party
     ? `Runde ${i + 1}/${COURSE.length} · ${h.name} · Par ${h.par}`
     : `Loch ${i + 1}/${COURSE.length} · ${h.name} · Par ${h.par}`;

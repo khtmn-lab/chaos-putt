@@ -19,6 +19,9 @@ export const PALETTE = {
   sky: 0x56a3f5,
   steel: 0x8d99ae,
   iron: 0x4a4e5a,
+  olive: 0x7d9a4a,
+  oliveDark: 0x5c7536,
+  banana: 0xffd84d,
 };
 
 type Anim = (t: number) => void;
@@ -553,4 +556,279 @@ export function beerBarrelModel(radius: number, length: number) {
   const inner = mesh(new THREE.CylinderGeometry(radius - 0.05, radius - 0.05, length, 24, 1, true, 0.9, Math.PI * 2 - 1.8).rotateX(Math.PI / 2), mat(0x3b2412, { side: THREE.BackSide, roughness: 1 }), 0, 0, 0, false);
   g.add(inner);
   return outer;
+}
+
+// ---------- Förderband ----------
+
+let beltTex: THREE.CanvasTexture | null = null;
+/** Gummiband mit hellen Pfeilen, läuft in Richtung -z (Textur wird verschoben) */
+function beltTexture() {
+  if (beltTex) return beltTex;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#2f3142';
+  g.fillRect(0, 0, 64, 128);
+  g.fillStyle = '#3a3d52';
+  for (let y = 0; y < 128; y += 16) g.fillRect(0, y, 64, 3);
+  g.fillStyle = '#ffc857';
+  g.beginPath();
+  g.moveTo(32, 30);
+  g.lineTo(56, 64);
+  g.lineTo(44, 64);
+  g.lineTo(32, 47);
+  g.lineTo(20, 64);
+  g.lineTo(8, 64);
+  g.closePath();
+  g.fill();
+  beltTex = new THREE.CanvasTexture(c);
+  beltTex.colorSpace = THREE.SRGBColorSpace;
+  beltTex.wrapS = beltTex.wrapT = THREE.RepeatWrapping;
+  return beltTex;
+}
+
+/** Förderband: flach, der Ball rollt darüber. Band läuft in Richtung -z. */
+export function conveyorModel(w: number, l: number) {
+  const g = new THREE.Group();
+  // Rahmen
+  g.add(mesh(rbox(w + 0.2, 0.04, l + 0.2, 0.02), mat(PALETTE.navy), 0, 0.02, 0, false));
+  for (const x of [-(w / 2 + 0.06), w / 2 + 0.06]) g.add(mesh(rbox(0.1, 0.06, l + 0.2, 0.03), mat(PALETTE.coral), x, 0.04, 0, false));
+  // Rollen an beiden Enden
+  for (const z of [-l / 2, l / 2]) {
+    const r = mesh(new THREE.CylinderGeometry(0.05, 0.05, w + 0.1, 16).rotateZ(Math.PI / 2), metal(PALETTE.steel), 0, 0.04, z, false);
+    g.add(r);
+  }
+  const tex = beltTexture().clone();
+  tex.needsUpdate = true;
+  tex.repeat.set(1, l / 0.7);
+  const band = mesh(new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2), mat(0xffffff, { map: tex, roughness: 0.8, emissive: 0x000000 }), 0, 0.045, 0, false);
+  g.add(band);
+  for (const [x, z] of [[-(w / 2 + 0.06), -l / 2], [w / 2 + 0.06, -l / 2], [-(w / 2 + 0.06), l / 2], [w / 2 + 0.06, l / 2]]) g.add(rivet(x, 0.075, z));
+  return animate(g, (t) => {
+    tex.offset.y = (t * 1.4) % 1;
+  });
+}
+
+// ---------- Hole of Tanks ----------
+
+/** Spielzeug-Panzer, Kanone zeigt nach -z. Teile: 'turret' dreht sich, 'flash' = Mündungsfeuer */
+export function tankModel(color = PALETTE.olive) {
+  const g = new THREE.Group();
+  // Ketten
+  for (const x of [-0.24, 0.24]) {
+    g.add(mesh(rbox(0.14, 0.14, 0.66, 0.06), mat(PALETTE.navy, { roughness: 0.8 }), x, 0.07, 0));
+    for (const z of [-0.22, 0, 0.22]) g.add(mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.15, 12).rotateZ(Math.PI / 2), metal(PALETTE.steel), x, 0.07, z, false));
+  }
+  // Wanne
+  g.add(mesh(rbox(0.42, 0.14, 0.6, 0.05), glossy(color), 0, 0.17, 0));
+  g.add(mesh(rbox(0.36, 0.03, 0.12, 0.012), mat(PALETTE.cream), 0, 0.245, 0.2, false));
+  // Turm
+  const turret = new THREE.Group();
+  turret.name = 'turret';
+  turret.position.y = 0.24;
+  turret.add(mesh(new THREE.SphereGeometry(0.16, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.75, 1.1), glossy(color === PALETTE.olive ? PALETTE.oliveDark : color), 0, 0, 0));
+  turret.add(mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.42, 12).rotateX(Math.PI / 2), metal(PALETTE.iron), 0, 0.07, -0.3));
+  turret.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 12).rotateX(Math.PI / 2), metal(PALETTE.iron), 0, 0.07, -0.5, false));
+  turret.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 16), mat(PALETTE.navyLight), 0.06, 0.13, 0.04, false));
+  // Stern
+  const star = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+    const r = i % 2 ? 0.025 : 0.06;
+    if (i) star.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    else star.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  const st = mesh(new THREE.ShapeGeometry(star), mat(PALETTE.gold), 0.165, 0.05, 0, false);
+  st.rotation.y = Math.PI / 2;
+  turret.add(st);
+  const flash = mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffe08a }), 0, 0.07, -0.58, false);
+  flash.name = 'flash';
+  flash.visible = false;
+  turret.add(flash);
+  g.add(turret);
+  // Antenne
+  g.add(mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.3, 6), mat(PALETTE.navy), -0.14, 0.38, 0.18, false));
+  g.add(mesh(new THREE.SphereGeometry(0.02, 8, 6), mat(PALETTE.coral), -0.14, 0.53, 0.18, false));
+  return g;
+}
+
+/** Granate des Panzers */
+export function shellModel() {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.SphereGeometry(0.06, 12, 8).scale(1, 1, 1.6), metal(PALETTE.iron), 0, 0, 0, false));
+  g.add(mesh(new THREE.SphereGeometry(0.045, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffb347 }), 0, 0, 0.08, false));
+  return g;
+}
+
+// ---------- Power-Ups ----------
+
+/** Bananenschale (Ball rutscht weg) */
+export function bananaModel() {
+  const g = new THREE.Group();
+  const peel = glossy(PALETTE.banana);
+  // Mitte und drei Schalenlappen
+  g.add(mesh(new THREE.SphereGeometry(0.09, 14, 10).scale(1, 0.6, 1), peel, 0, 0.05, 0));
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.4;
+    const lobe = mesh(new THREE.CapsuleGeometry(0.045, 0.2, 4, 8).rotateX(Math.PI / 2).scale(1.3, 0.4, 1), peel, Math.sin(a) * 0.15, 0.025, Math.cos(a) * 0.15);
+    lobe.rotation.y = a;
+    g.add(lobe);
+    g.add(mesh(new THREE.SphereGeometry(0.02, 8, 6), mat(0x6b4a1e), Math.sin(a) * 0.27, 0.03, Math.cos(a) * 0.27, false));
+  }
+  g.add(mesh(new THREE.CylinderGeometry(0.018, 0.025, 0.08, 8), mat(0x6b4a1e), 0, 0.12, 0, false));
+  return g;
+}
+
+/** Katze: stupst den Ball an. Teile 'paw', 'head', 'tail' werden animiert. Schaut nach -z. */
+export function catModel() {
+  const g = new THREE.Group();
+  const fur = glossy(PALETTE.purple);
+  const light = mat(PALETTE.cream);
+  g.add(mesh(new THREE.SphereGeometry(0.16, 18, 12).scale(1, 0.9, 1.3), fur, 0, 0.17, 0.05));
+  g.add(mesh(new THREE.SphereGeometry(0.1, 14, 10).scale(1, 0.8, 1.2), light, 0, 0.13, -0.08, false));
+  const head = new THREE.Group();
+  head.name = 'head';
+  head.position.set(0, 0.32, -0.15);
+  head.add(mesh(new THREE.SphereGeometry(0.13, 18, 12), fur, 0, 0, 0));
+  for (const x of [-0.07, 0.07]) {
+    const ear = mesh(new THREE.ConeGeometry(0.05, 0.1, 4), fur, x, 0.12, 0.01);
+    ear.rotation.z = -x * 3;
+    head.add(ear);
+    head.add(mesh(new THREE.SphereGeometry(0.025, 10, 8), mat(PALETTE.navy, { roughness: 0.2 }), x * 0.75, 0.02, -0.115, false));
+    head.add(mesh(new THREE.SphereGeometry(0.008, 6, 4), mat(0xffffff), x * 0.75 + 0.008, 0.03, -0.135, false));
+  }
+  head.add(mesh(new THREE.SphereGeometry(0.02, 8, 6), mat(PALETTE.coral), 0, -0.02, -0.13, false));
+  head.add(mesh(new THREE.SphereGeometry(0.05, 10, 8).scale(1.3, 0.8, 0.8), light, 0, -0.05, -0.1, false));
+  g.add(head);
+  for (const x of [-0.08, 0.08]) g.add(mesh(new THREE.SphereGeometry(0.045, 10, 8), light, x, 0.04, 0.15, false));
+  const paw = new THREE.Group();
+  paw.name = 'paw';
+  paw.position.set(0.07, 0.12, -0.14);
+  paw.add(mesh(new THREE.CapsuleGeometry(0.035, 0.1, 4, 8), fur, 0, -0.05, 0));
+  paw.add(mesh(new THREE.SphereGeometry(0.042, 10, 8), light, 0, -0.11, 0, false));
+  g.add(paw);
+  g.add(mesh(new THREE.SphereGeometry(0.042, 10, 8), light, -0.07, 0.03, -0.14, false));
+  const tail = new THREE.Group();
+  tail.name = 'tail';
+  tail.position.set(0, 0.15, 0.24);
+  const tailMesh = mesh(new THREE.CapsuleGeometry(0.03, 0.26, 4, 8), fur, 0, 0.14, 0.02);
+  tailMesh.rotation.x = 0.4;
+  tail.add(tailMesh);
+  g.add(tail);
+  return g;
+}
+
+export type PowerKind = 'power' | 'banana' | 'lob' | 'cat';
+
+const iconCache = new Map<PowerKind, THREE.CanvasTexture>();
+/** Symbol auf der Münze (gezeichnet, keine Emojis) */
+function powerIcon(kind: PowerKind) {
+  let t = iconCache.get(kind);
+  if (t) return t;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const good = kind !== 'cat';
+  g.fillStyle = good ? '#2ec4b6' : '#ef6f6c';
+  g.beginPath();
+  g.arc(64, 64, 62, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#fff1d6';
+  g.beginPath();
+  g.arc(64, 64, 52, 0, Math.PI * 2);
+  g.fill();
+  g.lineJoin = g.lineCap = 'round';
+  if (kind === 'power') {
+    // Blitz
+    g.fillStyle = '#ffc857';
+    g.strokeStyle = '#2b2d42';
+    g.lineWidth = 5;
+    g.beginPath();
+    for (const [x, y] of [[72, 18], [38, 70], [60, 70], [50, 110], [90, 54], [68, 54], [80, 18]]) g.lineTo(x, y);
+    g.closePath();
+    g.fill();
+    g.stroke();
+  } else if (kind === 'banana') {
+    g.strokeStyle = '#2b2d42';
+    g.lineWidth = 26;
+    g.beginPath();
+    g.arc(64, 30, 60, Math.PI * 0.28, Math.PI * 0.72);
+    g.stroke();
+    g.strokeStyle = '#ffd84d';
+    g.lineWidth = 18;
+    g.stroke();
+    g.fillStyle = '#6b4a1e';
+    g.fillRect(96, 66, 10, 10);
+  } else if (kind === 'lob') {
+    // Bogen-Pfeil
+    g.strokeStyle = '#2b2d42';
+    g.lineWidth = 10;
+    g.beginPath();
+    g.arc(64, 92, 40, Math.PI * 1.05, Math.PI * 1.85);
+    g.stroke();
+    g.fillStyle = '#2b2d42';
+    g.beginPath();
+    g.moveTo(100, 78);
+    g.lineTo(108, 52);
+    g.lineTo(84, 62);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#ef6f6c';
+    g.beginPath();
+    g.arc(30, 96, 9, 0, Math.PI * 2);
+    g.fill();
+  } else {
+    // Katzenkopf
+    g.fillStyle = '#8e7dbe';
+    g.beginPath();
+    g.moveTo(30, 44);
+    g.lineTo(40, 20);
+    g.lineTo(56, 38);
+    g.lineTo(72, 38);
+    g.lineTo(88, 20);
+    g.lineTo(98, 44);
+    g.arc(64, 68, 38, -0.2, Math.PI + 0.2);
+    g.fill();
+    g.fillStyle = '#2b2d42';
+    for (const x of [50, 78]) {
+      g.beginPath();
+      g.ellipse(x, 62, 5, 8, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = '#ef6f6c';
+    g.beginPath();
+    g.moveTo(58, 76);
+    g.lineTo(70, 76);
+    g.lineTo(64, 83);
+    g.fill();
+  }
+  t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  iconCache.set(kind, t);
+  return t;
+}
+
+/** Schwebende Münze für ein Power-Up (grüner Rand) oder Anti-Up (roter Rand) */
+export function powerupModel(kind: PowerKind) {
+  const g = new THREE.Group();
+  const coin = new THREE.Group();
+  coin.position.y = 0.45;
+  const icon = mat(0xffffff, { map: powerIcon(kind), roughness: 0.4, emissive: 0x222222 });
+  const rim = glossy(kind === 'cat' ? PALETTE.coral : PALETTE.teal);
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 32).rotateX(Math.PI / 2), [rim, icon, icon]);
+  disc.castShadow = true;
+  coin.add(disc);
+  coin.add(mesh(new THREE.TorusGeometry(0.22, 0.025, 8, 32), metal(PALETTE.gold), 0, 0, 0, false));
+  g.add(coin);
+  const glow = new THREE.Mesh(
+    new THREE.RingGeometry(0.18, 0.3, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: kind === 'cat' ? PALETTE.coral : PALETTE.teal, transparent: true, opacity: 0.45, depthWrite: false }),
+  );
+  glow.position.y = 0.02;
+  g.add(glow);
+  return animate(g, (t) => {
+    coin.rotation.y = t * 2;
+    coin.position.y = 0.45 + Math.sin(t * 3) * 0.06;
+  });
 }

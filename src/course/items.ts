@@ -1,7 +1,7 @@
 // Gegenstände, die Spieler im Party-Modus auf die Strecke stellen.
 // Neuer Gegenstand: Eintrag in ITEMS + Fall in itemPieces().
 import * as THREE from 'three';
-import { beerBarrelModel, bombModel, boosterModel, bumperModel, fanModel, kickerModel, launchpadModel, magnetModel, mineModel, movingWallBlock, movingWallRails, spinnerArm, spinnerBase, trampolineModel, wallModel, wreckerBall, wreckerFrame } from './models';
+import { bananaModel, conveyorModel, beerBarrelModel, bombModel, boosterModel, bumperModel, fanModel, kickerModel, launchpadModel, magnetModel, mineModel, movingWallBlock, movingWallRails, spinnerArm, spinnerBase, trampolineModel, wallModel, wreckerBall, wreckerFrame } from './models';
 import type { ItemType, Piece, PlacedItem, Quat, SurfaceId, Vec3 } from './types';
 
 export interface ItemInfo {
@@ -30,14 +30,20 @@ export const ITEMS: Record<ItemType, ItemInfo> = {
   oil: { name: 'Ölfläche', description: 'Beschleunigt, danach rutscht der Ball mit Ölspur weiter', solid: false },
   mine: { name: 'Mine', description: 'Einmalig: schießt den Ball in die Stratosphäre', solid: false },
   beer: { name: 'Bierfass', description: 'Wer durchrollt, hat 3 Schläge lang gespiegelte Steuerung', solid: true },
+  conveyor: { name: 'Förderband', description: 'Wer drauf landet, wird weggeschoben. Drüberrollen gibt einen kleinen Schub', solid: false },
+  tanks: { name: 'Hole of Tanks', description: 'Ein Stück Wiese mit kleinen Panzern, die auf jeden Ball schießen, den sie sehen', solid: false },
+  banana: { name: 'Bananenschale', description: 'Wer drüberrollt, rutscht weg', solid: false },
 };
+
+/** Gegenstände, die nicht in der Bau-Phase angeboten werden (kommen aus Power-Ups) */
+export const HIDDEN_ITEMS: ItemType[] = ['banana'];
 
 /**
  * Untergründe: bedecken ein Stück der Strecke in voller Breite, etwa 1/5 des Abschnitts lang,
  * mittig um den Punkt, an dem sie abgestellt werden (Länge siehe TERRAIN_LENGTH)
  */
 export const TERRAIN_LENGTH = { share: 1 / 5, min: 2.5, max: 8 };
-export const TERRAIN_ITEMS: Partial<Record<ItemType, SurfaceId>> = { ice: 'ice', sand: 'sand', sticky: 'sticky', oil: 'oil' };
+export const TERRAIN_ITEMS: Partial<Record<ItemType, SurfaceId>> = { ice: 'ice', sand: 'sand', sticky: 'sticky', oil: 'oil', tanks: 'grass' };
 
 /** Gegenstände, die auch neben der Strecke (auf dem Gelände) stehen dürfen */
 export const ANYWHERE_ITEMS: ItemType[] = ['fan'];
@@ -66,7 +72,7 @@ function shuffled<T>(list: T[]): T[] {
   return a;
 }
 export function randomOffer(n = 3): ItemType[] {
-  const all = Object.keys(ITEMS) as ItemType[];
+  const all = (Object.keys(ITEMS) as ItemType[]).filter((t) => !HIDDEN_ITEMS.includes(t));
   const out: ItemType[] = [];
   while (out.length < n) {
     if (!bag.length) {
@@ -146,6 +152,7 @@ export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'y
     case 'sand':
     case 'sticky':
     case 'oil':
+    case 'tanks':
       // Untergründe baut game.ts über den ganzen Streckenabschnitt
       return [];
     case 'booster':
@@ -212,7 +219,7 @@ export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'y
         // Gehäuse: unten ist Platz, der Ball rollt darunter durch
         { type: 'box', role: 'wall', pos: fat(hub + 0.25, 0.35), size: [ring * 2, ring * 2 - 0.5, 0.7], quat: fquat, visual: null },
         // Wind wirkt auch weit oberhalb/unterhalb (Ventilator neben einer höheren oder tieferen Strecke)
-        { type: 'zone', effect: 'wind', pos: fat(0, -reach / 2), normal: [0, 1, 0], yaw: item.yaw, size: [width, reach], color: 0, strength: 16, height: [-3.5, 6], visual: null },
+        { type: 'zone', effect: 'wind', pos: fat(0, -reach / 2), normal: [0, 1, 0], yaw: item.yaw, size: [width, reach], color: 0, strength: 12.8, height: [-3.5, 6], visual: null },
         { type: 'deco', visual: model },
       ];
     }
@@ -239,6 +246,18 @@ export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'y
         deco(beerBarrelModel(R, L)),
       ];
     }
+    case 'conveyor': {
+      const w = 1.8, l = 3.2;
+      return [
+        { type: 'zone', effect: 'conveyor', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [w, l], color: 0, height: [-0.1, 0.5], visual: null },
+        deco(conveyorModel(w, l)),
+      ];
+    }
+    case 'banana':
+      return [
+        { type: 'zone', effect: 'banana', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [0.6, 0.6], color: 0, height: [-0.1, 0.4], tag: item.id, visual: null },
+        deco(bananaModel()),
+      ];
   }
 }
 

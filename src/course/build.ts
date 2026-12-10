@@ -4,6 +4,7 @@ import * as CANNON from 'cannon-es';
 import { SURFACES, type Surface } from './surfaces';
 import { buildTrackMeshes, K, profile, type TrackSample } from './track';
 import type { BoxPiece, HoleDef, MoverPiece, Piece, SurfaceId, TrackPiece, ZonePiece } from './types';
+import { MAP } from './theme';
 
 /** Höhe des Geländes rund um die Bahnen (nur Grafik, der Ball fällt bei y < -1 ins Aus) */
 export const GROUND_Y = -1.5;
@@ -145,7 +146,10 @@ function buildPiece(piece: Piece, out: BuiltHole, addBody: (b: CANNON.Body, s: S
     if (piece.role === 'wall') out.bouncy.add(body);
     if (piece.visual === null) return;
 
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lambert(piece.color ?? SURFACES[surface].color));
+    const side = lambert(piece.color ?? SURFACES[surface].color);
+    // Banden wie auf der langen Bahn: Seiten orange, Oberkante creme
+    const topMat = piece.role === 'wall' && !piece.color && surface === 'wall' ? lambert(MAP.wallTop) : side;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [side, side, topMat, side, side, side]);
     mesh.position.set(...piece.pos);
     if (piece.quat) mesh.quaternion.set(...piece.quat);
     mesh.receiveShadow = true;
@@ -274,8 +278,8 @@ function earthMat() {
 function earthColors(geo: THREE.BufferGeometry, y0: number, y1: number) {
   geo.computeBoundingBox();
   const pos = geo.attributes.position;
-  const top = new THREE.Color(0x8b5e3c);
-  const bottom = new THREE.Color(0x4e3222);
+  const top = new THREE.Color(MAP.earthTop);
+  const bottom = new THREE.Color(MAP.earthBottom);
   const c = new THREE.Color();
   const colors: number[] = [];
   const offset = geo.boundingBox ? (geo.boundingBox.min.y + geo.boundingBox.max.y) / 2 : 0;
@@ -361,7 +365,7 @@ function buildFlag(def: HoleDef, out: BuiltHole, realCup: boolean) {
   pole.position.set(cx, cy + 0.85 - CUP_DEPTH, cz);
   const flag = new THREE.Mesh(
     new THREE.PlaneGeometry(0.45, 0.28),
-    new THREE.MeshLambertMaterial({ color: 0xff3355, side: THREE.DoubleSide }),
+    new THREE.MeshLambertMaterial({ color: MAP.flag, side: THREE.DoubleSide }),
   );
   flag.position.set(cx + 0.23, cy + 1.25, cz);
   out.group.add(pole, flag);
@@ -479,8 +483,8 @@ function buildSkirts(t: TrackPiece, samples: TrackSample[], out: BuiltHole) {
 
 function earthColorsWorld(geo: THREE.BufferGeometry, y0: number, y1: number) {
   const pos = geo.attributes.position;
-  const top = new THREE.Color(0x8b5e3c);
-  const bottom = new THREE.Color(0x4e3222);
+  const top = new THREE.Color(MAP.earthTop);
+  const bottom = new THREE.Color(MAP.earthBottom);
   const c = new THREE.Color();
   const colors: number[] = [];
   for (let i = 0; i < pos.count; i++) {

@@ -18,7 +18,12 @@ export type SoundName =
   | 'slip'
   | 'hiccup'
   | 'splash'
-  | 'thud';
+  | 'thud'
+  | 'pew'
+  | 'pickup'
+  | 'power'
+  | 'meow'
+  | 'belt';
 
 class Sfx {
   private ctx: AudioContext | null = null;
@@ -193,6 +198,36 @@ const SOUNDS: Record<SoundName, Synth> = {
   splash: (c, o, t, s) => noise(c, o, t, 0.4, 0.4 * s, 'bandpass', 1500, 500, 1, 0.01),
   // Landung
   thud: (c, o, t, s) => tone(c, o, t, 'sine', 140, 60, 0.12, 0.5 * s),
+  // Panzer schießt
+  pew: (c, o, t, s) => {
+    tone(c, o, t, 'square', 1400, 180, 0.18, 0.18 * s);
+    noise(c, o, t, 0.15, 0.3 * s, 'lowpass', 2500, 300);
+  },
+  // Power-Up eingesammelt
+  pickup: (c, o, t, s) => [660, 880, 1320].forEach((f, i) => tone(c, o, t + i * 0.06, 'triangle', f, f, 0.1, 0.3 * s)),
+  // Power Schlag
+  power: (c, o, t, s) => {
+    tone(c, o, t, 'sawtooth', 90, 45, 0.5, 0.35 * s);
+    noise(c, o, t, 0.35, 0.5 * s, 'lowpass', 3000, 200, 0.7);
+    tone(c, o, t, 'square', 220, 880, 0.2, 0.12 * s);
+  },
+  // Katzi
+  meow: (c, o, t, s) => {
+    const osc = tone(c, o, t, 'sawtooth', 500, 500, 0.55, 0.16 * s, 0.05);
+    osc.frequency.setValueAtTime(480, t);
+    osc.frequency.linearRampToValueAtTime(820, t + 0.18);
+    osc.frequency.linearRampToValueAtTime(560, t + 0.55);
+    const f = c.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 1400;
+    f.Q.value = 3;
+    osc.disconnect();
+    osc.connect(f).connect(env(c, o, t, 0.5 * s, 0.05, 0.5));
+  },
+  // Förderband
+  belt: (c, o, t, s) => {
+    for (let i = 0; i < 4; i++) tone(c, o, t + i * 0.05, 'square', 120, 100, 0.03, 0.12 * s);
+  },
 };
 
 export const sfx = new Sfx();

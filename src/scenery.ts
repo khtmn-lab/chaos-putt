@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries as mergeRaw } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GROUND_Y, type BuiltHole } from './course/build';
 import type { HoleDef } from './course/types';
+import { MAP } from './course/theme';
 
 interface Spot {
   x: number;
@@ -105,7 +106,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole): THREE.Group {
   const groundGeo = new THREE.PlaneGeometry(extent * 2, extent * 2, seg, seg).rotateX(-Math.PI / 2);
   const pos = groundGeo.attributes.position;
   const colors: number[] = [];
-  const g1 = new THREE.Color(0x5cae4f), g2 = new THREE.Color(0x7cc35a), g3 = new THREE.Color(0x4a9a48);
+  const g1 = new THREE.Color(MAP.meadow[0]), g2 = new THREE.Color(MAP.meadow[1]), g3 = new THREE.Color(MAP.meadow[2]);
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i) + center.x, z = pos.getZ(i) + center.y;
@@ -124,7 +125,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole): THREE.Group {
 
   // ---------- Pflanzen und Steine (instanziert) ----------
   const flat = (color: number) => new THREE.MeshLambertMaterial({ color, flatShading: true });
-  const trunkMat = flat(0x7a4b2a);
+  const trunkMat = flat(MAP.earthTop);
 
   const pineCrown = mergeGeometries([
     new THREE.ConeGeometry(1.3, 1.8, 7).translate(0, 1.6, 0),

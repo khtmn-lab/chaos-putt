@@ -160,7 +160,7 @@ export function halfpipe(a: Vec3, b: Vec3, radius = 1.6, opts: { surface?: Surfa
       size: [stripW, FLOOR_T / 2, len],
       quat: toQuat(q),
       surface: opts.surface ?? 'grass',
-      color: opts.color ?? 0x4fd1c5,
+      color: opts.color,
     });
   }
   return out;

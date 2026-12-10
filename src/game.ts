@@ -5,7 +5,9 @@ import { buildHole, buildPieces, CUP_DEPTH, CUP_R, updateMovers, type BuiltHole,
 import { ANYWHERE_ITEMS, isTerrain, itemPieces, KEEP_FREE, previewPieces, TERRAIN_ITEMS, TERRAIN_LENGTH } from './course/items';
 import { Effects } from './effects';
 import { sfx } from './sound';
-import { locateOnTrack, patchOverlay } from './course/terrain';
+import { hazardTexture, locateOnTrack, patchOverlay, trackFrameAt } from './course/terrain';
+import { catModel, powerupModel, type PowerKind } from './course/models';
+import { TANK_R, TankField } from './tanks';
 import { buildScenery, createSky } from './scenery';
 import type { ItemType, PlacedItem, Vec3 } from './course/types';
 import { SURFACES, type Surface } from './course/surfaces';
@@ -33,18 +35,35 @@ export interface GameEvents {
   onMirror?: (shots: number) => void;
   /** Lustiges Ereignis für eine Einblendung */
   onFun?: (text: string) => void;
+  /** Eigener Ball hat einen Mitspieler getroffen: dieser bekommt dv als Rückstoß */
+  onHit?: (id: string, dv: [number, number, number]) => void;
+  /** Power-Up in der Hand und ob Katzi hinter einem her ist */
+  onPowerup?: (held: PowerKind | null, cat: boolean) => void;
+  /** Bananenschale ablegen (für alle als Gegenstand) */
+  onDropBanana?: (pos: Vec3, normal: Vec3) => void;
+}
+
+const POWER_KINDS: PowerKind[] = ['power', 'banana', 'lob', 'cat'];
+const RESPAWN = 15;
+
+interface Pickup {
+  idx: number;
+  gen: number;
+  kind: PowerKind;
+  pos: THREE.Vector3;
+  up: THREE.Vector3;
+  model: THREE.Object3D;
+  respawnAt: number;
 }
 
 interface Ghost {
   mesh: THREE.Mesh;
   target: THREE.Vector3;
-  /** Kollisionskörper (kinematisch), folgt der angezeigten Position */
-  body: CANNON.Body;
   vel: THREE.Vector3;
+  hitAt: number;
   lastAt: number;
   /** Zusammenstoßen erst, wenn sich die Bälle einmal getrennt haben (kein Glitch beim gemeinsamen Start) */
   armed: boolean;
-  inWorld: boolean;
 }
 
 export class Game {
@@ -72,10 +91,21 @@ export class Game {
   private oilTimer = 0;
   private lastOilAt = new THREE.Vector3();
   private rocketTimer = 0;
+  private tankFields: TankField[] = [];
+  /** Zeit in der Luft (Förderband: Landung erkennen) */
+  private airTime = 0;
+  // Power-Ups auf der Strecke
+  private pickups: Pickup[] = [];
+  private pickupGroup = new THREE.Group();
+  private puSeed = 0;
+  private held: PowerKind | null = null;
+  private bananaReady = false;
+  private catOn = false;
+  private idle = 0;
+  private cat: { model: THREE.Object3D; t: number; dir: THREE.Vector3; pushed: boolean } | null = null;
   private lastGround: Surface | null = null;
   private moverContacts = new Set<CANNON.Body>();
   private moverBodies = new Set<CANNON.Body>();
-  private ghostMat!: CANNON.Material;
   private surfaceOf = new Map<CANNON.Body, Surface>();
   private bouncy = new Set<CANNON.Body>();
   private realCup = false;
@@ -174,6 +204,7 @@ export class Game {
     this.scene.add(this.holeGroup);
     this.scene.add(this.fx.group);
     this.scene.add(this.itemsGroup);
+    this.scene.add(this.pickupGroup);
 
     // Physik
     this.world.allowSleep = false;
@@ -186,7 +217,6 @@ export class Game {
       this.surfaceMats[id] = m;
       this.world.addContactMaterial(new CANNON.ContactMaterial(ballMat, m, { friction: surf.friction, restitution: surf.restitution }));
     }
-    this.ghostMat = this.surfaceMats.rubber;
 
     this.ball = new CANNON.Body({
       mass: 0.05,
@@ -230,11 +260,9 @@ export class Game {
     this.movers = [...this.baseMovers];
     this.zones = [...this.baseZones];
     this.patches = [];
+    this.tankFields = [];
     this.moverBodies = new Set(this.movers.map((m) => m.body));
-    for (const g of this.ghosts.values()) if (g.inWorld) {
-      this.bouncy.add(g.body);
-      this.surfaceOf.set(g.body, SURFACES.rubber);
-    }
+
     this.anims = [];
   }
 
@@ -276,6 +304,20 @@ export class Game {
       overlay.renderOrder = i; // überlappende Stücke: neueres oben
       (overlay.material as THREE.Material).polygonOffsetUnits = -4 - i;
       built.group.add(overlay);
+      if (item.type === 'tanks') {
+        // Warnstreifen an beiden Enden und die Panzer
+        const tr = this.tracks[patch.track];
+        for (const [a, b] of [[patch.d0, patch.d0 + 0.3], [patch.d1 - 0.3, patch.d1]]) {
+          const edge = patchOverlay(tr, a, b, 'grass', 1, hazardTexture());
+          edge.renderOrder = i;
+          (edge.material as THREE.Material).polygonOffsetUnits = -5 - i;
+          built.group.add(edge);
+        }
+        const field = new TankField(tr, patch.d0, patch.d1, item.pos[0] * 13.1 + item.pos[2] * 7.7);
+        field.onShot = () => sfx.play('pew', 0.7);
+        this.tankFields.push(field);
+        built.group.add(field.group);
+      }
     });
     this.collectAnims();
   }
@@ -460,6 +502,13 @@ export class Game {
     this.zonesIn.clear();
     this.oilTimer = 0;
     this.rocketTimer = 0;
+    this.airTime = 0;
+    this.setPowerups(null);
+    this.held = null;
+    this.bananaReady = false;
+    this.catOn = false;
+    this.removeCat();
+    this.ev.onPowerup?.(null, false);
     for (const g of this.ghosts.values()) g.armed = false;
     this.cup.set(...def.cup);
 
@@ -497,14 +546,11 @@ export class Game {
       );
       mesh.castShadow = true;
       this.scene.add(mesh);
-      const body = new CANNON.Body({ type: CANNON.Body.KINEMATIC, mass: 0, shape: new CANNON.Sphere(BALL_R), material: this.ghostMat });
-      this.surfaceOf.set(body, SURFACES.rubber);
-      g = { mesh, target: new THREE.Vector3(), body, vel: new THREE.Vector3(), lastAt: 0, armed: false, inWorld: false };
+      g = { mesh, target: new THREE.Vector3(), vel: new THREE.Vector3(), lastAt: 0, hitAt: 0, armed: false };
       this.ghosts.set(id, g);
     }
     if (!pos) {
       g.mesh.visible = false;
-      this.ghostBody(g, false);
       return;
     }
     const now = performance.now();
@@ -522,46 +568,68 @@ export class Game {
     g.target.set(...pos);
   }
 
-  private ghostOf(body: CANNON.Body): Ghost | undefined {
-    for (const g of this.ghosts.values()) if (g.body === body) return g;
-    return undefined;
-  }
-
-  private ghostBody(g: Ghost, on: boolean) {
-    if (on && !g.inWorld) {
-      this.world.addBody(g.body);
-      this.bouncy.add(g.body);
-      this.surfaceOf.set(g.body, SURFACES.rubber);
-    }
-    if (!on && g.inWorld) this.world.removeBody(g.body);
-    g.inWorld = on;
-  }
-
-  /** Kollisionskörper der Mitspieler auf ihre angezeigte Position setzen */
-  private updateGhostBodies() {
+  /**
+   * Zusammenstöße mit Mitspielern. Wer schneller ist, rechnet den Stoß aus: der eigene Ball gibt sein
+   * Tempo ab, der getroffene Ball bekommt es per Nachricht (onHit). Erst scharf, wenn sich die Bälle
+   * einmal getrennt haben (gemeinsamer Start), und ohne Physik-Körper, damit nichts auseinander drückt.
+   */
+  private collideGhosts() {
     const me = this.ball.position;
-    for (const g of this.ghosts.values()) {
-      const active = g.mesh.visible && !!this.hole && !this.sunk && !this.menuMode;
-      if (!active) {
-        this.ghostBody(g, false);
+    const v = this.ball.velocity;
+    const now = performance.now();
+    for (const [id, g] of this.ghosts) {
+      if (!g.mesh.visible || !this.hole || this.sunk || this.menuMode) continue;
+      const p = g.mesh.position;
+      const dx = me.x - p.x, dy = me.y - p.y, dz = me.z - p.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (!g.armed) {
+        if (d > BALL_R * 2 + 0.05) g.armed = true;
         continue;
       }
-      const p = g.mesh.position;
-      const d = Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z);
-      // erst scharf schalten, wenn die Bälle sich nicht (mehr) überlappen; tief ineinander = wieder aus
-      if (!g.armed && d > BALL_R * 2 + 0.05) g.armed = true;
-      if (g.armed && d < BALL_R * 1.2) g.armed = false;
-      this.ghostBody(g, g.armed);
-      g.body.position.set(p.x, p.y, p.z);
-      if (performance.now() - g.lastAt > 250) g.vel.set(0, 0, 0);
-      g.body.velocity.set(g.vel.x, g.vel.y, g.vel.z);
+      if (now - g.lastAt > 250) g.vel.set(0, 0, 0);
+      if (d >= BALL_R * 2 || d < 1e-4 || now - g.hitAt < 250) continue;
+      const n = new THREE.Vector3(dx, 0, dz);
+      if (n.lengthSq() < 1e-8) continue;
+      n.normalize();
+      const vrel = (v.x - g.vel.x) * n.x + (v.z - g.vel.z) * n.z;
+      if (vrel > -0.05) continue;
+      // nur der schnellere Ball rechnet, sonst würde der Stoß doppelt gezählt
+      if (Math.hypot(v.x, v.z) + 0.05 < Math.hypot(g.vel.x, g.vel.z)) continue;
+      g.hitAt = now;
+      const k = ((1 + 0.9) / 2) * vrel;
+      v.x -= k * n.x;
+      v.z -= k * n.z;
+      this.ball.angularVelocity.set(v.z / BALL_R, 0, -v.x / BALL_R);
+      // aus dem anderen Ball herausschieben
+      const push = BALL_R * 2 - d + 0.002;
+      me.x += n.x * push;
+      me.z += n.z * push;
+      this.moving = true;
+      this.slowTime = 0;
+      this.ev.onHit?.(id, [+(k * n.x).toFixed(3), 0, +(k * n.z).toFixed(3)]);
+      sfx.play('bonk', Math.min(1, -vrel / 5));
     }
+  }
+
+  /** Von einem Mitspieler getroffen: Rückstoß übernehmen */
+  receiveHit(dv: [number, number, number]) {
+    if (!this.hole || this.sunk) return;
+    const v = this.ball.velocity;
+    v.x += dv[0];
+    v.y += Math.max(0, dv[1]);
+    v.z += dv[2];
+    this.ball.angularVelocity.set(v.z / BALL_R, 0, -v.x / BALL_R);
+    this.moving = true;
+    this.slowTime = 0;
+    this.reversals = 0;
+    this.lastDir = null;
+    this.cancelCharge();
+    sfx.play('bonk', Math.min(1, Math.hypot(dv[0], dv[2]) / 5));
   }
 
   removeGhost(id: string) {
     const g = this.ghosts.get(id);
     if (g) {
-      this.ghostBody(g, false);
       this.scene.remove(g.mesh);
       this.ghosts.delete(id);
     }
@@ -594,6 +662,7 @@ export class Game {
     el.style.touchAction = 'none';
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
+      this.idle = 0;
       if (this.paused || this.menuMode) return;
       // Bau-Phase: Linksklick (oder Tippen) stellt den Gegenstand ab
       if (this.build && (e.button === 0 || e.pointerType === 'touch')) {
@@ -667,6 +736,8 @@ export class Game {
     });
     window.addEventListener('keydown', (e) => {
       this.keys.add(e.key.toLowerCase());
+      this.idle = 0;
+      if (e.key.toLowerCase() === 'f' && !this.build && !this.paused) this.dropBanana();
       // Gegenstand drehen
       if (this.build && ['q', 'e', 'r'].includes(e.key.toLowerCase())) {
         this.build.yaw += (e.key.toLowerCase() === 'q' ? 1 : -1) * (Math.PI / 8);
@@ -679,13 +750,34 @@ export class Game {
 
   private shoot(power: number) {
     // Leichter Ball: schon wenig Kraft bringt ihn gut ins Rollen
-    const speed = (power * 8 + power * power * MAX_SPEED * 0.55) * 0.8;
+    let speed = (power * 8 + power * power * MAX_SPEED * 0.55) * 0.8;
     const dir = new THREE.Vector3(-Math.sin(this.aimYaw), 0, -Math.cos(this.aimYaw));
     // Kamera schaut nach dem Schlag in Schussrichtung
     this.yaw = this.aimYaw;
-    this.ball.velocity.set(dir.x * speed, 0, dir.z * speed);
-    // Ball startet direkt rollend (statt rutschend), so geht keine Energie durchs Anrutschen verloren
-    this.ball.angularVelocity.set((dir.z * speed) / BALL_R, 0, (-dir.x * speed) / BALL_R);
+    const held = this.held;
+    if (held === 'power') {
+      // POWER Schlag: deutlich mehr als das normale Maximum
+      speed = speed * 1.6 + 1.5;
+      sfx.play('power');
+      this.ev.onFun?.('POWER Schlag!');
+    }
+    if (held === 'lob') {
+      // Lupfer: gleiche Stärke, aber schräg nach oben
+      const a = THREE.MathUtils.degToRad(42);
+      this.ball.velocity.set(dir.x * speed * Math.cos(a), speed * Math.sin(a), dir.z * speed * Math.cos(a));
+      this.ball.angularVelocity.set(0, 0, 0);
+      sfx.play('whoosh', 0.6);
+    } else {
+      this.ball.velocity.set(dir.x * speed, 0, dir.z * speed);
+      // Ball startet direkt rollend (statt rutschend), so geht keine Energie durchs Anrutschen verloren
+      this.ball.angularVelocity.set((dir.z * speed) / BALL_R, 0, (-dir.x * speed) / BALL_R);
+    }
+    this.bananaReady = held === 'banana';
+    if (held === 'power' || held === 'lob') {
+      this.held = null;
+      this.ev.onPowerup?.(null, this.catOn);
+    }
+    this.idle = 0;
     this.lastRest.copy(this.ball.position);
     this.moving = true;
     this.slowTime = 0;
@@ -746,6 +838,8 @@ export class Game {
     const t = this.time();
     this.fx.update(dt);
     for (const a of this.anims) a(t);
+    this.updateTanks(t, dt);
+    this.updatePickups(t);
     if (!this.hole || this.sunk) updateMovers(this.movers, t);
     if (this.hole && !this.sunk) {
       this.simulate(dt, t);
@@ -769,7 +863,6 @@ export class Game {
   /** Ein Physik-Schritt: Hindernisse bewegen, Welt rechnen, eigene Ball-Regeln anwenden */
   simulate(dt: number, t = this.time()) {
     updateMovers(this.movers, t);
-    this.updateGhostBodies();
     const before = this.ball.velocity.clone();
     // Eigene feste Teilschritte: cannon bricht sonst bei langsamen Rechnern Teilschritte ab
     // und die Physik läuft langsamer als die echte Zeit (der Ball wirkt dann träge).
@@ -791,9 +884,226 @@ export class Game {
       }
     }
     this.moverContacts = touching;
+    this.collideGhosts();
     this.applyBounce(before);
     this.applyLanding(before);
     this.updateBall(dt);
+    this.updateCat(dt);
+  }
+
+  // ---------- Panzer ----------
+
+  /** Panzer bewegen; eigener Ball wird beschossen, solange er im Spiel ist */
+  updateTanks(t: number, dt: number) {
+    if (!this.tankFields.length) return;
+    const p = this.ball.position;
+    const ball = this.hole && !this.sunk && !this.menuMode && !this.build ? new THREE.Vector3(p.x, p.y, p.z) : null;
+    for (const f of this.tankFields) {
+      const hit = f.update(t, dt, ball);
+      if (hit && ball) {
+        const v = this.ball.velocity;
+        v.x += hit.x * 5;
+        v.z += hit.z * 5;
+        v.y = Math.max(0, v.y) + 2.5;
+        this.moving = true;
+        this.slowTime = 0;
+        this.cancelCharge();
+        this.fx.explode(ball, 0.35);
+        sfx.play('boom', 0.45);
+        this.ev.onFun?.('Volltreffer!');
+      }
+    }
+  }
+
+  /** Panzer sind feste Hindernisse (sie fahren aber herum) */
+  private collideTanks() {
+    const p = this.ball.position;
+    const v = this.ball.velocity;
+    for (const f of this.tankFields)
+      for (const tank of f.tanks) {
+        const d = new THREE.Vector3(p.x - tank.pos.x, p.y - tank.pos.y, p.z - tank.pos.z);
+        const h = d.dot(tank.up);
+        if (h > 0.45 || h < -0.1) continue;
+        d.addScaledVector(tank.up, -h);
+        const dist = d.length();
+        if (dist >= TANK_R + BALL_R || dist < 1e-4) continue;
+        const n = d.divideScalar(dist);
+        const vn = v.x * n.x + v.y * n.y + v.z * n.z;
+        if (vn < 0) {
+          v.x -= 1.6 * vn * n.x;
+          v.y -= 1.6 * vn * n.y;
+          v.z -= 1.6 * vn * n.z;
+          sfx.play('clang', Math.min(1, -vn / 4));
+        }
+        const push = TANK_R + BALL_R - dist;
+        p.x += n.x * push;
+        p.z += n.z * push;
+        if (Math.hypot(v.x, v.z) < 0.5) {
+          v.x += n.x * 0.8;
+          v.z += n.z * 0.8;
+        }
+        this.moving = true;
+        this.slowTime = 0;
+      }
+  }
+
+  // ---------- Power-Ups ----------
+
+  private kindFor(idx: number, gen: number): PowerKind {
+    const x = Math.sin((this.puSeed + 1) * 91.17 + idx * 12.9898 + gen * 78.233) * 43758.5453;
+    return POWER_KINDS[Math.floor((x - Math.floor(x)) * POWER_KINDS.length) % POWER_KINDS.length];
+  }
+
+  /** Power-Ups zufällig (aber auf allen Geräten gleich) auf den Strecken verteilen. null = keine. */
+  setPowerups(seed: number | null) {
+    this.pickupGroup.clear();
+    this.pickups = [];
+    if (seed === null || !this.tracks.length) return;
+    this.puSeed = seed;
+    let idx = 0;
+    const rnd = (k: number) => {
+      const x = Math.sin(seed * 31.7 + k * 17.13) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    for (const track of this.tracks) {
+      const total = track.samples[track.samples.length - 1].dist;
+      const from = 7, to = total - 5;
+      if (to <= from) continue;
+      const count = THREE.MathUtils.clamp(Math.round((to - from) / 22), 2, 12);
+      for (let i = 0; i < count; i++, idx++) {
+        const d = from + ((i + 0.2 + rnd(idx * 3) * 0.6) / count) * (to - from);
+        const f = trackFrameAt(track, d);
+        const half = track.piece.width / 2 - 0.8;
+        const pos = f.center.addScaledVector(f.right, (rnd(idx * 3 + 1) * 2 - 1) * half * 0.8);
+        const pk: Pickup = { idx, gen: 0, kind: this.kindFor(idx, 0), pos, up: f.up, model: new THREE.Group(), respawnAt: 0 };
+        this.showPickup(pk);
+        this.pickups.push(pk);
+      }
+    }
+  }
+
+  private showPickup(pk: Pickup) {
+    this.pickupGroup.remove(pk.model);
+    pk.model = powerupModel(pk.kind);
+    pk.model.position.copy(pk.pos);
+    pk.model.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pk.up);
+    this.pickupGroup.add(pk.model);
+  }
+
+  private updatePickups(t: number) {
+    for (const pk of this.pickups) {
+      if (pk.model.visible) pk.model.userData.update?.(t);
+      else if (t >= pk.respawnAt) {
+        pk.gen++;
+        pk.kind = this.kindFor(pk.idx, pk.gen);
+        this.showPickup(pk);
+      }
+    }
+  }
+
+  /** Von einem Mitspieler eingesammelt (oder Gegenstand verbraucht) */
+  markUsed(id: string) {
+    this.usedTags.add(id);
+    const m = /^pu:(\d+):(\d+)$/.exec(id);
+    if (!m) return;
+    const pk = this.pickups.find((x) => x.idx === +m[1]);
+    if (!pk || pk.gen !== +m[2] || !pk.model.visible) return;
+    pk.model.visible = false;
+    pk.respawnAt = this.time() + RESPAWN;
+  }
+
+  private collectPickups() {
+    if (this.sunk || !this.hole) return;
+    const p = this.ball.position;
+    for (const pk of this.pickups) {
+      if (!pk.model.visible) continue;
+      const dx = p.x - pk.pos.x, dy = p.y - pk.pos.y, dz = p.z - pk.pos.z;
+      if (Math.hypot(dx, dz) > 0.38 || dy < -0.3 || dy > 0.9) continue;
+      const id = `pu:${pk.idx}:${pk.gen}`;
+      this.markUsed(id);
+      this.ev.onItemUsed?.(id);
+      sfx.play('pickup');
+      if (pk.kind === 'cat') {
+        this.catOn = true;
+        this.idle = 0;
+        this.ev.onFun?.('Oh nein, Katzi!');
+        sfx.play('meow', 0.6);
+      } else {
+        this.held = pk.kind;
+        this.bananaReady = false;
+        this.ev.onFun?.(pk.kind === 'power' ? 'POWER Schlag eingesammelt' : pk.kind === 'lob' ? 'Lupfer eingesammelt' : 'Bananenschale eingesammelt');
+      }
+      this.ev.onPowerup?.(this.held, this.catOn);
+    }
+  }
+
+  /** Bananenschale hinter dem rollenden Ball ablegen (Taste F nach dem Schlag) */
+  private dropBanana() {
+    if (this.held !== 'banana' || !this.bananaReady || !this.moving || this.sunk) return;
+    const v = this.ball.velocity;
+    const hs = Math.hypot(v.x, v.z);
+    if (hs < 0.3 || !this.groundSurface()) return;
+    const p = this.ball.position;
+    const n = this.groundNormal;
+    const pos: Vec3 = [p.x - (v.x / hs) * 0.6 - n.x * BALL_R, p.y - n.y * BALL_R, p.z - (v.z / hs) * 0.6 - n.z * BALL_R];
+    this.held = null;
+    this.bananaReady = false;
+    this.ev.onPowerup?.(null, this.catOn);
+    this.ev.onDropBanana?.(pos, [n.x, n.y, n.z]);
+  }
+
+  /** Katzi: steht der Ball eine Weile still, kommt die Katze und stupst ihn an */
+  private updateCat(dt: number) {
+    const c = this.cat;
+    if (c) {
+      c.t += dt;
+      const s = c.t < 0.25 ? c.t / 0.25 : c.t > 1.9 ? Math.max(0, 1 - (c.t - 1.9) / 0.3) : 1;
+      c.model.scale.setScalar(Math.max(0.001, s));
+      const paw = c.model.getObjectByName('paw');
+      const tail = c.model.getObjectByName('tail');
+      const head = c.model.getObjectByName('head');
+      if (paw) paw.rotation.x = c.t > 0.5 && c.t < 0.9 ? -Math.sin(((c.t - 0.5) / 0.4) * Math.PI) * 1.4 : 0;
+      if (tail) tail.rotation.z = Math.sin(c.t * 9) * 0.5;
+      if (head) head.rotation.z = Math.sin(c.t * 4) * 0.15;
+      if (!c.pushed && c.t > 0.72) {
+        c.pushed = true;
+        const v = this.ball.velocity;
+        const k = 1.3 + Math.random() * 0.8;
+        v.x += c.dir.x * k;
+        v.z += c.dir.z * k;
+        this.moving = true;
+        this.slowTime = 0;
+        this.reversals = 0;
+        this.lastDir = null;
+        this.cancelCharge();
+        sfx.play('bonk', 0.4);
+      }
+      if (c.t > 2.2) this.removeCat();
+    }
+    if (!this.catOn || this.sunk || !this.hole || this.moving || this.drag !== 'none' || this.paused || this.build) {
+      this.idle = 0;
+      return;
+    }
+    this.idle += dt;
+    if (this.idle > 4 && !this.cat) {
+      this.idle = 0;
+      const a = Math.random() * Math.PI * 2;
+      const dir = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
+      const p = this.ball.position;
+      const at = new THREE.Vector3(p.x, p.y - BALL_R, p.z).addScaledVector(dir, -0.42);
+      const model = catModel();
+      model.position.copy(at);
+      model.lookAt(at.clone().sub(dir));
+      model.scale.setScalar(0.001);
+      this.scene.add(model);
+      this.cat = { model, t: 0, dir, pushed: false };
+      sfx.play('meow');
+    }
+  }
+
+  private removeCat() {
+    if (this.cat) this.scene.remove(this.cat.model);
+    this.cat = null;
   }
 
   private updateBall(dt: number) {
@@ -851,7 +1161,7 @@ export class Game {
       if (z.effect === 'wind') {
         // wie ein Booster vom Ventilator weg, wirkt auch in der Luft: kann Bälle von der Strecke pusten
         const along = v.x * z.dir.x + v.z * z.dir.z;
-        if (along < 11) {
+        if (along < 8.8) {
           const a = (z.strength ?? 16) * dt;
           v.x += z.dir.x * a;
           v.z += z.dir.z * a;
@@ -896,6 +1206,43 @@ export class Game {
         continue;
       }
       if (!ground) continue;
+      if (z.effect === 'conveyor') {
+        const along = v.x * z.dir.x + v.z * z.dir.z;
+        if (entered) sfx.play('belt');
+        if (this.airTime > 0.12) {
+          // Landung auf dem Band: kräftig weggeschoben
+          const side = { x: v.x - along * z.dir.x, z: v.z - along * z.dir.z };
+          const push = Math.max(along, 6);
+          v.x = z.dir.x * push + side.x * 0.5;
+          v.z = z.dir.z * push + side.z * 0.5;
+          sfx.play('whoosh', 0.7);
+          kick();
+        } else if (along < 4) {
+          // drüberrollen: sehr schwacher Booster
+          v.x += z.dir.x * 2.5 * dt;
+          v.z += z.dir.z * 2.5 * dt;
+          kick();
+        }
+        continue;
+      }
+      if (z.effect === 'banana') {
+        if (z.tag && !this.usedTags.has(z.tag) && Math.hypot(v.x, v.z) > 0.2) {
+          this.usedTags.add(z.tag);
+          // ausrutschen: zur Seite weg und schneller
+          const ang = (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 0.8);
+          const c = Math.cos(ang), sn = Math.sin(ang);
+          const vx = v.x * c - v.z * sn, vz = v.x * sn + v.z * c;
+          const hs = Math.hypot(vx, vz) || 1;
+          const sp = Math.max(2.5, hs * 1.4);
+          v.x = (vx / hs) * sp;
+          v.z = (vz / hs) * sp;
+          kick();
+          sfx.play('slip');
+          this.ev.onFun?.('Ausgerutscht!');
+          this.ev.onItemUsed?.(z.tag);
+        }
+        continue;
+      }
       if (z.effect === 'surface' && z.surface) ground = z.surface;
       if (z.effect === 'launch' && Math.hypot(v.x, v.z) > 0.5) {
         v.y = Math.max(v.y, z.strength ?? 6.5);
@@ -922,6 +1269,9 @@ export class Game {
       }
     }
     this.zonesIn = inNow;
+    this.airTime = ground ? 0 : this.airTime + dt;
+    this.collideTanks();
+    this.collectPickups();
 
     // Untergrund-Töne beim Wechsel
     if (ground && ground !== this.lastGround && this.moving) {
@@ -1051,23 +1401,6 @@ export class Game {
         n = c.ni.clone();
       } else continue;
       if (Math.abs(n.y) > 0.5 || !this.bouncy.has(other)) continue; // nur Banden, kein Boden
-      const ghost = this.ghostOf(other);
-      if (ghost) {
-        // Zusammenstoß zweier gleich schwerer Bälle: Tempo entlang der Stoßrichtung wird getauscht
-        n.y = 0;
-        n.normalize();
-        const gv = new CANNON.Vec3(ghost.vel.x, 0, ghost.vel.z);
-        const vrel = before.dot(n) - gv.dot(n);
-        if (vrel > -0.05) continue;
-        const k = ((1 + 0.9) / 2) * vrel;
-        const v = this.ball.velocity.set(before.x - k * n.x, Math.max(this.ball.velocity.y, 0), before.z - k * n.z);
-        this.ball.angularVelocity.set(v.z / BALL_R, 0, -v.x / BALL_R);
-        this.bouncedNow = true;
-        this.moving = true;
-        this.slowTime = 0;
-        sfx.play('bonk', Math.min(1, -vrel / 5));
-        return;
-      }
       const surf = this.surfaceOf.get(other);
       if (!surf) continue;
       n.y = 0;

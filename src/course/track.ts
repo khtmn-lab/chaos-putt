@@ -1,6 +1,7 @@
 // Erzeugt aus einer TrackPiece-Beschreibung ein nahtloses Dreiecksnetz für Boden und Banden.
 import * as THREE from 'three';
 import type { SurfaceId, TrackPiece, Vec3 } from './types';
+import { MAP } from './theme';
 
 /** Punkte pro Querschnitt (ungerade, damit es eine Mittellinie gibt) */
 export const K = 23;
@@ -115,16 +116,25 @@ function floorRun(samples: TrackSample[], from: number, to: number, width: numbe
   const positions: number[] = [];
   const indices: number[] = [];
   const colors: number[] = [];
-  const pipeCol = new THREE.Color(0x4fd1c5);
+  const base = new THREE.Color(color ?? MAP.fairway);
+  const wallSide = new THREE.Color(MAP.wall);
+  const wallTop = new THREE.Color(MAP.wallTop);
+  const c = new THREE.Color();
   for (let i = from; i <= to; i++) {
     const s = samples[i];
-    const shade = new THREE.Color(color ?? 0x3fbf5f).lerp(pipeCol, color ? 0 : s.pipe);
     // leichte Streifen entlang der Strecke für ein Gefühl von Tempo
     const stripe = Math.floor(s.dist / 2) % 2 === 0 ? 1 : 0.93;
     for (let j = 0; j < K; j++) {
       const v = profile(s, j, width);
       positions.push(v.x, v.y, v.z);
-      colors.push(shade.r * stripe, shade.g * stripe, shade.b * stripe);
+      c.copy(base).multiplyScalar(stripe);
+      // Halfpipe im Stil der Bahn: gleiche Fläche, oben eine Kante wie die Banden (orange, creme Rand)
+      if (!color && s.pipe > 0) {
+        const edge = Math.min(j, K - 1 - j);
+        if (edge === 0) c.lerp(wallTop, s.pipe);
+        else if (edge === 1) c.lerp(wallSide, s.pipe);
+      }
+      colors.push(c.r, c.g, c.b);
     }
   }
   const rows = to - from + 1;
@@ -141,8 +151,8 @@ function floorRun(samples: TrackSample[], from: number, to: number, width: numbe
   return { surface, color, positions, indices, colors };
 }
 
-const WALL_SIDE = new THREE.Color(0xf2a541);
-const WALL_TOP = new THREE.Color(0xfff1d6);
+const WALL_SIDE = new THREE.Color(MAP.wall);
+const WALL_TOP = new THREE.Color(MAP.wallTop);
 
 function wallRun(samples: TrackSample[], from: number, to: number, half: number, h: number, side: 1 | -1) {
   const T = 0.2;
