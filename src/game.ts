@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import type { HoleDef, SurfaceId } from './course';
 import { buildHole, buildPieces, CUP_DEPTH, CUP_R, updateMovers, type BuiltHole, type BuiltTrack, type Mover, type SurfaceMaterials, type Zone } from './course/build';
-import { isTerrain, itemPieces, KEEP_FREE, previewPieces, TERRAIN_ITEMS } from './course/items';
-import { segmentOverlay } from './course/terrain';
+import { isTerrain, itemPieces, KEEP_FREE, previewPieces, TERRAIN_ITEMS, TERRAIN_LENGTH } from './course/items';
+import { locateOnTrack, patchOverlay } from './course/terrain';
 import { buildScenery, createSky } from './scenery';
 import type { ItemType, PlacedItem, Vec3 } from './course/types';
 import { SURFACES, type Surface } from './course/surfaces';
@@ -41,8 +41,8 @@ export class Game {
   private holeBodies: CANNON.Body[] = [];
   private movers: Mover[] = [];
   private tracks: BuiltTrack[] = [];
-  /** Untergrund pro Streckenabschnitt (Schlüssel aus segmentAt) */
-  private segSurface = new Map<number, Surface>();
+  /** Eis/Sand-Stücke auf Strecken (spätere liegen oben) */
+  private patches: { track: number; d0: number; d1: number; surface: Surface }[] = [];
   /** Animierte Teile der Gegenstände */
   private anims: ((t: number) => void)[] = [];
   private sky: THREE.Mesh;
@@ -66,8 +66,8 @@ export class Game {
     valid: boolean;
     hit: { pos: Vec3; normal: Vec3 } | null;
     /** Vorschau für Untergründe: ganzer Abschnitt */
-    segKey: number | null;
-    segPreview: THREE.Object3D | null;
+    patchKey: string | null;
+    patchPreview: THREE.Object3D | null;
     onPlace: (p: { pos: Vec3; normal: Vec3; yaw: number }) => void } | null = null;
   private buildTarget = new THREE.Vector3();
   private raycaster = new THREE.Raycaster();
@@ -88,6 +88,10 @@ export class Game {
   private sinkAnim = 0;
   private moving = false;
   private slowTime = 0;
+  /** Richtungswechsel durch Schwerkraft (Hin- und Herrollen in Mulden/Halfpipe) */
+  private reversals = 0;
+  private lastDir: THREE.Vector2 | null = null;
+  private bouncedNow = false;
 
   private menuMode = false;
   private spectateId: string | null = null;
@@ -130,6 +134,9 @@ export class Game {
     this.scene.add(sun.target);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
+    // gegen Streifen/Flimmern auf doppelseitigen Flächen (Banden, Strecke)
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.03;
     const s = 14;
     Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s });
     this.scene.add(sun);
@@ -190,29 +197,24 @@ export class Game {
     this.bouncy = new Set(this.baseBouncy);
     this.movers = [...this.baseMovers];
     this.zones = [...this.baseZones];
-    this.segSurface.clear();
+    this.patches = [];
     this.anims = [];
   }
 
   /**
-   * Streckenabschnitt an einer Position (für Untergründe und Bomben).
-   * Rückgabe: Strecke * 1000 + Abschnitt, null = nicht auf einer Strecke
+   * Eis/Sand-Stück für einen Punkt: volle Breite, etwa 1/5 des Abschnitts lang, mittig um den Punkt.
+   * null = Punkt liegt auf keiner Strecke.
    */
-  segmentAt(pos: Vec3): number | null {
-    const v = new THREE.Vector3(...pos);
-    let best: number | null = null;
-    let bd = Infinity;
-    this.tracks.forEach((t, ti) => {
-      const lim = (t.piece.width / 2 + 1.2) ** 2;
-      for (const s of t.samples) {
-        const d = s.center.distanceToSquared(v);
-        if (d < bd && d < lim * 1.6) {
-          bd = d;
-          best = ti * 1000 + s.seg;
-        }
-      }
-    });
-    return best;
+  patchAt(pos: Vec3): { track: number; d0: number; d1: number } | null {
+    const loc = locateOnTrack(this.tracks, new THREE.Vector3(...pos));
+    if (!loc) return null;
+    const samples = this.tracks[loc.track].samples;
+    const inSeg = samples.filter((x) => x.seg === loc.sample.seg);
+    const segLen = inSeg[inSeg.length - 1].dist - inSeg[0].dist;
+    const L = THREE.MathUtils.clamp(segLen * TERRAIN_LENGTH.share, TERRAIN_LENGTH.min, TERRAIN_LENGTH.max);
+    const total = samples[samples.length - 1].dist;
+    const c = THREE.MathUtils.clamp(loc.sample.dist, L / 2, total - L / 2);
+    return { track: loc.track, d0: c - L / 2, d1: c + L / 2 };
   }
 
   /** Alle platzierten Gegenstände neu aufbauen */
@@ -226,17 +228,17 @@ export class Game {
     for (const b of built.bouncy) this.bouncy.add(b);
     this.movers.push(...built.movers);
     this.zones.push(...built.zones);
-    // Untergründe: ganzer Abschnitt, spätere ersetzen frühere
-    for (const item of items) {
+    // Eis/Sand: Stück der Strecke in voller Breite, spätere liegen oben
+    items.forEach((item, i) => {
       const surface = TERRAIN_ITEMS[item.type];
-      const key = surface ? this.segmentAt(item.pos) : null;
-      if (!surface || key === null) continue;
-      this.segSurface.set(key, SURFACES[surface]);
-    }
-    for (const [key, surf] of this.segSurface) {
-      const id = (Object.keys(SURFACES) as SurfaceId[]).find((k) => SURFACES[k] === surf)!;
-      built.group.add(segmentOverlay(this.tracks[Math.floor(key / 1000)], key % 1000, id));
-    }
+      const patch = surface ? this.patchAt(item.pos) : null;
+      if (!surface || !patch) return;
+      this.patches.push({ ...patch, surface: SURFACES[surface] });
+      const overlay = patchOverlay(this.tracks[patch.track], patch.d0, patch.d1, surface);
+      overlay.renderOrder = i; // überlappende Stücke: neueres oben
+      (overlay.material as THREE.Material).polygonOffsetUnits = -4 - i;
+      built.group.add(overlay);
+    });
     this.collectAnims();
   }
 
@@ -254,7 +256,7 @@ export class Game {
   startBuild(type: ItemType | null, onPlace: (p: { pos: Vec3; normal: Vec3; yaw: number }) => void = () => {}) {
     if (this.build) {
       this.scene.remove(this.build.preview);
-      if (this.build.segPreview) this.scene.remove(this.build.segPreview);
+      if (this.build.patchPreview) this.scene.remove(this.build.patchPreview);
     }
     this.build = null;
     (this.scene.fog as THREE.Fog).far = FOG_FAR;
@@ -263,7 +265,7 @@ export class Game {
     this.cancelCharge();
     const preview = this.makePreview(type);
     this.scene.add(preview);
-    this.build = { type, yaw: this.yaw, preview, valid: false, hit: null, segKey: null, segPreview: null, onPlace };
+    this.build = { type, yaw: this.yaw, preview, valid: false, hit: null, patchKey: null, patchPreview: null, onPlace };
     this.collectAnims();
     this.buildTarget.copy(this.ballMesh.position);
     this.camDist = 14;
@@ -303,29 +305,31 @@ export class Game {
     if (!h || !h.face) {
       this.build.hit = null;
       this.build.preview.visible = false;
-      this.setSegPreview(null);
+      this.setPatchPreview(null);
       return;
     }
     const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
     if (n.y < 0) n.negate();
     this.build.hit = { pos: [h.point.x, h.point.y, h.point.z], normal: [n.x, n.y, n.z] };
     this.build.preview.visible = true;
-    // Untergründe nur auf Strecken (dort gibt es Abschnitte)
-    this.setSegPreview(isTerrain(this.build.type) && h.object.userData.track !== undefined ? this.segmentAt(this.build.hit.pos) : null);
+    // Untergründe nur auf Strecken
+    this.setPatchPreview(isTerrain(this.build.type) && h.object.userData.track !== undefined ? this.patchAt(this.build.hit.pos) : null);
     this.refreshPreview();
   }
 
-  /** Bei Eis/Sand den ganzen betroffenen Abschnitt halbdurchsichtig anzeigen */
-  private setSegPreview(key: number | null) {
+  /** Bei Eis/Sand das betroffene Stück halbdurchsichtig anzeigen (wandert mit der Maus) */
+  private setPatchPreview(patch: { track: number; d0: number; d1: number } | null) {
     const b = this.build;
-    if (!b || b.segKey === key) return;
-    if (b.segPreview) this.scene.remove(b.segPreview);
-    b.segPreview = null;
-    b.segKey = key;
+    const key = patch ? `${patch.track}:${patch.d0.toFixed(1)}` : null;
+    if (!b || b.patchKey === key) return;
+    if (b.patchPreview) this.scene.remove(b.patchPreview);
+    b.patchPreview = null;
+    b.patchKey = key;
     const surface = TERRAIN_ITEMS[b.type];
-    if (key === null || !surface) return;
-    b.segPreview = segmentOverlay(this.tracks[Math.floor(key / 1000)], key % 1000, surface, 0.75);
-    this.scene.add(b.segPreview);
+    if (!patch || !surface) return;
+    b.patchPreview = patchOverlay(this.tracks[patch.track], patch.d0, patch.d1, surface, 0.75);
+    b.patchPreview.renderOrder = 100;
+    this.scene.add(b.patchPreview);
   }
 
   private refreshPreview() {
@@ -337,7 +341,7 @@ export class Game {
     const cup = this.cup;
     b.valid =
       b.type === 'bomb' ||
-      (isTerrain(b.type) ? b.segKey !== null : n.y > 0.75 && p.distanceTo(start) > KEEP_FREE.start && p.distanceTo(cup) > KEEP_FREE.cup);
+      (isTerrain(b.type) ? b.patchKey !== null : n.y > 0.75 && p.distanceTo(start) > KEEP_FREE.start && p.distanceTo(cup) > KEEP_FREE.cup);
     b.preview.position.copy(p);
     b.preview.quaternion
       .setFromUnitVectors(new THREE.Vector3(0, 1, 0), n)
@@ -583,6 +587,8 @@ export class Game {
     this.lastRest.copy(this.ball.position);
     this.moving = true;
     this.slowTime = 0;
+    this.reversals = 0;
+    this.lastDir = null;
     this.strokes++;
     this.ev.onStroke(this.strokes);
   }
@@ -687,6 +693,7 @@ export class Game {
     let ground = this.groundSurface();
     // Zonen (Eis, Sand, Booster, Trampolin, Magnet, Wind)
     const local = new THREE.Vector3();
+    let zoneActive = false;
     for (const z of this.zones) {
       local.set(p.x - z.center.x, p.y - z.center.y, p.z - z.center.z).applyQuaternion(z.inv);
       if (Math.abs(local.x) > z.halfW || Math.abs(local.z) > z.halfD || local.y < -0.1) continue;
@@ -695,19 +702,22 @@ export class Game {
         this.slowTime = 0;
       };
       if (z.effect === 'wind') {
-        // wirkt auch in der Luft, nach hinten schwächer
-        if (local.y > 1.6) continue;
-        const fall = 0.45 + 0.55 * ((local.z + z.halfD) / (2 * z.halfD));
-        const a = (z.strength ?? 7) * fall * dt;
-        v.x += z.dir.x * a;
-        v.z += z.dir.z * a;
-        if (v.length() > 0.2) kick();
+        // wie ein leichter Booster vom Ventilator weg, wirkt auch in der Luft
+        if (local.y > 4.5) continue;
+        const along = v.x * z.dir.x + v.z * z.dir.z;
+        if (along < 8) {
+          const a = (z.strength ?? 9) * dt;
+          v.x += z.dir.x * a;
+          v.z += z.dir.z * a;
+          kick();
+        }
         continue;
       }
       if (z.effect === 'magnet') {
         if (local.y > 1) continue;
         const d = Math.hypot(local.x, local.z);
         if (d > z.halfW || d < 0.4) continue;
+        zoneActive = true;
         const a = ((z.strength ?? 6) * (1 - d / z.halfW) * dt) / d;
         v.x -= (p.x - z.center.x) * a;
         v.z -= (p.z - z.center.z) * a;
@@ -718,6 +728,12 @@ export class Game {
       if (z.effect === 'surface' && z.surface) ground = z.surface;
       if (z.effect === 'launch' && Math.hypot(v.x, v.z) > 0.5) {
         v.y = Math.max(v.y, z.strength ?? 6.5);
+        kick();
+      }
+      if (z.effect === 'launchpad') {
+        // schräg nach oben in Pfeilrichtung schießen
+        const h = Math.hypot(z.dir.x, z.dir.z) || 1;
+        v.set((z.dir.x / h) * 6, z.strength ?? 6.5, (z.dir.z / h) * 6);
         kick();
       }
       if (z.effect === 'boost') {
@@ -731,8 +747,25 @@ export class Game {
       }
     }
     const speed = v.length();
+    const gentle = !!ground && this.groundNormal.y > 0.97;
+    // Hin- und Herrollen erkennen: Richtung kehrt sich ohne Bande um
+    const hs = Math.hypot(v.x, v.z);
+    if (ground && this.moving && hs > 0.03) {
+      const dir = new THREE.Vector2(v.x / hs, v.z / hs);
+      if (this.lastDir && !this.bouncedNow && dir.dot(this.lastDir) < -0.2) this.reversals++;
+      this.lastDir = dir;
+    }
+    this.bouncedNow = false;
+    // Liegt der Ball auf (fast) ebenem Boden still, bleibt er liegen statt langsam wegzukriechen
+    if (!this.moving && gentle && speed < 0.3 && !zoneActive) {
+      v.setZero();
+      this.ball.angularVelocity.setZero();
+      return this.updateArrow(p);
+    }
     if (ground && this.moving && speed > 0.001) {
-      const k = Math.max(0, speed - ground.rollDecel * dt) / speed;
+      // nach dem zweiten Umkehren deutlich stärker bremsen, damit der Ball zur Ruhe kommt
+      const extra = this.reversals >= 2 ? Math.min(4, 1.8 + 0.6 * (this.reversals - 2)) : 0;
+      const k = Math.max(0, speed - (ground.rollDecel + extra) * dt) / speed;
       v.x *= k;
       v.z *= k;
       if (v.y > 0) v.y *= k;
@@ -753,11 +786,13 @@ export class Game {
     }
 
     if (this.moving) {
-      this.slowTime = speed < STOP_SPEED ? this.slowTime + dt : 0;
+      this.slowTime = speed < (gentle ? 0.15 : STOP_SPEED) ? this.slowTime + dt : 0;
       if (this.slowTime > 0.35) {
         v.setZero();
         this.ball.angularVelocity.setZero();
         this.moving = false;
+        this.reversals = 0;
+        this.lastDir = null;
         this.lastRest.copy(p);
         const max = this.hole?.maxStrokes ?? MAX_STROKES;
         if (this.strokes >= max) {
@@ -773,6 +808,10 @@ export class Game {
       this.ev.onBallMove([+p.x.toFixed(3), +p.y.toFixed(3), +p.z.toFixed(3)]);
     }
 
+    this.updateArrow(p);
+  }
+
+  private updateArrow(p: CANNON.Vec3) {
     // Zielpfeil
     const showArrow = this.canShoot();
     this.aimArrow.visible = showArrow;
@@ -815,6 +854,7 @@ export class Game {
       const v = this.ball.velocity.set(before.x - (1 + e) * vn * n.x, Math.max(vy, 0) + hop, before.z - (1 + e) * vn * n.z);
       // Drall passend zur neuen Richtung, sonst bremst der alte Drall den Ball am Boden ab
       this.ball.angularVelocity.set(v.z / BALL_R, 0, -v.x / BALL_R);
+      this.bouncedNow = true;
       return;
     }
   }
@@ -849,10 +889,12 @@ export class Game {
       } else continue;
       if (ny < 0.35) continue;
       let s = this.surfaceOf.get(other);
-      // Eis/Sand auf dem ganzen Abschnitt
-      if (s && this.segSurface.size && this.tracks.some((t) => t.floorBodies.has(other))) {
-        const key = this.segmentAt([this.ball.position.x, this.ball.position.y, this.ball.position.z]);
-        if (key !== null) s = this.segSurface.get(key) ?? s;
+      // Eis/Sand-Stücke auf der Strecke
+      if (s && this.patches.length && this.tracks.some((t) => t.floorBodies.has(other))) {
+        const loc = locateOnTrack(this.tracks, new THREE.Vector3(this.ball.position.x, this.ball.position.y, this.ball.position.z));
+        if (loc)
+          for (const p of this.patches)
+            if (p.track === loc.track && loc.sample.dist >= p.d0 && loc.sample.dist <= p.d1) s = p.surface;
       }
       if (s && (!best || s.rollDecel > best.rollDecel)) {
         best = s;

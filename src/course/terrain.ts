@@ -1,7 +1,7 @@
-// Untergründe (Eis, Sand), die einen ganzen Streckenabschnitt bedecken: volle Länge und volle Breite.
+// Untergründe (Eis, Sand) als Belag über ein Stück der Strecke in voller Breite.
 import * as THREE from 'three';
 import type { BuiltTrack } from './build';
-import { K, profile } from './track';
+import { K, profile, type TrackSample } from './track';
 import type { SurfaceId } from './types';
 
 const texCache = new Map<string, THREE.Texture>();
@@ -65,16 +65,14 @@ function terrainTexture(surface: SurfaceId) {
   });
 }
 
-/** Belag über den ganzen Abschnitt seg der Strecke */
-export function segmentOverlay(track: BuiltTrack, seg: number, surface: SurfaceId, opacity = 1): THREE.Mesh {
+/** Belag über das Streckenstück von d0 bis d1 (Meter entlang der Strecke), volle Breite */
+export function patchOverlay(track: BuiltTrack, d0: number, d1: number, surface: SurfaceId, opacity = 1): THREE.Mesh {
   const { samples, piece } = track;
-  let from = samples.findIndex((s) => s.seg === seg);
-  let to = samples.length - 1;
-  for (let i = from; i < samples.length; i++) if (samples[i].seg !== seg) {
-    to = i; // erste Probe des nächsten Abschnitts schließt die Lücke
-    break;
-  }
-  if (from < 0) from = 0;
+  let from = samples.findIndex((s) => s.dist >= d0);
+  if (from < 0) from = samples.length - 2;
+  let to = from;
+  while (to < samples.length - 1 && samples[to].dist < d1) to++;
+  if (to <= from) to = Math.min(samples.length - 1, from + 1);
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -112,4 +110,21 @@ export function segmentOverlay(track: BuiltTrack, seg: number, surface: SurfaceI
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   return mesh;
+}
+
+/** Wo auf der Strecke liegt ein Punkt: Probe, Abschnitt und zurückgelegte Meter */
+export function locateOnTrack(tracks: BuiltTrack[], pos: THREE.Vector3): { track: number; sample: TrackSample } | null {
+  let best: { track: number; sample: TrackSample } | null = null;
+  let bd = Infinity;
+  tracks.forEach((t, ti) => {
+    const lim = (t.piece.width / 2 + 1.5) ** 2;
+    for (const s of t.samples) {
+      const d = s.center.distanceToSquared(pos);
+      if (d < bd && d < lim) {
+        bd = d;
+        best = { track: ti, sample: s };
+      }
+    }
+  });
+  return best;
 }

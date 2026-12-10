@@ -73,9 +73,10 @@ export interface ZonePiece {
   type: 'zone';
   /**
    * surface = anderer Untergrund, boost = beschleunigt in Pfeilrichtung,
-   * launch = schleudert nach oben, magnet = zieht zur Mitte, wind = schiebt in Pfeilrichtung (auch in der Luft)
+   * launch = schleudert nach oben, launchpad = schießt schräg nach oben in Pfeilrichtung,
+   * magnet = zieht zur Mitte, wind = wie ein leichter Booster in Pfeilrichtung (auch in der Luft)
    */
-  effect: 'surface' | 'boost' | 'launch' | 'magnet' | 'wind';
+  effect: 'surface' | 'boost' | 'launch' | 'launchpad' | 'magnet' | 'wind';
   surface?: SurfaceId;
   pos: Vec3;
   /** Flächennormale (für schräge Untergründe) */
@@ -101,7 +102,8 @@ export interface MoverPiece {
   /** Drehpunkt bzw. Mitte der Bewegung */
   pos: Vec3;
   quat?: Quat;
-  /** Kollisionsbox (volle Maße) und ihre Lage relativ zu pos in Ruhestellung */
+  /** Kollisionsform: Box mit vollen Maßen size, oder Kugel mit Radius size[0] */
+  shape?: 'box' | 'sphere';
   size: Vec3;
   offset: Vec3;
   amp: number;
@@ -157,8 +159,8 @@ export type ItemType =
   | 'bomb'
   | 'trampoline'
   | 'magnet'
-  | 'pendulum'
-  | 'slider'
+  | 'wrecker'
+  | 'launchpad'
   | 'fan';
 
 /** Von Spielern platzierter Gegenstand */

@@ -17,7 +17,7 @@ Physik-Minigolf für dich und deine Freunde, direkt im Browser. Alle spielen gle
 
 Im Chaos-Modus wird eine lange Strecke 5 Runden lang gespielt. Vor jeder weiteren Runde wählt jeder einen von drei zufälligen Gegenständen und stellt ihn auf die Strecke (Linksklick, Q/E drehen, WASD Kamera). Gegenstände bleiben liegen, bis eine Bombe sie wegräumt.
 
-Gegenstände: Mauer, Bumper, Drehmühle, Schanze, Booster, Trampolin, Magnet, Pendel, Schiebewand, Ventilator, Eisfläche, Sandfalle und Bombe. Eis und Sand bedecken immer den ganzen Streckenabschnitt (volle Länge und Breite), in dem sie abgestellt werden. Eine Bombe räumt alles im Umkreis weg und dazu Eis oder Sand im selben Abschnitt. Bewegte Hindernisse (Pendel, Schiebewand, Drehmühle) laufen nach der Uhrzeit, dadurch sehen alle Spieler dieselbe Stellung.
+Gegenstände: Mauer, Bumper, Drehmühle, Schanze, Booster, Trampolin, Magnet, Abrissbirne, Launchpad, Ventilator, Eisfläche, Sandfalle und Bombe. Eis und Sand belegen ein Stück der Strecke in voller Breite (etwa 1/5 des Abschnitts lang) genau dort, wo man sie abstellt. Eine Bombe räumt alles im Umkreis weg. Bewegte Hindernisse (Abrissbirne, Drehmühle) laufen nach der Uhrzeit, dadurch sehen alle Spieler dieselbe Stellung. Alle Modelle folgen einem Stil (Palette in `src/course/models.ts`).
 
 Im Multiplayer spielen alle jedes Loch gleichzeitig, weiter geht es erst, wenn alle fertig sind. Pro Loch gibt es 2 Minuten, danach zählen 10 Schläge. Wer fertig ist, schaut den anderen zu (Q/E wechselt den Spieler).
 
@@ -48,7 +48,7 @@ Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast f
   - `track.ts` – durchgehende, glatte Strecken (Catmull-Rom-Kurve, flach oder Halfpipe, weich überblendet)
   - `items.ts` – Gegenstände für den Party-Modus: Physik-Bauteile pro Gegenstand
   - `models.ts` – 3D-Modelle der Gegenstände (mit kleinen Animationen)
-  - `terrain.ts` – Eis/Sand-Belag über einen ganzen Streckenabschnitt
+  - `terrain.ts` – Eis/Sand-Belag über ein Stück der Strecke
 - `src/scenery.ts` – Landschaft um jede Bahn (Gelände, Bäume, Büsche, Steine, Wolken, Himmel)
   - `classic.ts`, `chaos.ts` – die Modi; `index.ts` – Liste aller Modi
 - `src/game.ts` – Ball, Physik-Schleife, Steuerung, Kamera, Zuschauen.

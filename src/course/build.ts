@@ -187,7 +187,7 @@ function buildPiece(piece: Piece, out: BuiltHole, addBody: (b: CANNON.Body, s: S
 function buildMover(piece: MoverPiece, out: BuiltHole, addBody: (b: CANNON.Body, s: SurfaceId) => void) {
   const [w, h, d] = piece.size;
   const body = new CANNON.Body({ type: CANNON.Body.KINEMATIC, mass: 0 });
-  body.addShape(new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, d / 2)));
+  body.addShape(piece.shape === 'sphere' ? new CANNON.Sphere(w) : new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, d / 2)));
   addBody(body, piece.surface ?? 'wall');
   out.bouncy.add(body);
   let mesh = piece.visual;
@@ -392,9 +392,10 @@ function buildTrack(piece: TrackPiece, out: BuiltHole, addBody: (b: CANNON.Body,
     out.bouncy.add(body);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(w.visPositions, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(w.visColors, 3));
     geo.setIndex(w.visIndices);
     geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: SURFACES.wall.color, side: THREE.DoubleSide }));
+    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     out.group.add(mesh);
@@ -420,7 +421,8 @@ function buildSkirts(t: TrackPiece, samples: TrackSample[], out: BuiltHole) {
     const pts = samples.map((s) => {
       const wall = !!t.segments[s.seg]?.walls && s.pipe < 0.05;
       const edge = profile(s, side < 0 ? 0 : K - 1, t.width);
-      if (wall) edge.addScaledVector(s.right, side * 0.2).addScaledVector(s.up, -0.02);
+      // unter der Bande ansetzen, damit sich Bande und Erde nicht überlagern (Flimmern)
+      if (wall) edge.addScaledVector(s.right, side * 0.2).addScaledVector(s.up, -0.32);
       else edge.addScaledVector(s.up, -0.02);
       return edge;
     });

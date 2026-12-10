@@ -1,7 +1,7 @@
 // Gegenstände, die Spieler im Party-Modus auf die Strecke stellen.
 // Neuer Gegenstand: Eintrag in ITEMS + Fall in itemPieces().
 import * as THREE from 'three';
-import { bombModel, boosterModel, bumperModel, fanModel, kickerModel, magnetModel, pendulumArm, pendulumFrame, sliderRails, sliderWall, spinnerArm, spinnerBase, terrainMarker, trampolineModel, wallModel } from './models';
+import { bombModel, boosterModel, bumperModel, fanModel, kickerModel, launchpadModel, magnetModel, spinnerArm, spinnerBase, trampolineModel, wallModel, wreckerBall, wreckerFrame } from './models';
 import type { ItemType, Piece, PlacedItem, Quat, SurfaceId, Vec3 } from './types';
 
 export interface ItemInfo {
@@ -16,18 +16,22 @@ export const ITEMS: Record<ItemType, ItemInfo> = {
   bumper: { name: 'Bumper', description: 'Federt den Ball kräftig zurück', solid: true },
   spinner: { name: 'Drehmühle', description: 'Dreht sich und schlägt Bälle weg', solid: true },
   kicker: { name: 'Schanze', description: 'Rampe, schickt den Ball in die Luft', solid: true },
-  ice: { name: 'Eisfläche', description: 'Macht einen ganzen Abschnitt spiegelglatt', solid: false },
-  sand: { name: 'Sandfalle', description: 'Ein ganzer Abschnitt wird zur Sandfalle', solid: false },
+  ice: { name: 'Eisfläche', description: 'Ein Stück Strecke in voller Breite wird spiegelglatt', solid: false },
+  sand: { name: 'Sandfalle', description: 'Ein Stück Strecke in voller Breite wird zur Sandfalle', solid: false },
   booster: { name: 'Booster', description: 'Beschleunigt in Pfeilrichtung', solid: false },
-  bomb: { name: 'Bombe', description: 'Räumt alles im Umkreis weg, auch Eis und Sand im Abschnitt', solid: false },
+  bomb: { name: 'Bombe', description: 'Räumt alles im Umkreis weg', solid: false },
   trampoline: { name: 'Trampolin', description: 'Schleudert den Ball hoch in die Luft', solid: false },
   magnet: { name: 'Magnet', description: 'Zieht Bälle in der Nähe zu sich heran', solid: true },
-  pendulum: { name: 'Pendel', description: 'Schwingt quer über die Strecke', solid: true },
-  slider: { name: 'Schiebewand', description: 'Fährt hin und her und versperrt den Weg', solid: true },
-  fan: { name: 'Ventilator', description: 'Bläst den Ball in Pfeilrichtung weg', solid: true },
+  wrecker: { name: 'Abrissbirne', description: 'Riesige Stahlkugel, schwingt quer über die Strecke', solid: true },
+  launchpad: { name: 'Launchpad', description: 'Schießt den Ball in Pfeilrichtung in die Luft', solid: false },
+  fan: { name: 'Ventilator', description: 'Riesiger Ventilator, bläst den Ball von sich weg wie ein leichter Booster', solid: true },
 };
 
-/** Untergründe: bedecken immer den ganzen Streckenabschnitt, in dem sie abgestellt werden */
+/**
+ * Untergründe: bedecken ein Stück der Strecke in voller Breite, etwa 1/5 des Abschnitts lang,
+ * mittig um den Punkt, an dem sie abgestellt werden (Länge siehe TERRAIN_LENGTH)
+ */
+export const TERRAIN_LENGTH = { share: 1 / 5, min: 2.5, max: 8 };
 export const TERRAIN_ITEMS: Partial<Record<ItemType, SurfaceId>> = { ice: 'ice', sand: 'sand' };
 export const isTerrain = (t: ItemType) => t in TERRAIN_ITEMS;
 
@@ -129,39 +133,44 @@ export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'y
         deco(magnetModel(R)),
       ];
     }
-    case 'pendulum': {
-      const postX = 2.1, height = 2.6, arm = 2.3;
+    case 'wrecker': {
+      const legX = 4.2, height = 9.5, R = 0.9;
+      const arm = height - R - 0.03;
       return [
-        { type: 'bumper', pos: at(-0.05, 0, -postX), radius: 0.11, height: height, surface: 'wall', visual: null },
-        { type: 'bumper', pos: at(-0.05, 0, postX), radius: 0.11, height: height, surface: 'wall', visual: null },
-        deco(pendulumFrame(postX, height)),
+        { type: 'bumper', pos: at(-0.05, 0, -legX), radius: 0.3, height, surface: 'wall', visual: null },
+        { type: 'bumper', pos: at(-0.05, 0, legX), radius: 0.3, height, surface: 'wall', visual: null },
+        deco(wreckerFrame(legX, height)),
         {
           type: 'mover',
           motion: 'swing',
+          shape: 'sphere',
           pos: at(height),
           quat,
-          size: [0.5, 0.52, 0.46],
+          size: [R, R, R],
           offset: [0, -arm, 0],
-          amp: 0.75,
-          freq: 0.42,
+          amp: 0.35,
+          freq: 0.18,
           phase,
-          visual: pendulumArm(arm),
+          surface: 'bumper',
+          visual: wreckerBall(R, arm),
         },
       ];
     }
-    case 'slider': {
-      const amp = 1.6, w = 1.6, h = 0.5, d = 0.3;
+    case 'launchpad':
       return [
-        deco(sliderRails(amp * 2 + w + 0.3)),
-        { type: 'mover', motion: 'slide', pos: at(h / 2 + 0.02), quat, size: [w, h, d], offset: [0, 0, 0], amp, freq: 0.3, phase, visual: sliderWall(w, h, d) },
+        { type: 'zone', effect: 'launchpad', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [1.5, 1.5], color: 0, strength: 6.5, visual: null },
+        deco(launchpadModel()),
       ];
-    }
     case 'fan': {
-      const reach = 6, width = 2.4;
+      const radius = 1.9, hub = radius + 0.55, reach = 12, width = 5, legX = radius + 0.3;
+      const ring = radius + 0.22;
       return [
-        { type: 'box', role: 'wall', pos: at(0.55, 0.1), size: [1.3, 1.1, 0.5], quat, visual: null },
-        { type: 'zone', effect: 'wind', pos: at(0, -0.4 - reach / 2), normal: item.normal, yaw: item.yaw, size: [width, reach], color: 0, strength: 3.2, visual: null },
-        deco(fanModel(reach, width)),
+        { type: 'box', role: 'wall', pos: at((hub + 0.2) / 2, 0.35, -legX), size: [0.32, hub + 0.2, 0.55], quat, visual: null },
+        { type: 'box', role: 'wall', pos: at((hub + 0.2) / 2, 0.35, legX), size: [0.32, hub + 0.2, 0.55], quat, visual: null },
+        // Gehäuse: unten ist Platz, der Ball rollt darunter durch
+        { type: 'box', role: 'wall', pos: at(hub + 0.25, 0.35), size: [ring * 2, ring * 2 - 0.5, 0.7], quat, visual: null },
+        { type: 'zone', effect: 'wind', pos: at(0, -reach / 2), normal: item.normal, yaw: item.yaw, size: [width, reach], color: 0, strength: 9, visual: null },
+        deco(fanModel(radius, hub, reach, width)),
       ];
     }
   }
@@ -170,22 +179,14 @@ export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'y
 /** Vorschau-Modell beim Aufstellen */
 export function previewPieces(type: ItemType): Piece[] {
   if (type === 'bomb') return [{ type: 'deco', visual: bombModel() }];
-  const terrain = TERRAIN_ITEMS[type];
-  if (terrain) return [{ type: 'deco', visual: terrainMarker(terrain === 'ice' ? 0xa8e6ff : 0xe9cf8a) }];
+  // Eis/Sand: Vorschau zeigt game.ts direkt als Belag auf der Strecke
+  if (TERRAIN_ITEMS[type]) return [];
   return itemPieces({ type, pos: [0, 0, 0], normal: [0, 1, 0], yaw: 0 });
 }
 
-/**
- * Gegenstand zur Liste hinzufügen. Bombe: entfernt alles im Umkreis und Eis/Sand im selben Abschnitt.
- * segmentOf liefert den Streckenabschnitt einer Position (null = nicht auf einer Strecke).
- */
-export function applyItem(list: PlacedItem[], item: PlacedItem, segmentOf: (p: Vec3) => number | null = () => null): PlacedItem[] {
-  const seg = segmentOf(item.pos);
-  const sameSeg = (i: PlacedItem) => isTerrain(i.type) && seg !== null && segmentOf(i.pos) === seg;
-  if (item.type !== 'bomb') {
-    // Neuer Untergrund ersetzt den alten im selben Abschnitt
-    return [...list.filter((i) => !(isTerrain(item.type) && sameSeg(i))), item];
-  }
+/** Gegenstand zur Liste hinzufügen. Bombe: entfernt alles im Umkreis (Eis/Sand, wenn ihre Mitte nah genug ist). */
+export function applyItem(list: PlacedItem[], item: PlacedItem): PlacedItem[] {
+  if (item.type !== 'bomb') return [...list, item];
   const c = new THREE.Vector3(...item.pos);
-  return list.filter((i) => !sameSeg(i) && (isTerrain(i.type) || new THREE.Vector3(...i.pos).distanceTo(c) > BOMB_RADIUS));
+  return list.filter((i) => new THREE.Vector3(...i.pos).distanceTo(c) > BOMB_RADIUS + (isTerrain(i.type) ? TERRAIN_LENGTH.max / 4 : 0));
 }

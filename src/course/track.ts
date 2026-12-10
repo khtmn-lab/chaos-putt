@@ -22,7 +22,7 @@ export interface TrackMeshes {
   /** Boden-Netze, gruppiert nach Untergrund (jedes ein eigener Physik-Körper) */
   floors: { surface: SurfaceId; color?: number; positions: number[]; indices: number[]; colors: number[] }[];
   /** Banden: Innenfläche für die Physik, Volumen für die Grafik */
-  walls: { physPositions: number[]; physIndices: number[]; visPositions: number[]; visIndices: number[] }[];
+  walls: { physPositions: number[]; physIndices: number[]; visPositions: number[]; visIndices: number[]; visColors: number[] }[];
   samples: TrackSample[];
 }
 
@@ -141,41 +141,61 @@ function floorRun(samples: TrackSample[], from: number, to: number, width: numbe
   return { surface, color, positions, indices, colors };
 }
 
+const WALL_SIDE = new THREE.Color(0xf2a541);
+const WALL_TOP = new THREE.Color(0xfff1d6);
+
 function wallRun(samples: TrackSample[], from: number, to: number, half: number, h: number, side: 1 | -1) {
   const T = 0.2;
   const physPositions: number[] = [];
   const physIndices: number[] = [];
   const visPositions: number[] = [];
+  const visColors: number[] = [];
   const visIndices: number[] = [];
   const push = (arr: number[], v: THREE.Vector3) => arr.push(v.x, v.y, v.z);
+  // Querschnitt pro Probe: innen unten, innen oben, außen oben, außen unten
+  const rows: THREE.Vector3[][] = [];
   for (let i = from; i <= to; i++) {
     const s = samples[i];
     const edge = s.center.clone().addScaledVector(s.right, side * half);
     const outer = s.center.clone().addScaledVector(s.right, side * (half + T));
     const lowIn = edge.clone().addScaledVector(s.up, -0.3);
     const highIn = edge.clone().addScaledVector(s.up, h);
-    const lowOut = outer.clone().addScaledVector(s.up, -0.3);
-    const highOut = outer.clone().addScaledVector(s.up, h);
+    rows.push([lowIn, highIn, outer.clone().addScaledVector(s.up, h), outer.clone().addScaledVector(s.up, -0.3)]);
     push(physPositions, lowIn);
     push(physPositions, highIn);
-    // Grafik: innen, oben, außen
-    push(visPositions, lowIn);
-    push(visPositions, highIn);
-    push(visPositions, highOut);
-    push(visPositions, lowOut);
   }
-  const rows = to - from + 1;
-  for (let r = 0; r < rows - 1; r++) {
+  const n = rows.length;
+  for (let r = 0; r < n - 1; r++) {
     const a = r * 2, b = a + 1, c = a + 2, d = a + 3;
     // Innenfläche zeigt zur Fahrbahn
     if (side === 1) physIndices.push(a, b, c, b, d, c);
     else physIndices.push(a, c, b, b, c, d);
-    for (let f = 0; f < 3; f++) {
-      const p = r * 4 + f, q = p + 1, p2 = p + 4, q2 = q + 4;
-      visIndices.push(p, p2, q, q, p2, q2);
-    }
   }
-  return { physPositions, physIndices, visPositions, visIndices };
+  // Grafik: jede Fläche mit eigenen Ecken (saubere, flache Schattierung), Deckel an den Enden
+  const quadStrip = (f: number, color: THREE.Color) => {
+    const base = visPositions.length / 3;
+    for (const row of rows) {
+      push(visPositions, row[f]);
+      push(visPositions, row[(f + 1) % 4]);
+      visColors.push(color.r, color.g, color.b, color.r, color.g, color.b);
+    }
+    for (let r = 0; r < n - 1; r++) {
+      const a = base + r * 2, b = a + 1, c = a + 2, d = a + 3;
+      visIndices.push(a, c, b, b, c, d);
+    }
+  };
+  quadStrip(0, WALL_SIDE); // innen
+  quadStrip(1, WALL_TOP); // oben
+  quadStrip(2, WALL_SIDE); // außen
+  for (const row of [rows[0], rows[n - 1]]) {
+    const base = visPositions.length / 3;
+    for (const v of row) {
+      push(visPositions, v);
+      visColors.push(WALL_SIDE.r, WALL_SIDE.g, WALL_SIDE.b);
+    }
+    visIndices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  return { physPositions, physIndices, visPositions, visIndices, visColors };
 }
 
 /** Höhe/Normal-Hilfe für Platzierungen außerhalb: nächstgelegene Probe */

@@ -1,78 +1,76 @@
 // 3D-Modelle der Gegenstände (nur Grafik). Physik steht in items.ts.
-// Lokales Koordinatensystem: y = oben, -z = vorne (Blick-/Schubrichtung), Ursprung = Aufstellpunkt.
+//
+// Einheitlicher Stil "Spielzeug": weiche, abgerundete Formen, kräftige aber warme Farben aus einer
+// festen Palette, dunkles Marineblau als Rahmen/Sockel, Creme als Akzent, Gold für Nieten und Spitzen.
+// Lokales Koordinatensystem: y = oben, -z = vorne (Pfeil-/Schubrichtung), Ursprung = Aufstellpunkt.
 // Animationen: userData.update = (t: Sekunden) => void
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+
+export const PALETTE = {
+  navy: 0x2b2d42,
+  navyLight: 0x3d405b,
+  cream: 0xfff1d6,
+  coral: 0xef6f6c,
+  coralDark: 0xc9514f,
+  teal: 0x2ec4b6,
+  gold: 0xffc857,
+  purple: 0x8e7dbe,
+  sky: 0x56a3f5,
+  steel: 0x8d99ae,
+  iron: 0x4a4e5a,
+};
 
 type Anim = (t: number) => void;
 
-const std = (color: number, o: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
-  new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05, ...o });
-
-function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0, shadow = true) {
-  const m = new THREE.Mesh(geo, mat);
-  m.position.set(x, y, z);
-  m.castShadow = shadow;
-  m.receiveShadow = true;
+const matCache = new Map<string, THREE.MeshStandardMaterial>();
+/** Standard-Material des Stils (gecacht, wenn nichts animiert wird) */
+function mat(color: number, o: Partial<THREE.MeshStandardMaterialParameters> = {}) {
+  const key = color + JSON.stringify(o);
+  const shared = o.emissive === undefined;
+  if (shared && matCache.has(key)) return matCache.get(key)!;
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.08, ...o });
+  if (shared) matCache.set(key, m);
   return m;
 }
+const glossy = (color: number) => mat(color, { roughness: 0.28, metalness: 0.15 });
+const metal = (color: number) => mat(color, { roughness: 0.3, metalness: 0.75 });
+
+function mesh(geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, shadow = true) {
+  const o = new THREE.Mesh(geo, m);
+  o.position.set(x, y, z);
+  o.castShadow = shadow;
+  o.receiveShadow = true;
+  return o;
+}
+
+/** Abgerundeter Quader */
+const rbox = (w: number, h: number, d: number, r = 0.04) => new RoundedBoxGeometry(w, h, d, 3, Math.max(0.002, Math.min(r, w / 2, h / 2, d / 2) - 0.001));
 
 function animate(obj: THREE.Object3D, fn: Anim) {
   obj.userData.update = fn;
   return obj;
 }
 
-// ---------- Texturen ----------
-
-const texCache = new Map<string, THREE.Texture>();
-function canvasTex(key: string, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): THREE.Texture {
-  let t = texCache.get(key);
-  if (t) return t;
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  draw(c.getContext('2d')!);
-  t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 4;
-  texCache.set(key, t);
-  return t;
+/** Flache, weiche Bodenplatte (gemeinsames Erkennungszeichen aller Gegenstände) */
+function basePlate(w: number, d: number, round = false) {
+  const g = new THREE.Group();
+  if (round) {
+    g.add(mesh(new THREE.CylinderGeometry(w / 2, w / 2 + 0.03, 0.05, 40), mat(PALETTE.navy), 0, 0.025, 0, false));
+    const ring = mesh(new THREE.TorusGeometry(w / 2 - 0.02, 0.022, 8, 48), mat(PALETTE.cream), 0, 0.05, 0, false);
+    ring.rotation.x = Math.PI / 2;
+    g.add(ring);
+  } else {
+    g.add(mesh(rbox(w, 0.05, d, 0.025), mat(PALETTE.navy), 0, 0.025, 0, false));
+    g.add(mesh(rbox(w - 0.08, 0.012, d - 0.08, 0.006), mat(PALETTE.navyLight), 0, 0.052, 0, false));
+  }
+  return g;
 }
 
-function brickTex() {
-  return canvasTex('brick', 256, 128, (g) => {
-    g.fillStyle = '#e6d6bd';
-    g.fillRect(0, 0, 256, 128);
-    const rows = 4, cols = 4, bh = 128 / rows, bw = 256 / cols;
-    for (let r = 0; r < rows; r++) {
-      for (let c = -1; c < cols + 1; c++) {
-        const x = c * bw + (r % 2 ? bw / 2 : 0);
-        const shade = 0.85 + ((r * 7 + c * 13) % 5) * 0.04;
-        g.fillStyle = `rgb(${Math.round(186 * shade)},${Math.round(82 * shade)},${Math.round(58 * shade)})`;
-        g.fillRect(x + 3, r * bh + 3, bw - 6, bh - 6);
-      }
-    }
-  });
-}
+/** Gold-Niete */
+const rivet = (x: number, y: number, z: number, r = 0.035) => mesh(new THREE.SphereGeometry(r, 10, 8), metal(PALETTE.gold), x, y, z, false);
 
-function hazardTex() {
-  return canvasTex('hazard', 128, 128, (g) => {
-    g.fillStyle = '#ffcf33';
-    g.fillRect(0, 0, 128, 128);
-    g.fillStyle = '#26262e';
-    for (let i = -2; i < 4; i++) {
-      g.beginPath();
-      g.moveTo(i * 64, 128);
-      g.lineTo(i * 64 + 32, 128);
-      g.lineTo(i * 64 + 32 + 128, 0);
-      g.lineTo(i * 64 + 128, 0);
-      g.closePath();
-      g.fill();
-    }
-  });
-}
-
-/** Pfeil-/Winkelform (zeigt nach +y in 2D) */
+/** Pfeil-/Winkelform, flach, Spitze nach -z */
 function chevron(w = 0.5, h = 0.32, t = 0.12) {
   const s = new THREE.Shape();
   s.moveTo(0, h / 2);
@@ -82,66 +80,73 @@ function chevron(w = 0.5, h = 0.32, t = 0.12) {
   s.lineTo(-w / 2, -h / 2);
   s.lineTo(-w / 2, -h / 2 + t);
   s.closePath();
-  // flach auf den Boden legen, Spitze nach -z
   return new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2);
 }
 
-// ---------- Modelle ----------
+// ---------- Gegenstände ----------
 
+/** Mauer: Spielzeug-Ziegel zwischen zwei Pfosten (2.2 x 0.55 x 0.3) */
 export function wallModel() {
   const g = new THREE.Group();
-  const tex = brickTex().clone();
-  tex.needsUpdate = true;
-  tex.repeat.set(3, 1);
-  const bricks = std(0xffffff, { map: tex, roughness: 0.9 });
-  g.add(mesh(new THREE.BoxGeometry(1.86, 0.44, 0.28), bricks, 0, 0.22, 0));
-  const stone = std(0xd9d2c3, { roughness: 0.8 });
-  g.add(mesh(new THREE.BoxGeometry(1.9, 0.06, 0.34), stone, 0, 0.47, 0));
-  for (const x of [-1.0, 1.0]) {
-    g.add(mesh(new THREE.BoxGeometry(0.22, 0.56, 0.34), stone, x, 0.28, 0));
-    g.add(mesh(new THREE.BoxGeometry(0.28, 0.06, 0.4), std(0xbfb6a5), x, 0.58, 0));
+  const bricks = [mat(PALETTE.coral), mat(PALETTE.coralDark)];
+  const span = 1.8, bh = 0.22;
+  for (let r = 0; r < 2; r++) {
+    const n = 3;
+    const bw = span / n;
+    const shift = r % 2 ? bw / 2 : 0;
+    for (let i = 0; i < n + (r % 2); i++) {
+      let x0 = -span / 2 + i * bw - shift;
+      let x1 = x0 + bw;
+      x0 = Math.max(x0, -span / 2);
+      x1 = Math.min(x1, span / 2);
+      g.add(mesh(rbox(x1 - x0 - 0.03, bh - 0.02, 0.26, 0.04), bricks[(i + r) % 2], (x0 + x1) / 2, 0.02 + bh / 2 + r * bh, 0));
+    }
   }
+  for (const x of [-1.0, 1.0]) {
+    g.add(mesh(rbox(0.24, 0.56, 0.34, 0.06), mat(PALETTE.navy), x, 0.28, 0));
+    g.add(mesh(new THREE.SphereGeometry(0.1, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), metal(PALETTE.gold), x, 0.56, 0));
+  }
+  g.add(mesh(rbox(1.86, 0.06, 0.3, 0.03), mat(PALETTE.cream), 0, 0.48, 0));
   return g;
 }
 
+/** Bumper: Flipper-Pilz mit Leuchtkappe (Radius 0.5) */
 export function bumperModel() {
   const g = new THREE.Group();
-  g.add(mesh(new THREE.CylinderGeometry(0.56, 0.6, 0.06, 32), std(0x2b2d42), 0, 0.03, 0));
-  const body = std(0xe8465a, { roughness: 0.3, metalness: 0.15 });
-  g.add(mesh(new THREE.CylinderGeometry(0.48, 0.5, 0.36, 32), body, 0, 0.24, 0));
-  const band = mesh(new THREE.TorusGeometry(0.5, 0.045, 10, 40), std(0xffffff, { roughness: 0.3 }), 0, 0.24, 0);
+  g.add(basePlate(1.12, 1.12, true));
+  g.add(mesh(new THREE.CylinderGeometry(0.46, 0.5, 0.3, 40), glossy(PALETTE.coral), 0, 0.2, 0));
+  const band = mesh(new THREE.TorusGeometry(0.49, 0.05, 12, 48), mat(PALETTE.cream), 0, 0.22, 0);
   band.rotation.x = Math.PI / 2;
   g.add(band);
-  g.add(mesh(new THREE.CylinderGeometry(0.4, 0.46, 0.06, 32), std(0xffffff, { roughness: 0.3 }), 0, 0.44, 0));
-  const lampMat = std(0xffd166, { emissive: 0xffb703, emissiveIntensity: 0.6, roughness: 0.2 });
-  const lamp = mesh(new THREE.SphereGeometry(0.2, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), lampMat, 0, 0.47, 0);
-  g.add(lamp);
+  g.add(mesh(new THREE.CylinderGeometry(0.44, 0.46, 0.06, 40), mat(PALETTE.navy), 0, 0.38, 0));
+  const lampMat = mat(PALETTE.gold, { emissive: 0xffa400, emissiveIntensity: 0.6, roughness: 0.2 });
+  g.add(mesh(new THREE.SphereGeometry(0.3, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.5, 1), lampMat, 0, 0.41, 0));
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    g.add(rivet(Math.cos(a) * 0.4, 0.41, Math.sin(a) * 0.4, 0.025));
+  }
   return animate(g, (t) => {
     lampMat.emissiveIntensity = 0.45 + 0.35 * Math.sin(t * 5);
   });
 }
 
-/** Bewegtes Teil der Drehmühle (Ursprung = Mitte des Arms) */
+/** Bewegter Teil der Drehmühle (Ursprung = Mitte des Arms) */
 export function spinnerArm(length = 3) {
   const g = new THREE.Group();
-  const red = std(0xe63946, { roughness: 0.4 });
-  const white = std(0xf8f9fa, { roughness: 0.4 });
   const n = 6;
-  const seg = (length - 0.4) / n;
+  const seg = (length - 0.5) / n;
   for (let i = 0; i < n; i++) {
-    const x = -length / 2 + 0.2 + seg * (i + 0.5);
-    g.add(mesh(new THREE.BoxGeometry(seg, 0.24, 0.14), i % 2 ? white : red, x, 0, 0));
+    const x = -length / 2 + 0.25 + seg * (i + 0.5);
+    g.add(mesh(rbox(seg - 0.02, 0.22, 0.14, 0.04), mat(i % 2 ? PALETTE.cream : PALETTE.coral), x, 0, 0));
   }
-  for (const x of [-length / 2 + 0.1, length / 2 - 0.1]) g.add(mesh(new THREE.BoxGeometry(0.2, 0.3, 0.18), std(0x3d405b), x, 0, 0));
-  g.add(mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.42, 20), std(0x3d405b, { metalness: 0.4, roughness: 0.35 }), 0, 0.03, 0));
-  g.add(mesh(new THREE.ConeGeometry(0.17, 0.2, 20), std(0xffd166, { metalness: 0.3, roughness: 0.3 }), 0, 0.34, 0));
+  for (const x of [-length / 2 + 0.12, length / 2 - 0.12]) g.add(mesh(rbox(0.24, 0.28, 0.2, 0.06), mat(PALETTE.navy), x, 0, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.36, 24), mat(PALETTE.navy), 0, 0.02, 0));
+  g.add(mesh(new THREE.SphereGeometry(0.16, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), metal(PALETTE.gold), 0, 0.2, 0));
   return g;
 }
 
 export function spinnerBase() {
-  const g = new THREE.Group();
-  g.add(mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.04, 24), std(0x6c757d), 0, 0.02, 0, false));
-  return g;
+  return basePlate(0.8, 0.8, true);
 }
 
 /** Schanze: Keil, steigt nach vorne (-z) an. Oberfläche passt zur Physik-Platte in items.ts */
@@ -152,115 +157,127 @@ export function kickerModel() {
   shape.lineTo(-0.924, 0.452);
   shape.lineTo(-0.924, 0);
   shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: 2.2, bevelEnabled: false });
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 2.0, bevelEnabled: false });
   geo.rotateY(-Math.PI / 2);
-  geo.translate(1.1, 0, 0);
-  g.add(mesh(geo, std(0x9b5de5, { roughness: 0.5 })));
+  geo.translate(1.0, 0, 0);
+  g.add(mesh(geo, mat(PALETTE.purple)));
+  for (const x of [-1.0, 1.1]) {
+    const side = new THREE.ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: false });
+    side.rotateY(-Math.PI / 2);
+    side.translate(x, 0.01, 0);
+    g.add(mesh(side, mat(PALETTE.navy)));
+  }
   const slope = new THREE.Group();
   slope.position.set(0, 0.226 + 0.006, -0.1355);
   slope.rotation.x = Math.atan2(0.452, 1.577);
-  const yellow = std(0xffd166, { roughness: 0.4 });
-  for (const x of [-1.0, 1.0]) slope.add(mesh(new THREE.BoxGeometry(0.16, 0.02, 1.64), yellow, x, 0, 0, false));
-  const white = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  for (const z of [0.35, -0.05, -0.45]) {
-    const c = new THREE.Mesh(chevron(0.7, 0.32, 0.12), white);
-    c.position.set(0, 0.012, z);
+  const white = mat(PALETTE.cream, { emissive: 0x333333 });
+  for (const z of [0.4, 0.0, -0.4]) {
+    const c = new THREE.Mesh(chevron(0.8, 0.34, 0.12), white);
+    c.position.set(0, 0.008, z);
     slope.add(c);
   }
   g.add(slope);
-  // Lippe an der hohen Kante
-  g.add(mesh(new THREE.BoxGeometry(2.2, 0.05, 0.08), yellow, 0, 0.44, -0.9));
+  g.add(mesh(rbox(2.2, 0.06, 0.1, 0.03), metal(PALETTE.gold), 0, 0.43, -0.9));
   return g;
 }
 
+/** Booster: Pad mit nacheinander leuchtenden Pfeilen */
 export function boosterModel() {
   const g = new THREE.Group();
-  g.add(mesh(new THREE.BoxGeometry(1.6, 0.02, 2.6), std(0x2b2d42, { roughness: 0.6 }), 0, 0.012, 0, false));
-  const frame = std(0xffb703, { roughness: 0.4 });
-  g.add(mesh(new THREE.BoxGeometry(0.08, 0.03, 2.6), frame, -0.76, 0.02, 0, false));
-  g.add(mesh(new THREE.BoxGeometry(0.08, 0.03, 2.6), frame, 0.76, 0.02, 0, false));
+  g.add(basePlate(1.6, 2.6));
   const mats: THREE.MeshStandardMaterial[] = [];
   for (let i = 0; i < 4; i++) {
-    const m = std(0xffb703, { emissive: 0xff7b00, emissiveIntensity: 0.2 });
+    const m = mat(PALETTE.gold, { emissive: 0xff8c00, emissiveIntensity: 0.2 });
     mats.push(m);
     const c = new THREE.Mesh(chevron(1.1, 0.42, 0.15), m);
-    c.position.set(0, 0.026, 0.9 - i * 0.6);
+    c.position.set(0, 0.06, 0.9 - i * 0.6);
     g.add(c);
   }
+  for (const [x, z] of [[-0.7, -1.2], [0.7, -1.2], [-0.7, 1.2], [0.7, 1.2]]) g.add(rivet(x, 0.055, z));
   return animate(g, (t) => {
     const k = Math.floor(t * 6) % 4;
-    mats.forEach((m, i) => (m.emissiveIntensity = i === k ? 1.4 : 0.15));
+    mats.forEach((m, i) => (m.emissiveIntensity = i === k ? 1.5 : 0.12));
   });
 }
 
+/** Bombe (nur Vorschau) mit Wirkungsradius */
 export function bombModel() {
   const g = new THREE.Group();
-  g.add(mesh(new THREE.SphereGeometry(0.35, 24, 16), std(0x22223b, { roughness: 0.3, metalness: 0.4 }), 0, 0.35, 0));
-  g.add(mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.12, 12), std(0x6c757d, { metalness: 0.6 }), 0, 0.72, 0));
-  const fuse = mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.25, 6), std(0xc9ada7), 0.05, 0.85, 0);
+  g.add(mesh(new THREE.SphereGeometry(0.38, 28, 18), glossy(PALETTE.navy), 0, 0.38, 0));
+  const band = mesh(new THREE.TorusGeometry(0.38, 0.03, 8, 40), metal(PALETTE.gold), 0, 0.38, 0);
+  band.rotation.x = Math.PI / 2;
+  g.add(band);
+  g.add(mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.12, 16), metal(PALETTE.steel), 0, 0.78, 0));
+  const fuse = mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.25, 6), mat(PALETTE.cream), 0.05, 0.9, 0);
   fuse.rotation.z = -0.4;
   g.add(fuse);
-  const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
-  const spark = mesh(new THREE.SphereGeometry(0.06, 10, 8), sparkMat, 0.1, 0.97, 0, false);
+  const spark = mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshBasicMaterial({ color: PALETTE.gold }), 0.1, 1.02, 0, false);
   g.add(spark);
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(3.3, 3.5, 64).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0.8 }),
+    new THREE.MeshBasicMaterial({ color: PALETTE.coral, transparent: true, opacity: 0.85 }),
   );
   ring.position.y = 0.03;
   g.add(ring);
   return animate(g, (t) => spark.scale.setScalar(0.8 + 0.5 * Math.abs(Math.sin(t * 14))));
 }
 
+/** Trampolin: runder Rahmen mit Federn und Zielscheibe */
 export function trampolineModel() {
   const g = new THREE.Group();
-  const frameMat = std(0x3a86ff, { roughness: 0.35, metalness: 0.2 });
-  const frame = mesh(new THREE.TorusGeometry(0.82, 0.07, 12, 48), frameMat, 0, 0.1, 0);
+  g.add(basePlate(1.9, 1.9, true));
+  const frame = mesh(new THREE.TorusGeometry(0.82, 0.07, 14, 56), glossy(PALETTE.teal), 0, 0.1, 0);
   frame.rotation.x = Math.PI / 2;
   g.add(frame);
-  const matMat = std(0x1d1d2b, { roughness: 0.8 });
-  const pad = mesh(new THREE.CircleGeometry(0.76, 40).rotateX(-Math.PI / 2), matMat, 0, 0.06, 0, false);
-  g.add(pad);
-  const ringMat = std(0xffd166, { emissive: 0xffb703, emissiveIntensity: 0.3 });
-  const ring = mesh(new THREE.RingGeometry(0.34, 0.44, 40).rotateX(-Math.PI / 2), ringMat, 0, 0.065, 0, false);
+  g.add(mesh(new THREE.CircleGeometry(0.76, 48).rotateX(-Math.PI / 2), mat(PALETTE.navyLight, { roughness: 0.9 }), 0, 0.07, 0, false));
+  const ringMat = mat(PALETTE.gold, { emissive: 0xffa400, emissiveIntensity: 0.25 });
+  const ring = mesh(new THREE.RingGeometry(0.34, 0.44, 48).rotateX(-Math.PI / 2), ringMat, 0, 0.075, 0, false);
   g.add(ring);
-  g.add(mesh(new THREE.CircleGeometry(0.12, 24).rotateX(-Math.PI / 2), ringMat, 0, 0.065, 0, false));
-  const spring = std(0xadb5bd, { metalness: 0.7, roughness: 0.3 });
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
-    g.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.1, 6), spring, Math.cos(a) * 0.82, 0.05, Math.sin(a) * 0.82, false));
+  g.add(mesh(new THREE.CircleGeometry(0.13, 24).rotateX(-Math.PI / 2), ringMat, 0, 0.075, 0, false));
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    g.add(mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.09, 6), metal(PALETTE.cream), Math.cos(a) * 0.79, 0.08, Math.sin(a) * 0.79, false));
   }
   return animate(g, (t) => {
-    const k = 1 + 0.06 * Math.sin(t * 6);
+    const k = 1 + 0.07 * Math.sin(t * 6);
     ring.scale.set(k, 1, k);
   });
 }
 
+/** Magnet: großer Hufeisenmagnet auf Sockel, Feldringe ziehen sich zusammen */
 export function magnetModel(radius: number) {
   const g = new THREE.Group();
-  g.add(mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.08, 24), std(0x495057, { metalness: 0.5 }), 0, 0.04, 0));
-  const red = std(0xd62828, { roughness: 0.35, metalness: 0.2 });
-  const arc = mesh(new THREE.TorusGeometry(0.26, 0.1, 14, 28, Math.PI), red, 0, 0.42, 0);
-  arc.rotation.z = Math.PI; // Bogen unten, Schenkel nach oben
-  g.add(arc);
-  g.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.26, 10), std(0x495057), 0, 0.2, 0));
-  const silver = std(0xdee2e6, { metalness: 0.8, roughness: 0.2 });
-  for (const x of [-0.26, 0.26]) {
-    g.add(mesh(new THREE.BoxGeometry(0.2, 0.3, 0.2), red, x, 0.57, 0));
-    g.add(mesh(new THREE.BoxGeometry(0.2, 0.1, 0.2), silver, x, 0.77, 0));
+  g.add(basePlate(0.95, 0.95, true));
+  g.add(mesh(new THREE.CylinderGeometry(0.3, 0.38, 0.22, 28), mat(PALETTE.navy), 0, 0.16, 0));
+  const gold = mesh(new THREE.TorusGeometry(0.31, 0.025, 8, 32), metal(PALETTE.gold), 0, 0.27, 0);
+  gold.rotation.x = Math.PI / 2;
+  g.add(gold);
+  // U-Form als weiche Röhre
+  const R = 0.3, legH = 0.42, y0 = 0.6;
+  const pts: THREE.Vector3[] = [];
+  for (let i = 0; i <= 6; i++) pts.push(new THREE.Vector3(-R, y0 + legH * (1 - i / 6), 0));
+  for (let i = 1; i < 16; i++) {
+    const a = Math.PI + (i / 16) * Math.PI;
+    pts.push(new THREE.Vector3(Math.cos(a) * R, y0 + Math.sin(a) * R, 0));
   }
-  // Wirkungsbereich und nach innen laufende Feldringe
+  for (let i = 0; i <= 6; i++) pts.push(new THREE.Vector3(R, y0 + legH * (i / 6), 0));
+  const path = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+  g.add(mesh(new THREE.TubeGeometry(path, 80, 0.13, 20, false), glossy(PALETTE.coral)));
+  for (const x of [-R, R]) {
+    g.add(mesh(new THREE.CylinderGeometry(0.135, 0.135, 0.18, 20), metal(0xe9ecef), x, y0 + legH + 0.09, 0));
+    g.add(mesh(new THREE.CylinderGeometry(0.1, 0.135, 0.03, 20), metal(0xe9ecef), x, y0 + legH + 0.195, 0));
+  }
   const edge = new THREE.Mesh(
-    new THREE.RingGeometry(radius - 0.08, radius, 64).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0x4cc9f0, transparent: true, opacity: 0.55, depthWrite: false }),
+    new THREE.RingGeometry(radius - 0.08, radius, 72).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: PALETTE.teal, transparent: true, opacity: 0.55, depthWrite: false }),
   );
   edge.position.y = 0.02;
   g.add(edge);
   const waves: THREE.Mesh[] = [];
   for (let i = 0; i < 3; i++) {
     const w = new THREE.Mesh(
-      new THREE.RingGeometry(0.94, 1, 64).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0x4cc9f0, transparent: true, opacity: 0.4, depthWrite: false }),
+      new THREE.RingGeometry(0.94, 1, 72).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: PALETTE.teal, transparent: true, opacity: 0.4, depthWrite: false }),
     );
     w.position.y = 0.021;
     waves.push(w);
@@ -269,123 +286,159 @@ export function magnetModel(radius: number) {
   return animate(g, (t) => {
     waves.forEach((w, i) => {
       const f = (t * 0.45 + i / 3) % 1;
-      const r = radius * (1 - f) + 0.45 * f;
+      const r = radius * (1 - f) + 0.5 * f;
       w.scale.set(r, 1, r);
       (w.material as THREE.MeshBasicMaterial).opacity = 0.45 * Math.sin(f * Math.PI);
     });
   });
 }
 
-/** Gestell des Pendels (steht fest) */
-export function pendulumFrame(postX: number, height: number) {
+/**
+ * Abrissbirne: großes Portal, die Beine reichen 3 m in den Boden (auch neben der Strecke schwebt nichts).
+ * Ursprung = Aufstellpunkt, Drehpunkt in Höhe height.
+ */
+export function wreckerFrame(legX: number, height: number) {
   const g = new THREE.Group();
-  const metal = std(0x3d5a80, { metalness: 0.4, roughness: 0.4 });
-  for (const x of [-postX, postX]) {
-    g.add(mesh(new THREE.CylinderGeometry(0.09, 0.11, height, 14), metal, x, height / 2, 0));
-    g.add(mesh(new THREE.BoxGeometry(0.4, 0.06, 0.5), std(0x293241), x, 0.03, 0));
+  const frame = mat(PALETTE.gold);
+  const dark = mat(PALETTE.navy);
+  const legLen = height + 3;
+  for (const x of [-legX, legX]) {
+    for (const z of [-0.35, 0.35]) g.add(mesh(rbox(0.16, legLen, 0.16, 0.05), frame, x, height - legLen / 2, z));
+    let k = 0;
+    for (let y = -2.6; y < height - 0.6; y += 0.9, k++) {
+      g.add(mesh(rbox(0.08, 0.08, 0.7, 0.03), dark, x, y, 0, false));
+      const diag = mesh(rbox(0.06, 1.1, 0.06, 0.02), dark, x, y + 0.45, 0, false);
+      diag.rotation.x = k % 2 ? 0.66 : -0.66;
+      g.add(diag);
+    }
   }
-  const bar = mesh(new THREE.CylinderGeometry(0.08, 0.08, postX * 2 + 0.2, 14), metal, 0, height, 0);
-  bar.rotation.z = Math.PI / 2;
-  g.add(bar);
-  g.add(mesh(new THREE.SphereGeometry(0.13, 14, 10), std(0xffd166, { metalness: 0.5 }), 0, height, 0));
+  // Querträger mit Warnstreifen
+  const beamLen = legX * 2 + 0.5;
+  const stripes = 14;
+  const sw = beamLen / stripes;
+  for (let i = 0; i < stripes; i++)
+    g.add(mesh(rbox(sw + 0.002, 0.45, 0.9, 0.02), mat(i % 2 ? PALETTE.gold : PALETTE.navy), -beamLen / 2 + (i + 0.5) * sw, height + 0.2, 0));
+  g.add(mesh(rbox(beamLen + 0.06, 0.08, 0.96, 0.03), dark, 0, height + 0.45, 0));
+  // Aufhängung
+  g.add(mesh(rbox(0.5, 0.3, 0.5, 0.08), mat(PALETTE.coral), 0, height - 0.12, 0));
+  for (const x of [-legX, legX]) for (const z of [-0.47, 0.47]) g.add(rivet(x, height + 0.2, z, 0.05));
   return g;
 }
 
-/** Bewegter Teil des Pendels: Ursprung = Mitte des Gewichts, Stange reicht bis zum Drehpunkt */
-export function pendulumArm(length: number) {
+/** Bewegter Teil der Abrissbirne: Ursprung = Mitte der Kugel, Kette reicht hoch bis zum Drehpunkt */
+export function wreckerBall(radius: number, chain: number) {
   const g = new THREE.Group();
-  g.add(mesh(new THREE.CylinderGeometry(0.035, 0.035, length, 8), std(0xadb5bd, { metalness: 0.7, roughness: 0.3 }), 0, length / 2, 0));
-  const head = mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.44, 24), std(0xe63946, { roughness: 0.35, metalness: 0.25 }));
-  head.rotation.x = Math.PI / 2;
-  g.add(head);
-  const rim = std(0x2b2d42, { metalness: 0.5, roughness: 0.3 });
-  for (const z of [-0.2, 0.2]) {
-    const r = mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.05, 24), rim, 0, 0, z);
-    r.rotation.x = Math.PI / 2;
-    g.add(r);
+  const iron = mat(PALETTE.iron, { roughness: 0.4, metalness: 0.7 });
+  g.add(mesh(new THREE.SphereGeometry(radius, 40, 28), iron));
+  const band = mesh(new THREE.TorusGeometry(radius, radius * 0.06, 10, 56), mat(PALETTE.coral));
+  band.rotation.x = Math.PI / 2;
+  g.add(band);
+  g.add(mesh(new THREE.CylinderGeometry(radius * 0.26, radius * 0.38, radius * 0.3, 20), iron, 0, radius * 0.98, 0));
+  g.add(mesh(new THREE.TorusGeometry(radius * 0.16, radius * 0.05, 8, 20), metal(PALETTE.steel), 0, radius * 1.28, 0));
+  // Kette aus Gliedern
+  const link = new THREE.TorusGeometry(0.09, 0.03, 8, 16).scale(1, 1.6, 1);
+  const linkMat = metal(PALETTE.steel);
+  let i = 0;
+  for (let y = radius * 1.42; y < chain; y += 0.24, i++) {
+    const l = mesh(link, linkMat, 0, y, 0, i % 3 === 0);
+    l.rotation.y = i % 2 ? Math.PI / 2 : 0;
+    g.add(l);
   }
-  g.add(mesh(new THREE.BoxGeometry(0.12, 0.12, 0.5), std(0xffd166), 0, 0.2, 0));
   return g;
 }
 
-export function sliderRails(travel: number) {
+/** Launchpad: Sprungplatte, die schräg nach oben in Pfeilrichtung schießt */
+export function launchpadModel() {
   const g = new THREE.Group();
-  const metal = std(0x8d99ae, { metalness: 0.6, roughness: 0.35 });
-  for (const z of [-0.2, 0.2]) g.add(mesh(new THREE.BoxGeometry(travel, 0.03, 0.06), metal, 0, 0.015, z, false));
-  for (const x of [-travel / 2, travel / 2]) g.add(mesh(new THREE.BoxGeometry(0.14, 0.12, 0.6), std(0x2b2d42), x, 0.06, 0));
-  return g;
+  g.add(basePlate(1.7, 1.7));
+  for (const [x, z, w, d] of [[0, -0.8, 1.7, 0.1], [0, 0.8, 1.7, 0.1], [-0.8, 0, 0.1, 1.7], [0.8, 0, 0.1, 1.7]] as const)
+    g.add(mesh(rbox(w, 0.08, d, 0.04), metal(PALETTE.gold), x, 0.07, z, false));
+  const plate = new THREE.Group();
+  plate.position.y = 0.06;
+  const glow = mat(PALETTE.teal, { emissive: PALETTE.teal, emissiveIntensity: 0.35, roughness: 0.35 });
+  plate.add(mesh(rbox(1.36, 0.04, 1.36, 0.02), glow, 0, 0, 0, false));
+  const arrowMat = mat(PALETTE.cream, { emissive: 0x555555 });
+  for (const z of [0.32, -0.15]) {
+    const c = new THREE.Mesh(chevron(0.9, 0.42, 0.14), arrowMat);
+    c.position.set(0, 0.025, z);
+    plate.add(c);
+  }
+  g.add(plate);
+  // Flugbahn-Hinweis
+  const trailMat = mat(PALETTE.gold, { emissive: 0xffa400, emissiveIntensity: 0.5 });
+  const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0.1, 0.55), new THREE.Vector3(0, 1.1, -0.1), new THREE.Vector3(0, 0.75, -0.8));
+  g.add(mesh(new THREE.TubeGeometry(curve, 24, 0.025, 8, false), trailMat, 0, 0, 0, false));
+  const tip = mesh(new THREE.ConeGeometry(0.07, 0.18, 12), trailMat, 0, 0.72, -0.84, false);
+  tip.rotation.x = -Math.PI / 2 - 0.5;
+  g.add(tip);
+  return animate(g, (t) => {
+    const f = (t * 0.8) % 1;
+    plate.position.y = 0.06 + (f < 0.12 ? Math.sin((f / 0.12) * Math.PI) * 0.1 : 0);
+    glow.emissiveIntensity = 0.3 + 0.6 * Math.max(0, 1 - f * 4);
+  });
 }
 
-/** Bewegter Teil der Schiebewand (Ursprung = Mitte der Wand) */
-export function sliderWall(w: number, h: number, d: number) {
+/**
+ * Riesiger Ventilator: steht auf zwei Beinen, der Ball rollt darunter durch.
+ * Bläst nach -z über die Länge reach.
+ */
+export function fanModel(radius: number, hub: number, reach: number, width: number) {
   const g = new THREE.Group();
-  const tex = hazardTex().clone();
-  tex.needsUpdate = true;
-  tex.repeat.set(w / h / 2, 0.5);
-  g.add(mesh(new THREE.BoxGeometry(w, h, d), std(0xffffff, { map: tex, roughness: 0.5 })));
-  const cap = std(0x2b2d42, { metalness: 0.3 });
-  g.add(mesh(new THREE.BoxGeometry(w + 0.04, 0.06, d + 0.04), cap, 0, h / 2, 0));
-  for (const x of [-w / 2, w / 2]) g.add(mesh(new THREE.BoxGeometry(0.06, h + 0.04, d + 0.04), cap, x, 0, 0));
-  return g;
-}
-
-/** Ventilator: Gehäuse am Ursprung, bläst nach -z über die Länge reach */
-export function fanModel(reach: number, width: number) {
-  const g = new THREE.Group();
-  const dark = std(0x2b2d42, { metalness: 0.3, roughness: 0.4 });
-  g.add(mesh(new THREE.BoxGeometry(1.2, 0.12, 0.6), dark, 0, 0.06, 0.1));
-  g.add(mesh(new THREE.BoxGeometry(0.16, 0.5, 0.16), dark, 0, 0.3, 0.15));
+  const legX = radius + 0.3;
+  for (const x of [-legX, legX]) {
+    g.add(mesh(rbox(0.32, hub + 0.2, 0.55, 0.1), mat(PALETTE.navy), x, (hub + 0.2) / 2, 0.35));
+    g.add(mesh(rbox(0.7, 0.1, 1.4, 0.04), mat(PALETTE.navyLight), x, 0.05, 0.35));
+    g.add(rivet(x, hub, 0.06, 0.06));
+    // Achse vom Bein zum Gehäuse
+    const axle = mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.35, 12), metal(PALETTE.gold), x - Math.sign(x) * 0.2, hub, 0.35);
+    axle.rotation.z = Math.PI / 2;
+    g.add(axle);
+  }
   const head = new THREE.Group();
-  head.position.set(0, 0.62, 0);
+  head.position.set(0, hub, 0.35);
   g.add(head);
-  const ringMat = std(0x48cae4, { metalness: 0.3, roughness: 0.35 });
-  head.add(mesh(new THREE.TorusGeometry(0.52, 0.07, 12, 40), ringMat));
-  head.add(mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.06, 32).rotateX(Math.PI / 2), dark, 0, 0, 0.2));
-  const grill = std(0xdee2e6, { metalness: 0.6, roughness: 0.3 });
-  for (const r of [0.2, 0.36]) head.add(mesh(new THREE.TorusGeometry(r, 0.012, 6, 32), grill, 0, 0, -0.08, false));
-  for (let i = 0; i < 4; i++) {
-    const b = mesh(new THREE.BoxGeometry(1.0, 0.014, 0.014), grill, 0, 0, -0.08, false);
-    b.rotation.z = (i * Math.PI) / 4;
+  head.add(mesh(new THREE.TorusGeometry(radius, 0.22, 18, 80), glossy(PALETTE.teal)));
+  head.add(mesh(new THREE.TorusGeometry(radius - 0.2, 0.045, 8, 80), metal(PALETTE.gold), 0, 0, 0.12));
+  head.add(mesh(new THREE.CylinderGeometry(0.5, 0.6, 0.6, 28).rotateX(Math.PI / 2), mat(PALETTE.navy), 0, 0, 0.35));
+  const grill = metal(PALETTE.cream);
+  for (const r of [radius * 0.38, radius * 0.7]) head.add(mesh(new THREE.TorusGeometry(r, 0.025, 6, 56), grill, 0, 0, -0.2, false));
+  for (let i = 0; i < 6; i++) {
+    const b = mesh(new THREE.BoxGeometry(radius * 2, 0.03, 0.03), grill, 0, 0, -0.2, false);
+    b.rotation.z = (i * Math.PI) / 6;
     head.add(b);
   }
   const blades = new THREE.Group();
-  const bladeMat = std(0xf8f9fa, { roughness: 0.4, side: THREE.DoubleSide });
+  const bladeMat = mat(PALETTE.cream, { side: THREE.DoubleSide, roughness: 0.4 });
   for (let i = 0; i < 5; i++) {
-    const b = new THREE.Mesh(new THREE.CircleGeometry(0.22, 12, -0.45, 0.9), bladeMat);
-    b.position.set(0, 0, 0);
     const holder = new THREE.Group();
     holder.rotation.z = (i / 5) * Math.PI * 2;
-    b.position.x = 0.12;
-    b.rotation.y = 0.5;
-    holder.add(b);
+    const blade = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.5, 20, -0.5, 1.0), bladeMat);
+    blade.position.x = radius * 0.12;
+    blade.rotation.y = 0.45;
+    blade.castShadow = true;
+    holder.add(blade);
     blades.add(holder);
   }
-  blades.add(mesh(new THREE.SphereGeometry(0.09, 14, 10), std(0xffd166, { metalness: 0.4 })));
-  blades.position.z = 0.04;
+  blades.add(mesh(new THREE.SphereGeometry(0.32, 20, 14), metal(PALETTE.gold)));
   head.add(blades);
   // Windstreifen
   const streaks: THREE.Mesh[] = [];
-  const streakMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
-  for (let i = 0; i < 9; i++) {
-    const s = new THREE.Mesh(new THREE.PlaneGeometry(0.03, 0.7).rotateX(-Math.PI / 2), streakMat.clone());
-    s.userData.x = ((i * 37) % 9) / 8 - 0.5;
-    s.userData.y = 0.12 + ((i * 5) % 4) * 0.12;
+  for (let i = 0; i < 18; i++) {
+    const s = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.06, 1.4).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    s.userData.x = ((i * 37) % 18) / 17 - 0.5;
+    s.userData.y = 0.15 + ((i * 5) % 6) * 0.35;
     streaks.push(s);
     g.add(s);
   }
   return animate(g, (t) => {
-    blades.rotation.z = -t * 14;
+    blades.rotation.z = -t * 9;
     streaks.forEach((s, i) => {
-      const f = (t * 0.9 + i / streaks.length) % 1;
-      s.position.set(s.userData.x * (width - 0.4), s.userData.y, -0.5 - f * (reach - 0.8));
-      (s.material as THREE.MeshBasicMaterial).opacity = 0.4 * Math.sin(f * Math.PI);
+      const f = (t * 0.6 + i / streaks.length) % 1;
+      s.position.set(s.userData.x * (width - 0.4), s.userData.y, -0.6 - f * (reach - 1));
+      (s.material as THREE.MeshBasicMaterial).opacity = 0.45 * Math.sin(f * Math.PI);
     });
   });
-}
-
-/** Kleine Markierung für Untergrund-Gegenstände in der Vorschau */
-export function terrainMarker(color: number) {
-  const g = new THREE.Group();
-  g.add(mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.05, 24), std(color), 0, 0.03, 0, false));
-  return g;
 }
