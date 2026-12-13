@@ -54,36 +54,16 @@ export const BOMB_RADIUS = 3.5;
 /** Mindestabstände, damit Start und Loch frei bleiben */
 export const KEEP_FREE = { start: 4, cup: 2.5 };
 
-/**
- * Zufällige Auswahl für eine Bau-Phase. Gezogen wird aus einem gemischten Stapel aller Gegenstände:
- * Erst wenn jeder Gegenstand einmal dran war, wird neu gemischt. So kommt jeder gleich oft,
- * und direkt hintereinander gibt es keine Wiederholungen.
- */
-let bag: ItemType[] = [];
-let lastOffer: ItemType[] = [];
-function shuffled<T>(list: T[]): T[] {
-  const a = [...list];
-  const rnd = new Uint32Array(a.length);
-  crypto.getRandomValues(rnd);
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = rnd[i] % (i + 1);
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
+/** Zufällige Auswahl für eine Bau-Phase: drei verschiedene Gegenstände, jeder gleich wahrscheinlich. */
 export function randomOffer(n = 3): ItemType[] {
   const all = (Object.keys(ITEMS) as ItemType[]).filter((t) => !HIDDEN_ITEMS.includes(t));
   const out: ItemType[] = [];
+  const rnd = new Uint32Array(1);
   while (out.length < n) {
-    if (!bag.length) {
-      // neu mischen, Gegenstände aus der letzten Auswahl ans Ende
-      const fresh = shuffled(all.filter((t) => !out.includes(t)));
-      bag = [...fresh.filter((t) => !lastOffer.includes(t)), ...fresh.filter((t) => lastOffer.includes(t))];
-    }
-    const t = bag.shift()!;
+    crypto.getRandomValues(rnd);
+    const t = all[rnd[0] % all.length];
     if (!out.includes(t)) out.push(t);
   }
-  lastOffer = out;
   return out;
 }
 

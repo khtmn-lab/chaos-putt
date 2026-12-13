@@ -5,7 +5,7 @@ import { buildHole, buildPieces, CUP_DEPTH, CUP_R, updateMovers, type BuiltHole,
 import { ANYWHERE_ITEMS, isTerrain, itemPieces, KEEP_FREE, previewPieces, TERRAIN_ITEMS, TERRAIN_LENGTH } from './course/items';
 import { Effects } from './effects';
 import { sfx } from './sound';
-import { hazardTexture, locateOnTrack, patchOverlay, trackFrameAt } from './course/terrain';
+import { hazardTexture, locateOnTrack, patchOverlay, trackPointAt } from './course/terrain';
 import { catModel, mysteryBoxModel, type PowerKind } from './course/models';
 import { TANK_R, TankField } from './tanks';
 import { buildScenery, createSky } from './scenery';
@@ -65,9 +65,11 @@ export interface GameEvents {
   onPowerup?: (held: PowerKind | null, antis: string[]) => void;
   /** Bananenschale ablegen (für alle als Gegenstand) */
   onDropBanana?: (pos: Vec3, normal: Vec3) => void;
+  onFreecam?: (on: boolean) => void;
 }
 
-const POWER_KINDS: PowerKind[] = ['power', 'banana', 'lob', 'cat', 'shaky', 'jelly'];
+/** 5 Power-Ups und 5 Anti-Ups, jedes gleich wahrscheinlich */
+const POWER_KINDS: PowerKind[] = ['power', 'banana', 'lob', 'magnet', 'turbo', 'cat', 'shaky', 'jelly', 'fog', 'lead'];
 const RESPAWN = 25;
 
 interface Pickup {
@@ -107,6 +109,8 @@ export class Game {
   /** Animationen der Bahn selbst (Fahne) */
   private holeAnims: ((t: number) => void)[] = [];
   private trailAt = 0;
+  /** Freie Kamera (Taste C): Blickpunkt frei bewegen, Schlagen solange aus */
+  private freecam: THREE.Vector3 | null = null;
   private sky: THREE.Mesh;
   private terrain: THREE.Object3D | null = null;
   private fx = new Effects();
@@ -132,6 +136,13 @@ export class Game {
   private shaky = 0;
   private jelly = 0;
   private jellyNow = false;
+  /** Nebelbank / Bleikugel: verbleibende Schläge */
+  private fogShots = 0;
+  private lead = 0;
+  /** Wirkung des aktuellen Schlags (Magnetloch, Rückenwind), endet wenn der Ball liegt */
+  private shotFx: 'magnet' | 'turbo' | null = null;
+  private turboTime = 0;
+  private fogApplied = false;
   private idle = 0;
   private cat: { model: THREE.Object3D; t: number; dir: THREE.Vector3; pushed: boolean } | null = null;
   private lastGround: Surface | null = null;
@@ -257,6 +268,14 @@ export class Game {
       angularDamping: 0.5,
     });
     this.world.addBody(this.ball);
+    // Bandenklang bei jedem Aufprall (auch wenn er in einem frühen Teilschritt passiert)
+    this.ball.addEventListener('collide', (e: { body: CANNON.Body; contact: CANNON.ContactEquation }) => {
+      if (!this.bouncy.has(e.body) || this.moverBodies.has(e.body)) return;
+      const hit = Math.abs(e.contact.getImpactVelocityAlongNormal());
+      if (hit < 0.4) return;
+      const surf = this.surfaceOf.get(e.body);
+      sfx.play(surf === SURFACES.bumper ? 'bonk' : 'wall', Math.min(1, hit / 5));
+    });
 
     this.ballMesh = new THREE.Mesh(
       new THREE.SphereGeometry(BALL_R, 24, 16),
@@ -546,6 +565,13 @@ export class Game {
     this.shaky = 0;
     this.jelly = 0;
     this.jellyNow = false;
+    this.fogShots = 0;
+    this.lead = 0;
+    this.shotFx = null;
+    if (this.freecam) {
+      this.freecam = null;
+      this.ev.onFreecam?.(false);
+    }
     this.emitPowerups();
     for (const g of this.ghosts.values()) g.armed = false;
     this.cup.set(...def.cup);
@@ -676,7 +702,21 @@ export class Game {
   // ---------- Eingabe ----------
 
   private canShoot() {
-    return !!this.hole && !this.menuMode && !this.moving && !this.sunk;
+    return !!this.hole && !this.menuMode && !this.moving && !this.sunk && !this.freecam;
+  }
+
+  /** Freecam an/aus */
+  toggleFreecam() {
+    if (this.build || this.menuMode || !this.hole) return;
+    if (this.freecam) {
+      this.freecam = null;
+      this.camDist = 3.2;
+    } else {
+      this.cancelCharge();
+      this.freecam = this.ballMesh.position.clone();
+      this.camDist = 6;
+    }
+    this.ev.onFreecam?.(!!this.freecam);
   }
 
   /** Aufladen abbrechen. Gibt true zurück, wenn gerade aufgeladen wurde. */
@@ -769,13 +809,15 @@ export class Game {
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
     el.addEventListener('wheel', (e) => {
-      const max = this.build ? 45 : 9;
+      const max = this.build || this.freecam ? 45 : 9;
       this.camDist = Math.max(1.5, Math.min(max, this.camDist * (1 + e.deltaY * 0.001)));
     });
     window.addEventListener('keydown', (e) => {
       this.keys.add(e.key.toLowerCase());
       this.idle = 0;
       if (e.key.toLowerCase() === 'f' && !this.build && !this.paused) this.dropBanana();
+      if (e.key === ' ' && this.freecam) e.preventDefault();
+      if (e.key.toLowerCase() === 'c' && !this.paused && !(e.target instanceof HTMLInputElement)) this.toggleFreecam();
       // Gegenstand drehen
       if (this.build && ['q', 'e', 'r'].includes(e.key.toLowerCase())) {
         this.build.yaw += (e.key.toLowerCase() === 'q' ? 1 : -1) * (Math.PI / 8);
@@ -803,6 +845,22 @@ export class Game {
       sfx.play('power');
       this.ev.onFun?.('POWER Schlag!');
     }
+    if (this.lead > 0) {
+      // Bleikugel: schwer, kommt nur halb so weit
+      speed *= 0.55;
+      this.lead--;
+    }
+    if (this.fogShots > 0) this.fogShots--;
+    this.shotFx = held === 'magnet' || held === 'turbo' ? held : null;
+    if (held === 'turbo') {
+      this.turboTime = 3;
+      sfx.play('whoosh');
+      this.ev.onFun?.('Rückenwind!');
+    }
+    if (held === 'magnet') {
+      sfx.play('magnet');
+      this.ev.onFun?.('Magnetloch aktiv!');
+    }
     if (held === 'lob') {
       // Lupfer: gleiche Stärke, aber schräg nach oben
       const a = THREE.MathUtils.degToRad(42);
@@ -815,7 +873,7 @@ export class Game {
       this.ball.angularVelocity.set((dir.z * speed) / BALL_R, 0, (-dir.x * speed) / BALL_R);
     }
     this.bananaReady = held === 'banana';
-    if (held === 'power' || held === 'lob') this.held = null;
+    if (held && held !== 'banana') this.held = null;
     this.emitPowerups();
     this.idle = 0;
     this.lastRest.copy(this.ball.position);
@@ -853,14 +911,16 @@ export class Game {
   private tick() {
     const dt = Math.min(this.clock.getDelta(), 0.05);
 
-    if (this.build && !this.paused) {
-      // Kamera frei über die Strecke bewegen
+    if ((this.build || this.freecam) && !this.paused) {
+      // Kamera frei über die Strecke bewegen (Bau-Phase und Freecam)
+      const target = this.build ? this.buildTarget : this.freecam!;
       const k = (n: string, m: string) => (this.keys.has(n) || this.keys.has(m) ? 1 : 0);
       const fwd = k('w', 'arrowup') - k('s', 'arrowdown');
       const side = k('d', 'arrowright') - k('a', 'arrowleft');
-      const speed = (6 + this.camDist) * dt;
-      this.buildTarget.x += (-Math.sin(this.yaw) * fwd + Math.cos(this.yaw) * side) * speed;
-      this.buildTarget.z += (-Math.cos(this.yaw) * fwd - Math.sin(this.yaw) * side) * speed;
+      const speed = (6 + this.camDist) * dt * (this.keys.has('shift') && this.build ? 2 : 1);
+      target.x += (-Math.sin(this.yaw) * fwd + Math.cos(this.yaw) * side) * speed;
+      target.z += (-Math.cos(this.yaw) * fwd - Math.sin(this.yaw) * side) * speed;
+      if (this.freecam) target.y += (k(' ', 'e') - k('shift', 'q')) * speed * 0.7;
     } else if (!this.paused) {
       const turn = ((this.keys.has('a') || this.keys.has('arrowleft') ? 1 : 0) - (this.keys.has('d') || this.keys.has('arrowright') ? 1 : 0)) * this.mirrorSign;
       if (this.drag === 'charge') this.aimYaw += turn * dt * 1.2;
@@ -895,6 +955,18 @@ export class Game {
     }
 
     for (const g of this.ghosts.values()) g.mesh.position.lerp(g.target, Math.min(1, dt * 12));
+    // Nebelbank: dichter Nebel, Himmel verschwindet
+    const fogOn = this.fogShots > 0 && !this.build && !this.sunk;
+    if (fogOn !== this.fogApplied) {
+      this.fogApplied = fogOn;
+      const fog = this.scene.fog as THREE.Fog;
+      const col = fogOn ? 0xdfe5ea : SKY_HORIZON;
+      fog.color.setHex(col);
+      (this.scene.background as THREE.Color).setHex(col);
+      fog.near = fogOn ? 0.5 : FOG_NEAR;
+      fog.far = fogOn ? 7 : FOG_FAR;
+      this.sky.visible = !fogOn;
+    }
     // Rollgeräusch
     {
       const v = this.ball.velocity;
@@ -1007,9 +1079,9 @@ export class Game {
 
   // ---------- Power-Ups ----------
 
-  private kindFor(idx: number, gen: number): PowerKind {
-    const x = Math.sin((this.puSeed + 1) * 91.17 + idx * 12.9898 + gen * 78.233) * 43758.5453;
-    return POWER_KINDS[Math.floor((x - Math.floor(x)) * POWER_KINDS.length) % POWER_KINDS.length];
+  /** Inhalt der Kiste: wird erst beim Einsammeln komplett zufällig gezogen */
+  private kindFor(_idx: number, _gen: number): PowerKind {
+    return POWER_KINDS[crypto.getRandomValues(new Uint32Array(1))[0] % POWER_KINDS.length];
   }
 
   /** Power-Ups zufällig (aber auf allen Geräten gleich) auf den Strecken verteilen. null = keine. */
@@ -1030,9 +1102,9 @@ export class Game {
       const count = THREE.MathUtils.clamp(Math.round((to - from) / 50), 1, 5);
       for (let i = 0; i < count; i++, idx++) {
         const d = from + ((i + 0.2 + rnd(idx * 3) * 0.6) / count) * (to - from);
-        const f = trackFrameAt(track, d);
-        const half = track.piece.width / 2 - 0.8;
-        const pos = f.center.addScaledVector(f.right, (rnd(idx * 3 + 1) * 2 - 1) * half * 0.8);
+        // auf der Oberfläche (auch in der Halfpipe), nicht zu nah an den Rand
+        const f = trackPointAt(track, d, (rnd(idx * 3 + 1) * 2 - 1) * 0.6);
+        const pos = f.pos;
         const pk: Pickup = { idx, gen: 0, kind: this.kindFor(idx, 0), pos, up: f.up, model: new THREE.Group(), respawnAt: 0 };
         this.showPickup(pk);
         this.pickups.push(pk);
@@ -1091,6 +1163,14 @@ export class Game {
         this.shaky = 3;
         this.ev.onFun?.('Zitterhand! 3 Schläge');
         sfx.play('wobble');
+      } else if (pk.kind === 'fog') {
+        this.fogShots = 2;
+        this.ev.onFun?.('Nebelbank! 2 Schläge');
+        sfx.play('whoosh', 0.8);
+      } else if (pk.kind === 'lead') {
+        this.lead = 2;
+        this.ev.onFun?.('Bleikugel! 2 Schläge');
+        sfx.play('thud', 1);
       } else if (pk.kind === 'jelly') {
         this.jelly = 3;
         this.jellyNow = this.moving;
@@ -1099,7 +1179,8 @@ export class Game {
       } else {
         this.held = pk.kind;
         this.bananaReady = false;
-        this.ev.onFun?.(pk.kind === 'power' ? 'POWER Schlag eingesammelt' : pk.kind === 'lob' ? 'Lupfer eingesammelt' : 'Bananenschale eingesammelt');
+        const names: Partial<Record<PowerKind, string>> = { power: 'POWER Schlag', lob: 'Lupfer', banana: 'Bananenschale', magnet: 'Magnetloch', turbo: 'Rückenwind' };
+        this.ev.onFun?.(`${names[pk.kind]} eingesammelt`);
       }
       this.emitPowerups();
     }
@@ -1110,6 +1191,8 @@ export class Game {
     if (this.catOn) antis.push('Katzi');
     if (this.shaky > 0) antis.push(`Zitterhand (${this.shaky})`);
     if (this.jelly > 0 || this.jellyNow) antis.push(`Wackelpudding (${this.jelly})`);
+    if (this.fogShots > 0) antis.push(`Nebelbank (${this.fogShots})`);
+    if (this.lead > 0) antis.push(`Bleikugel (${this.lead})`);
     this.ev.onPowerup?.(this.held, antis);
   }
 
@@ -1226,6 +1309,33 @@ export class Game {
       sfx.play('cup');
       this.fx.confetti(new THREE.Vector3(this.cup.x, this.cup.y + 0.1, this.cup.z));
       return;
+    }
+    // Fahnenstange: schnelle oder fliegende Bälle prallen ab, langsame Putts fallen daneben ins Loch
+    {
+      const POLE_R = 0.02;
+      const top = this.cup.y + 1.7 - 0.1;
+      if (dist < POLE_R + BALL_R && dist > 1e-4 && p.y < top && (horiz > 1.2 || p.y > this.cup.y + BALL_R + 0.05)) {
+        const nx = dx / dist, nz = dz / dist;
+        const vn = v.x * nx + v.z * nz;
+        if (vn < 0) {
+          v.x -= 1.45 * vn * nx;
+          v.z -= 1.45 * vn * nz;
+          sfx.play('pole', Math.min(1, -vn / 5));
+        }
+        p.x = this.cup.x + nx * (POLE_R + BALL_R + 0.002);
+        p.z = this.cup.z + nz * (POLE_R + BALL_R + 0.002);
+      }
+    }
+    // Magnetloch: das Loch zieht den Ball in den letzten Metern an
+    if (this.shotFx === 'magnet' && dist < 4.5 && dist > 0.05 && Math.abs(p.y - this.cup.y) < 1.2) {
+      const a = (5 * (1 - dist / 4.5) + 1.2) * dt;
+      v.x -= (dx / dist) * a;
+      v.z -= (dz / dist) * a;
+      // Seitwärtsbewegung dämpfen, damit er nicht ums Loch kreist
+      const side = (-dz * v.x + dx * v.z) / dist;
+      v.x -= (-dz / dist) * side * 2 * dt;
+      v.z -= (dx / dist) * side * 2 * dt;
+      this.slowTime = 0;
     }
     // Ganz leichter Sog am Lochrand, damit knappe, langsame Putts fallen
     if (dist < CUP_R * 1.3 && dist > 0.001 && horiz < 1.2 && Math.abs(p.y - this.cup.y - BALL_R) < 0.05) {
@@ -1424,7 +1534,10 @@ export class Game {
     if (ground && this.moving && speed > 0.001) {
       // nach dem zweiten Umkehren deutlich stärker bremsen, damit der Ball zur Ruhe kommt
       const extra = this.reversals >= 2 ? Math.min(4, 1.8 + 0.6 * (this.reversals - 2)) : 0;
-      const k = Math.max(0, speed - (ground.rollDecel + extra) * dt) / speed;
+      // Rückenwind: ein paar Sekunden ohne Rollwiderstand
+      const turbo = this.shotFx === 'turbo' && this.turboTime > 0;
+      if (turbo) this.turboTime -= dt;
+      const k = turbo ? 1 : Math.max(0, speed - (ground.rollDecel + extra) * dt) / speed;
       v.x *= k;
       v.z *= k;
       if (v.y > 0) v.y *= k;
@@ -1453,6 +1566,7 @@ export class Game {
         this.reversals = 0;
         this.lastDir = null;
         this.lastRest.copy(p);
+        this.shotFx = null;
         if (this.jellyNow) {
           this.jellyNow = false;
           this.emitPowerups();
@@ -1577,7 +1691,7 @@ export class Game {
 
   private updateCamera(dt: number) {
     const ghost = this.spectateId ? this.ghosts.get(this.spectateId) : undefined;
-    const target = this.build ? this.buildTarget : ghost && ghost.mesh.visible ? ghost.mesh.position : this.ballMesh.position;
+    const target = this.build ? this.buildTarget : this.freecam ? this.freecam : ghost && ghost.mesh.visible ? ghost.mesh.position : this.ballMesh.position;
     const desired = new THREE.Vector3(
       target.x + Math.sin(this.yaw) * this.camDist * Math.cos(this.pitch),
       target.y + this.camDist * Math.sin(this.pitch) + 0.3,

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { BuiltTrack } from './course/build';
 import { shellModel, tankModel } from './course/models';
-import { trackFrameAt } from './course/terrain';
+import { trackPointAt } from './course/terrain';
 
 const RANGE = 8;
 /** cos(60°): Sichtfeld ±60° um die Fahrtrichtung */
@@ -78,8 +78,8 @@ export class TankField {
   private at(tank: Tank, t: number) {
     const d = this.mid + Math.sin(t * tank.w[0] + tank.ph[0]) * this.halfL;
     const lat = Math.sin(t * tank.w[1] + tank.ph[1]) * this.halfW;
-    const f = trackFrameAt(this.track, d);
-    return { pos: f.center.addScaledVector(f.right, lat), up: f.up };
+    const f = trackPointAt(this.track, d, lat / (this.track.piece.width / 2));
+    return { pos: f.pos, up: f.up };
   }
 
   private place(t: number) {

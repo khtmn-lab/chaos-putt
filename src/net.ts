@@ -47,7 +47,7 @@ export interface ScoreMsg {
 
 type Handlers = {
   onPlayers: (players: PlayerInfo[]) => void;
-  onStart: (participants: string[]) => void;
+  onStart: (participants: string[], seed?: number) => void;
   onHole: (index: number, items?: PlacedItem[]) => void;
   onBuild: (round: number) => void;
   onPlace: (owner: string, item: PlacedItem | null) => void;
@@ -86,7 +86,7 @@ export class Room {
         this.players = list;
         this.h.onPlayers(list);
       })
-      .on('broadcast', { event: 'start' }, ({ payload }) => this.h.onStart(payload.participants ?? []))
+      .on('broadcast', { event: 'start' }, ({ payload }) => this.h.onStart(payload.participants ?? [], payload.seed))
       .on('broadcast', { event: 'hole' }, ({ payload }) => this.h.onHole(payload.index, payload.items))
       .on('broadcast', { event: 'build' }, ({ payload }) => this.h.onBuild(payload.round))
       .on('broadcast', { event: 'place' }, ({ payload }) => this.h.onPlace(payload.owner, payload.item ?? null))
@@ -125,8 +125,8 @@ export class Room {
     await this.channel.track(this.me);
   }
 
-  start(participants: string[]) {
-    this.channel.send({ type: 'broadcast', event: 'start', payload: { participants } });
+  start(participants: string[], seed: number) {
+    this.channel.send({ type: 'broadcast', event: 'start', payload: { participants, seed } });
   }
 
   nextHole(index: number, items?: PlacedItem[]) {

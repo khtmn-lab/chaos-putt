@@ -276,3 +276,26 @@ export function trackFrameAt(track: BuiltTrack, d: number) {
   const up = a.up.clone().lerp(b.up, k).normalize();
   return { center, fwd, right, up };
 }
+
+/**
+ * Punkt auf der Fahrbahn-Oberfläche bei d Metern und seitlichem Anteil lat (-1 = linker Rand, 1 = rechter Rand).
+ * Folgt auch der Rundung der Halfpipe. Gibt Punkt und Flächennormale zurück.
+ */
+export function trackPointAt(track: BuiltTrack, d: number, lat: number) {
+  const s = track.samples;
+  let i = s.findIndex((x) => x.dist >= d);
+  if (i < 0) i = s.length - 1;
+  const sample = s[Math.max(0, i)];
+  const j = ((THREE.MathUtils.clamp(lat, -1, 1) + 1) / 2) * (K - 1);
+  const w = track.piece.width;
+  const pos = profile(sample, j, w);
+  const a = profile(sample, Math.max(0, j - 0.3), w);
+  const b = profile(sample, Math.min(K - 1, j + 0.3), w);
+  const next = s[Math.min(s.length - 1, Math.max(0, i) + 1)];
+  const prev = s[Math.max(0, Math.max(0, i) - 1)];
+  const fwd = next.center.clone().sub(prev.center).normalize();
+  const across = b.sub(a).normalize();
+  const up = new THREE.Vector3().crossVectors(across, fwd).normalize();
+  if (up.dot(sample.up) < 0) up.negate();
+  return { pos, up, fwd };
+}

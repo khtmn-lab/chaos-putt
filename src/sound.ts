@@ -27,7 +27,8 @@ export type SoundName =
   | 'wobble'
   | 'sparkle'
   | 'click'
-  | 'roll';
+  | 'roll'
+  | 'pole';
 
 class Sfx {
   private ctx: AudioContext | null = null;
@@ -90,7 +91,7 @@ class Sfx {
     const k = surface ? Math.min(1, speed / 7) : 0;
     const bright = surface === 'ice' || surface === 'oil' ? 2600 : surface === 'sand' || surface === 'sticky' ? 300 : 700;
     this.roll.filter.frequency.setTargetAtTime(bright * (0.6 + k), c.currentTime, 0.05);
-    this.roll.gain.gain.setTargetAtTime(k * 0.9, c.currentTime, 0.06);
+    this.roll.gain.gain.setTargetAtTime(k * 0.3, c.currentTime, 0.06);
   }
 
   /** Abspielen; strength 0..1 skaliert die Lautstärke (z.B. nach Aufprall-Tempo) */
@@ -162,9 +163,15 @@ const SOUNDS: Record<SoundName, Synth> = {
     tone(c, o, t, 'sine', 300, 120, 0.15, 0.6);
     [523, 659, 784, 1046].forEach((f, i) => tone(c, o, t + 0.15 + i * 0.09, 'square', f, f, 0.12, 0.12));
   },
+  // Holzbande: kurzes, kräftiges Klopfen
   wall: (c, o, t, s) => {
-    tone(c, o, t, 'sine', 220, 140, 0.08, 0.5 * s);
-    noise(c, o, t, 0.05, 0.2 * s, 'lowpass', 1200, 400);
+    tone(c, o, t, 'triangle', 420, 190, 0.09, 0.7 * s);
+    tone(c, o, t, 'sine', 160, 90, 0.12, 0.6 * s);
+    noise(c, o, t, 0.06, 0.45 * s, 'bandpass', 1400, 600, 1.5);
+  },
+  // Fahnenstange: heller Metallklang
+  pole: (c, o, t, s) => {
+    [1250, 2900, 4400].forEach((f, i) => tone(c, o, t, 'sine', f, f * 0.99, 0.5 - i * 0.12, (0.2 - i * 0.05) * s));
   },
   // Trampolin
   boing: (c, o, t, s) => {

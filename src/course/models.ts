@@ -595,9 +595,19 @@ export function conveyorModel(w: number, l: number) {
   g.add(mesh(rbox(w + 0.2, 0.04, l + 0.2, 0.02), mat(PALETTE.navy), 0, 0.02, 0, false));
   for (const x of [-(w / 2 + 0.06), w / 2 + 0.06]) g.add(mesh(rbox(0.1, 0.06, l + 0.2, 0.03), mat(PALETTE.coral), x, 0.04, 0, false));
   // Rollen an beiden Enden
+  const rollers: THREE.Object3D[] = [];
   for (const z of [-l / 2, l / 2]) {
-    const r = mesh(new THREE.CylinderGeometry(0.05, 0.05, w + 0.1, 16).rotateZ(Math.PI / 2), metal(PALETTE.steel), 0, 0.04, z, false);
-    g.add(r);
+    const roller = new THREE.Group();
+    roller.position.set(0, 0.04, z);
+    roller.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, w + 0.1, 16).rotateZ(Math.PI / 2), metal(PALETTE.steel), 0, 0, 0, false));
+    // Markierungen, damit man das Drehen sieht
+    for (let i = 0; i < 3; i++) {
+      const m = mesh(rbox(w + 0.12, 0.015, 0.03, 0.006), mat(PALETTE.gold), 0, 0, 0, false);
+      m.rotation.x = (i / 3) * Math.PI;
+      roller.add(m);
+    }
+    rollers.push(roller);
+    g.add(roller);
   }
   const tex = beltTexture().clone();
   tex.needsUpdate = true;
@@ -605,8 +615,10 @@ export function conveyorModel(w: number, l: number) {
   const band = mesh(new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2), mat(0xffffff, { map: tex, roughness: 0.8, emissive: 0x000000 }), 0, 0.045, 0, false);
   g.add(band);
   for (const [x, z] of [[-(w / 2 + 0.06), -l / 2], [w / 2 + 0.06, -l / 2], [-(w / 2 + 0.06), l / 2], [w / 2 + 0.06, l / 2]]) g.add(rivet(x, 0.075, z));
+  // Band läuft in Pfeilrichtung (-z), genau dahin wird der Ball geschoben
   return animate(g, (t) => {
-    tex.offset.y = (t * 1.4) % 1;
+    tex.offset.y = -((t * 1.4) % 1);
+    for (const r of rollers) r.rotation.x = -t * 1.4 * 0.7 / 0.05;
   });
 }
 
@@ -719,7 +731,7 @@ export function catModel() {
   return g;
 }
 
-export type PowerKind = 'power' | 'banana' | 'lob' | 'cat' | 'shaky' | 'jelly';
+export type PowerKind = 'power' | 'banana' | 'lob' | 'magnet' | 'turbo' | 'cat' | 'shaky' | 'jelly' | 'fog' | 'lead';
 
 let mysteryTex: THREE.CanvasTexture | null = null;
 /** Fragezeichen-Seite der Überraschungskiste */

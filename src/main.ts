@@ -80,9 +80,12 @@ const game = new Game($('stage'), myColor, {
     removeItem(id);
   },
   onHit: (id, dv) => room?.sendHit(id, dv),
+  onFreecam: (on) => {
+    $('freecam-info').hidden = !on;
+  },
   onPowerup: (held, antis) => {
     const el = $('power-info');
-    const names: Record<string, string> = { power: 'POWER Schlag', lob: 'Lupfer', banana: 'Bananenschale (nach dem Schlag F)' };
+    const names: Record<string, string> = { power: 'POWER Schlag', lob: 'Lupfer', banana: 'Bananenschale (nach dem Schlag F)', magnet: 'Magnetloch (nächster Schlag)', turbo: 'Rückenwind (nächster Schlag)' };
     el.hidden = !held || !names[held];
     el.textContent = held ? names[held] ?? '' : '';
     $('cat-info').hidden = !antis.length;
@@ -301,7 +304,7 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
       players = list;
       onRoomChanged();
     },
-    onStart: (ids) => startGame(ids),
+    onStart: (ids, seed) => startGame(ids, seed),
     onHole: (i, list) => {
       if (!inGame || !participants.includes(myId)) return;
       if (list) items = list;
@@ -452,8 +455,9 @@ $('copy-link').onclick = async () => {
 
 $('start').onclick = () => {
   const ids = players.map((p) => p.id);
-  room?.start(ids);
-  startGame(ids);
+  const seed = newSeed();
+  room?.start(ids, seed);
+  startGame(ids, seed);
 };
 
 // Einladungslink geöffnet?
@@ -482,7 +486,14 @@ const isMulti = () => !!room && participants.length > 1;
 /** Mitspieler, die noch in der Lobby sind und an der Runde teilnehmen */
 const activePlayers = () => players.filter((p) => participants.includes(p.id));
 
-function startGame(ids: string[]) {
+/** Zufallszahl pro Partie: Power-Up-Kisten liegen jedes Spiel woanders, aber bei allen gleich */
+let gameSeed = 1;
+function newSeed() {
+  return crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
+}
+
+function startGame(ids: string[], seed = newSeed()) {
+  gameSeed = seed;
   participants = ids.length ? ids : [myId];
   if (!participants.includes(myId)) {
     // Während einer laufenden Runde beigetreten: zuschauen geht noch nicht, also in der Lobby warten
@@ -603,7 +614,7 @@ function beginHole(i: number) {
   const h = COURSE[i];
   game.loadHole(h);
   game.setItems(items);
-  game.setPowerups(i * 101 + items.length);
+  game.setPowerups(gameSeed + i * 7919);
   $('hole-info').textContent = course.party
     ? `Runde ${i + 1}/${COURSE.length} · ${h.name} · Par ${h.par}`
     : `Loch ${i + 1}/${COURSE.length} · ${h.name} · Par ${h.par}`;
@@ -766,8 +777,9 @@ function finish() {
 
 $('again').onclick = () => {
   const ids = room ? players.map((p) => p.id) : [myId];
-  room?.start(ids);
-  startGame(ids);
+  const seed = newSeed();
+  room?.start(ids, seed);
+  startGame(ids, seed);
 };
 $('to-menu').onclick = () => {
   if (room) {

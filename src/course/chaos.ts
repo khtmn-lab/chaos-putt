@@ -72,5 +72,5 @@ export const CHAOS: CourseDef = {
   name: 'Chaos',
   description: 'Lange Strecke, mehrere Runden. Vor jeder Runde stellt jeder einen Gegenstand auf.',
   holes: [chaosHole],
-  party: { rounds: 5 },
+  party: { rounds: 9 },
 };
