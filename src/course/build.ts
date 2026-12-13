@@ -172,7 +172,7 @@ function buildPiece(piece: Piece, out: BuiltHole, addBody: (b: CANNON.Body, s: S
     out.group.add(mesh);
   } else if (piece.type === 'spinner') {
     // Klassische Mühle = Mover, der sich dreht
-    const mat = lambert(piece.color ?? 0x7a5cff);
+    const mat = lambert(piece.color ?? MAP.bumper);
     const visual = new THREE.Group();
     const bar = new THREE.Mesh(new THREE.BoxGeometry(piece.length, 0.3, 0.16), mat);
     bar.castShadow = true;

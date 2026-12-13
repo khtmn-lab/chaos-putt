@@ -152,7 +152,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole): THREE.Group {
   type Kind = { geo: THREE.BufferGeometry; mat: THREE.Material; colors?: number[]; shadow: boolean; trunk?: boolean };
   const kinds: Record<string, Kind> = {
     pine: { geo: pineCrown, mat: flat(0xffffff), colors: [0x2d6a4f, 0x1b4332, 0x40916c], shadow: true, trunk: true },
-    round: { geo: roundCrown, mat: flat(0xffffff), colors: [0x52b788, 0x74c69d, 0x95d5b2, 0xe9c46a, 0xf4a261], shadow: true, trunk: true },
+    round: { geo: roundCrown, mat: flat(0xffffff), colors: [0x52b788, 0x74c69d, 0x95d5b2, 0x40916c, 0x6aa06a], shadow: true, trunk: true },
     bush: { geo: bushGeo, mat: flat(0xffffff), colors: [0x40916c, 0x52b788, 0x2d6a4f], shadow: true },
     rock: { geo: rockGeo, mat: flat(0xffffff), colors: [0x9a9a9a, 0x8d99ae, 0xadb5bd], shadow: true },
     flower: { geo: flowerGeo, mat: flat(0xffffff), colors: [0xff6b6b, 0xffd166, 0xffffff, 0xc77dff], shadow: false },

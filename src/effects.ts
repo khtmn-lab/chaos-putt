@@ -78,7 +78,7 @@ export class Effects {
 
   /** Konfetti beim Einlochen */
   confetti(pos: THREE.Vector3) {
-    const cols = [0xef6f6c, 0xffc857, 0x2ec4b6, 0x8e7dbe, 0x56a3f5, 0xfff1d6];
+    const cols = [0xffffff, 0xd2433f, 0x2f7d4f, 0xc9a45c, 0x8fb9d9, 0xf6f3ea];
     for (let i = 0; i < 70; i++) {
       const m = new THREE.Mesh(confettiGeo, new THREE.MeshBasicMaterial({ color: cols[i % cols.length], side: THREE.DoubleSide, transparent: true }));
       m.position.copy(pos);

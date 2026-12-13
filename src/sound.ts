@@ -66,32 +66,48 @@ class Sfx {
     else this.unlockHandlers.push(fn);
   }
 
-  // Dauerhaftes Rollgeräusch, Lautstärke und Klang nach Tempo und Untergrund
-  private roll: { gain: GainNode; filter: BiquadFilterNode } | null = null;
+  // Dauerhaftes Rollgeräusch: sehr leises, weiches Rauschen, das im Takt der Ballumdrehung leicht pulsiert
+  private roll: { gain: GainNode; filter: BiquadFilterNode; lfo: OscillatorNode; depth: GainNode } | null = null;
   setRoll(speed: number, surface: string | null) {
     const c = this.ctx;
     if (!c || !this.master || c.state !== 'running') return;
     if (!this.roll) {
       const buf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
       const d = buf.getChannelData(0);
-      let last = 0;
-      // braunes Rauschen: weich, wie Rollen auf Rasen
-      for (let i = 0; i < d.length; i++) d[i] = last = (last + (Math.random() * 2 - 1) * 0.08) * 0.985;
+      // rosa Rauschen (Paul-Kellet-Näherung): weicher als weißes
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < d.length; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.99765 * b0 + w * 0.099046;
+        b1 = 0.963 * b1 + w * 0.2965164;
+        b2 = 0.57 * b2 + w * 1.0526913;
+        d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.11;
+      }
       const src = c.createBufferSource();
       src.buffer = buf;
       src.loop = true;
       const filter = c.createBiquadFilter();
-      filter.type = 'lowpass';
+      filter.type = 'bandpass';
+      filter.Q.value = 0.8;
+      const pulse = c.createGain();
+      pulse.gain.value = 0.7;
+      const lfo = c.createOscillator();
+      const depth = c.createGain();
+      depth.gain.value = 0.3;
+      lfo.connect(depth).connect(pulse.gain);
+      lfo.start();
       const gain = c.createGain();
       gain.gain.value = 0;
-      src.connect(filter).connect(gain).connect(this.master);
+      src.connect(filter).connect(pulse).connect(gain).connect(this.master);
       src.start();
-      this.roll = { gain, filter };
+      this.roll = { gain, filter, lfo, depth };
     }
-    const k = surface ? Math.min(1, speed / 7) : 0;
-    const bright = surface === 'ice' || surface === 'oil' ? 2600 : surface === 'sand' || surface === 'sticky' ? 300 : 700;
-    this.roll.filter.frequency.setTargetAtTime(bright * (0.6 + k), c.currentTime, 0.05);
-    this.roll.gain.gain.setTargetAtTime(k * 0.3, c.currentTime, 0.06);
+    const k = surface ? Math.min(1, speed / 8) : 0;
+    const center = surface === 'ice' || surface === 'oil' ? 1800 : surface === 'sand' || surface === 'sticky' ? 260 : 520;
+    this.roll.filter.frequency.setTargetAtTime(center * (0.8 + k * 0.5), c.currentTime, 0.08);
+    // Umdrehungen pro Sekunde des Balls (Radius 9 cm)
+    this.roll.lfo.frequency.setTargetAtTime(Math.max(0.5, speed / (2 * Math.PI * 0.09)), c.currentTime, 0.08);
+    this.roll.gain.gain.setTargetAtTime(k * k * 0.06 + k * 0.02, c.currentTime, 0.1);
   }
 
   /** Abspielen; strength 0..1 skaliert die Lautstärke (z.B. nach Aufprall-Tempo) */

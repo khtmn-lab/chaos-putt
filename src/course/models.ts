@@ -8,21 +8,22 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 export const PALETTE = {
-  navy: 0x2b2d42,
-  navyLight: 0x3d405b,
-  cream: 0xfff1d6,
-  coral: 0xef6f6c,
-  coralDark: 0xc9514f,
-  teal: 0x2ec4b6,
-  gold: 0xffc857,
-  purple: 0x8e7dbe,
-  sky: 0x56a3f5,
-  steel: 0x8d99ae,
-  iron: 0x4a4e5a,
-  olive: 0x7d9a4a,
-  oliveDark: 0x5c7536,
-  banana: 0xffd84d,
-};
+  // Clean-Golf-Stil: Weiß, Clubgrün, Anthrazit, Messing und ein Flaggenrot als einziger kräftiger Akzent
+  navy: 0x26323a,
+  navyLight: 0x3a4750,
+  cream: 0xf6f3ea,
+  coral: 0xd2433f,
+  coralDark: 0xa63431,
+  teal: 0x2f7d4f,
+  gold: 0xc9a45c,
+  purple: 0x5d6e86,
+  sky: 0x8fb9d9,
+  steel: 0xa3adb5,
+  iron: 0x4c5358,
+  olive: 0x6b7d4a,
+  oliveDark: 0x55663a,
+  banana: 0xf2cf4a,
+}
 
 type Anim = (t: number) => void;
 
@@ -122,7 +123,7 @@ export function bumperModel() {
   band.rotation.x = Math.PI / 2;
   g.add(band);
   g.add(mesh(new THREE.CylinderGeometry(0.44, 0.46, 0.06, 40), mat(PALETTE.navy), 0, 0.38, 0));
-  const lampMat = mat(PALETTE.gold, { emissive: 0xffa400, emissiveIntensity: 0.6, roughness: 0.2 });
+  const lampMat = mat(PALETTE.gold, { emissive: 0xb08a40, emissiveIntensity: 0.4, roughness: 0.2 });
   g.add(mesh(new THREE.SphereGeometry(0.3, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.5, 1), lampMat, 0, 0.41, 0));
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
@@ -190,7 +191,7 @@ export function boosterModel() {
   g.add(basePlate(1.6, 2.6));
   const mats: THREE.MeshStandardMaterial[] = [];
   for (let i = 0; i < 4; i++) {
-    const m = mat(PALETTE.gold, { emissive: 0xff8c00, emissiveIntensity: 0.2 });
+    const m = mat(PALETTE.gold, { emissive: 0x9c7a35, emissiveIntensity: 0.2 });
     mats.push(m);
     const c = new THREE.Mesh(chevron(1.1, 0.42, 0.15), m);
     c.position.set(0, 0.06, 0.9 - i * 0.6);
@@ -233,7 +234,7 @@ export function trampolineModel() {
   frame.rotation.x = Math.PI / 2;
   g.add(frame);
   g.add(mesh(new THREE.CircleGeometry(0.76, 48).rotateX(-Math.PI / 2), mat(PALETTE.navyLight, { roughness: 0.9 }), 0, 0.07, 0, false));
-  const ringMat = mat(PALETTE.gold, { emissive: 0xffa400, emissiveIntensity: 0.25 });
+  const ringMat = mat(PALETTE.gold, { emissive: 0x9c7a35, emissiveIntensity: 0.25 });
   const ring = mesh(new THREE.RingGeometry(0.34, 0.44, 48).rotateX(-Math.PI / 2), ringMat, 0, 0.075, 0, false);
   g.add(ring);
   g.add(mesh(new THREE.CircleGeometry(0.13, 24).rotateX(-Math.PI / 2), ringMat, 0, 0.075, 0, false));
@@ -368,7 +369,7 @@ export function launchpadModel() {
   }
   g.add(plate);
   // Flugbahn-Hinweis
-  const trailMat = mat(PALETTE.gold, { emissive: 0xffa400, emissiveIntensity: 0.5 });
+  const trailMat = mat(PALETTE.gold, { emissive: 0x9c7a35, emissiveIntensity: 0.4 });
   const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0.1, 0.55), new THREE.Vector3(0, 1.1, -0.1), new THREE.Vector3(0, 0.75, -0.8));
   g.add(mesh(new THREE.TubeGeometry(curve, 24, 0.025, 8, false), trailMat, 0, 0, 0, false));
   const tip = mesh(new THREE.ConeGeometry(0.07, 0.18, 12), trailMat, 0, 0.72, -0.84, false);
@@ -468,7 +469,7 @@ export function movingWallBlock(w: number, h: number, d: number) {
       let x1 = x0 + bw;
       x0 = Math.max(x0, -w / 2);
       x1 = Math.min(x1, w / 2);
-      g.add(mesh(rbox(x1 - x0 - 0.03, h / 2 - 0.03, d, 0.04), mat((i + r) % 2 ? PALETTE.sky : 0x3f86d6), (x0 + x1) / 2, -h / 4 + (r * h) / 2, 0));
+      g.add(mesh(rbox(x1 - x0 - 0.03, h / 2 - 0.03, d, 0.04), mat((i + r) % 2 ? PALETTE.cream : PALETTE.teal), (x0 + x1) / 2, -h / 4 + (r * h) / 2, 0));
     }
   g.add(mesh(rbox(w + 0.06, 0.06, d + 0.04, 0.03), mat(PALETTE.cream), 0, h / 2 + 0.02, 0));
   // Räder
@@ -572,7 +573,7 @@ function beltTexture() {
   g.fillRect(0, 0, 64, 128);
   g.fillStyle = '#3a3d52';
   for (let y = 0; y < 128; y += 16) g.fillRect(0, y, 64, 3);
-  g.fillStyle = '#ffc857';
+  g.fillStyle = '#f6f3ea';
   g.beginPath();
   g.moveTo(32, 30);
   g.lineTo(56, 64);
@@ -593,7 +594,7 @@ export function conveyorModel(w: number, l: number) {
   const g = new THREE.Group();
   // Rahmen
   g.add(mesh(rbox(w + 0.2, 0.04, l + 0.2, 0.02), mat(PALETTE.navy), 0, 0.02, 0, false));
-  for (const x of [-(w / 2 + 0.06), w / 2 + 0.06]) g.add(mesh(rbox(0.1, 0.06, l + 0.2, 0.03), mat(PALETTE.coral), x, 0.04, 0, false));
+  for (const x of [-(w / 2 + 0.06), w / 2 + 0.06]) g.add(mesh(rbox(0.1, 0.06, l + 0.2, 0.03), mat(PALETTE.cream), x, 0.04, 0, false));
   // Rollen an beiden Enden
   const rollers: THREE.Object3D[] = [];
   for (const z of [-l / 2, l / 2]) {
@@ -695,8 +696,8 @@ export function bananaModel() {
 /** Katze: stupst den Ball an. Teile 'paw', 'head', 'tail' werden animiert. Schaut nach -z. */
 export function catModel() {
   const g = new THREE.Group();
-  const fur = glossy(PALETTE.purple);
-  const light = mat(PALETTE.cream);
+  const fur = mat(0xd98a3d, { roughness: 0.7 });
+  const light = mat(PALETTE.cream, { roughness: 0.8 });
   g.add(mesh(new THREE.SphereGeometry(0.16, 18, 12).scale(1, 0.9, 1.3), fur, 0, 0.17, 0.05));
   g.add(mesh(new THREE.SphereGeometry(0.1, 14, 10).scale(1, 0.8, 1.2), light, 0, 0.13, -0.08, false));
   const head = new THREE.Group();
@@ -740,20 +741,25 @@ function mysteryFace() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d')!;
-  const grad = g.createLinearGradient(0, 0, 128, 128);
-  grad.addColorStop(0, '#9d8cd0');
-  grad.addColorStop(1, '#6f5fae');
-  g.fillStyle = grad;
+  // weiß mit feinen Golfball-Dellen
+  g.fillStyle = '#f6f3ea';
   g.fillRect(0, 0, 128, 128);
-  g.strokeStyle = 'rgba(255,241,214,0.35)';
-  g.lineWidth = 6;
-  g.strokeRect(8, 8, 112, 112);
+  g.fillStyle = 'rgba(0,0,0,0.05)';
+  for (let y = 6; y < 128; y += 12)
+    for (let x = (y / 12) % 2 ? 12 : 6; x < 128; x += 12) {
+      g.beginPath();
+      g.arc(x, y, 3, 0, Math.PI * 2);
+      g.fill();
+    }
+  g.strokeStyle = '#2f7d4f';
+  g.lineWidth = 5;
+  g.strokeRect(9, 9, 110, 110);
   g.font = 'bold 92px system-ui, sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillStyle = '#2b2d42';
-  g.fillText('?', 67, 72);
-  g.fillStyle = '#ffc857';
+  g.fillStyle = 'rgba(0,0,0,0.12)';
+  g.fillText('?', 66, 71);
+  g.fillStyle = '#2f7d4f';
   g.fillText('?', 64, 68);
   mysteryTex = new THREE.CanvasTexture(c);
   mysteryTex.colorSpace = THREE.SRGBColorSpace;
@@ -765,20 +771,20 @@ export function mysteryBoxModel() {
   const g = new THREE.Group();
   const box = new THREE.Group();
   box.position.y = 0.45;
-  const face = mat(0xffffff, { map: mysteryFace(), roughness: 0.35, emissive: 0x1a1030 });
+  const face = mat(0xffffff, { map: mysteryFace(), roughness: 0.4, emissive: 0x151515 });
   box.add(mesh(rbox(0.32, 0.32, 0.32, 0.05), face, 0, 0, 0));
-  // goldene Schleife
-  const ribbon = metal(PALETTE.gold);
+  // Schleife in Clubgrün, Knoten aus Messing
+  const ribbon = glossy(PALETTE.teal);
   box.add(mesh(rbox(0.335, 0.335, 0.06, 0.02), ribbon, 0, 0, 0, false));
   box.add(mesh(rbox(0.06, 0.335, 0.335, 0.02), ribbon, 0, 0, 0, false));
   for (const r of [0.6, -0.6]) {
-    const loop = mesh(new THREE.TorusGeometry(0.06, 0.02, 8, 16), ribbon, r * 0.1, 0.2, 0, false);
+    const loop = mesh(new THREE.TorusGeometry(0.06, 0.02, 8, 16), metal(PALETTE.gold), r * 0.1, 0.2, 0, false);
     loop.rotation.set(0, Math.PI / 2, r);
     box.add(loop);
   }
   g.add(box);
   // funkelnde Sternchen
-  const sparkMat = new THREE.MeshBasicMaterial({ color: 0xfff1d6, transparent: true, opacity: 0.9, depthWrite: false });
+  const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false });
   const sparks: THREE.Mesh[] = [];
   for (let i = 0; i < 4; i++) {
     const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.035), sparkMat);
@@ -787,7 +793,7 @@ export function mysteryBoxModel() {
   }
   const glow = new THREE.Mesh(
     new THREE.CircleGeometry(0.3, 32).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: PALETTE.purple, transparent: true, opacity: 0.35, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false }),
   );
   glow.position.y = 0.015;
   g.add(glow);

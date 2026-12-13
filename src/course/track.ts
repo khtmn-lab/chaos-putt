@@ -123,7 +123,8 @@ function floorRun(samples: TrackSample[], from: number, to: number, width: numbe
   for (let i = from; i <= to; i++) {
     const s = samples[i];
     // leichte Streifen entlang der Strecke für ein Gefühl von Tempo
-    const stripe = Math.floor(s.dist / 2) % 2 === 0 ? 1 : 0.93;
+    // Mähstreifen wie auf einem Golfplatz
+    const stripe = Math.floor(s.dist / 2) % 2 === 0 ? 1.04 : 0.9;
     for (let j = 0; j < K; j++) {
       const v = profile(s, j, width);
       positions.push(v.x, v.y, v.z);
