@@ -23,6 +23,21 @@ Im Multiplayer spielen alle jedes Loch gleichzeitig, weiter geht es erst, wenn a
 
 Fällt der Ball von der Bahn, kommt er zurück an die letzte Stelle (+1 Strafschlag). Nach 10 Schlägen ist das Loch vorbei.
 
+## Strecken-Editor
+
+Auf der Startseite unter **Strecken** baut man eigene Strecken und spielt die Strecken anderer.
+
+- **Klick ins Leere** hängt einen Punkt an die Strecke, **Punkt ziehen** verschiebt ihn, **R/F** oder die Knöpfe ändern die Höhe, **Entf** löscht. Ist der Startpunkt ausgewählt, kommt der neue Punkt vor den Start.
+- **Klick auf die Strecke** wählt einen Abschnitt: flach oder Halfpipe, mit oder ohne Banden, Untergrund (Rasen, Eis, Sand, Kleber, Öl). „Punkt in der Mitte einfügen“ teilt den Abschnitt.
+- **Hindernisse**: Gegenstand wählen, mit Linksklick abstellen, Q/E dreht, Esc beendet. Aufgestellte Hindernisse anklicken zum Drehen oder Entfernen.
+- Start ist immer der erste Punkt, das Grün mit dem Loch hängt automatisch am letzten Punkt.
+- Bis zu 9 Bahnen pro Strecke, Par und Breite pro Bahn, optional Party-Modus (Bahn 1 mehrere Runden mit Gegenständen) und Überraschungskisten. Strg+Z macht rückgängig.
+- **Bahn testen** spielt die Bahn sofort allein, Esc führt zurück in den Editor.
+
+Strecken werden automatisch im Browser gespeichert. **Online teilen** lädt sie in Supabase hoch (Tabelle `courses`, Migration in `supabase/migrations/`). Danach erscheint sie bei allen unter „Von anderen geteilt“, lässt sich per Link (`?course=<id>`) weitergeben und unter „Lobby erstellen“ → „Eigene Strecke“ mit Freunden spielen. Ändern oder löschen kann die Online-Kopie nur der Browser, der sie hochgeladen hat (geheimer Schlüssel im localStorage).
+
+Code: `src/editor/` (`format.ts` Datenformat und Umwandlung in normale Bahnen, `editor.ts` Editor, `courses.ts` Streckenliste, `store.ts` Speichern lokal und online).
+
 ## Lokal starten
 
 ```bash

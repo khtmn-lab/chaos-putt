@@ -51,6 +51,10 @@
           <span class="action-title">Solo üben</span>
           <span class="action-text">Alle Bahnen allein spielen</span>
         </button>
+        <button class="action action-wide" data-go="courses">
+          <span class="action-title">Strecken</span>
+          <span class="action-text">Eigene Strecken bauen, teilen und die Strecken deiner Freunde spielen</span>
+        </button>
       </div>
       <p id="offline-note" class="note" hidden>Online-Modus ist nicht verfügbar.</p>
       <p id="home-error" class="error"></p>
@@ -83,6 +87,7 @@
       <div class="field">
         <span class="field-label">Modus</span>
         <div class="segmented stacked" id="mode"></div>
+        <select id="mode-custom" class="mode-select" hidden aria-label="Eigene Strecke"></select>
       </div>
       <div class="field">
         <span class="field-label">Sichtbarkeit</span>
@@ -116,6 +121,7 @@
       <div class="field">
         <span class="field-label">Modus</span>
         <div class="segmented stacked" id="solo-mode"></div>
+        <select id="solo-custom" class="mode-select" hidden aria-label="Eigene Strecke"></select>
       </div>
       <button id="solo-start" class="btn btn-primary btn-large">Los geht's</button>
     </section>
@@ -162,6 +168,12 @@
         <button id="start" class="btn btn-primary btn-large">Spiel starten</button>
       </div>
     </section>
+
+    <!-- Strecken (eigene und geteilte) -->
+    <section id="courses" class="screen sheet wide hidden"></section>
+
+    <!-- Strecken-Editor -->
+    <section id="editor" class="hidden"></section>
 
     <!-- Im Spiel -->
     <section id="hud" class="hidden">
