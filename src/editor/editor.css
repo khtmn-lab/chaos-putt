@@ -1,0 +1,55 @@
+/* ---------- Strecken-Liste ---------- */
+#courses .sheet-head .head-action { margin-left: auto; padding: 10px 16px; }
+.course-section { display: flex; flex-direction: column; gap: 10px; background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+.course-section .note { text-align: left; }
+.course-section .lobby-list { max-height: 34vh; padding: 0; }
+.course-item { flex-wrap: wrap; }
+.course-item.linked { outline: 2px solid var(--accent-2); }
+.course-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.course-actions .btn { padding: 8px 12px; font-size: 0.9rem; box-shadow: none; }
+.course-actions .btn-primary:active { transform: scale(0.97); }
+.course-actions .btn:disabled { opacity: 0.45; cursor: default; }
+.mode-select { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); font: inherit; font-weight: 700; background: rgba(0, 0, 0, 0.25); color: var(--ink); outline: none; }
+.mode-select option, .mode-select optgroup { background: var(--panel-solid); color: var(--ink); }
+.action-wide { grid-column: span 3; flex-direction: row; align-items: baseline; gap: 12px; padding: 14px 18px; }
+@media (max-width: 620px) { .action-wide { grid-column: auto; flex-direction: column; gap: 4px; } }
+
+/* ---------- Editor ---------- */
+#editor { position: fixed; inset: 0; pointer-events: none; }
+.ed-panel { pointer-events: auto; position: absolute; top: 12px; left: 12px; bottom: 40px; width: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3); }
+.ed-head { display: flex; gap: 8px; align-items: center; }
+.ed-head .back { width: 40px; height: 40px; }
+.ed-name { font-family: 'Fredoka', sans-serif; font-size: 1.2rem; font-weight: 600; padding: 8px 10px; }
+.ed-panel input { padding: 8px 10px; }
+.ed-panel input[type='range'] { flex: 1; min-width: 60px; padding: 0; accent-color: #2f9e5b; border: none; background: none; }
+.ed-holes { display: flex; gap: 6px; flex-wrap: wrap; }
+.ed-holes button { width: 34px; height: 34px; border-radius: 10px; background: rgba(0, 0, 0, 0.22); border: 2px solid transparent; font-weight: 800; }
+.ed-holes button.on { border-color: var(--accent-2); background: rgba(227, 196, 126, 0.14); }
+.ed-box, .ed-ctx { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 14px; background: rgba(0, 0, 0, 0.2); }
+.ed-ctx { border: 1px solid rgba(227, 196, 126, 0.35); }
+.ed-ctx.muted { border-color: transparent; }
+.ed-ctx p, .ed-note { margin: 0; color: var(--muted); font-size: 0.85rem; font-weight: 700; line-height: 1.4; }
+.ed-row { display: flex; gap: 6px; align-items: center; font-weight: 800; font-size: 0.9rem; }
+.ed-row > .ed-btn { flex: 1; }
+.ed-key { min-width: 52px; }
+.ed-val { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; color: var(--accent-2); }
+.ed-label { font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.ed-btn { padding: 8px 10px; border-radius: 10px; font-weight: 800; font-size: 0.88rem; background: var(--chip); border: 1px solid var(--line); }
+.ed-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); }
+.ed-btn:disabled { opacity: 0.4; cursor: default; }
+.ed-btn.sq { flex: none !important; width: 32px; padding: 6px 0; }
+.ed-btn.danger { background: rgba(255, 77, 109, 0.12); border-color: rgba(255, 77, 109, 0.4); color: #ffb3c0; }
+.ed-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+.ed-seg button { padding: 7px 4px; border-radius: 9px; background: rgba(0, 0, 0, 0.22); border: 2px solid transparent; font-weight: 800; font-size: 0.82rem; }
+.ed-seg button.on { border-color: var(--accent-2); background: rgba(227, 196, 126, 0.14); }
+.ed-items { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.ed-items button { padding: 8px; border-radius: 10px; background: rgba(0, 0, 0, 0.22); border: 2px solid transparent; font-weight: 800; font-size: 0.84rem; text-align: left; }
+.ed-items button:hover { border-color: rgba(255, 255, 255, 0.25); }
+.ed-items button.on { border-color: var(--accent-2); background: rgba(227, 196, 126, 0.14); }
+.ed-foot { display: flex; flex-direction: column; gap: 8px; margin-top: auto; padding-top: 4px; }
+.ed-foot .btn { padding: 11px; }
+.ed-foot .btn-primary { margin-bottom: 4px; }
+.ed-help { position: absolute; bottom: 10px; left: 344px; right: 12px; text-align: center; font-size: 0.8rem; font-weight: 700; opacity: 0.9; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); }
+body.editing #shade { opacity: 0; }
+body.testing-course #hud .help::after { content: ' · Esc: zurück zum Editor'; }
+@media (max-width: 620px) { .ed-panel { width: auto; right: 12px; top: auto; max-height: 55vh; } .ed-help { display: none; } }

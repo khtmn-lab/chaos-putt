@@ -48,6 +48,14 @@ function dimpleTexture() {
   return t;
 }
 
+/** Strecken-Editor: Linksklicks und Mausbewegungen gehen an den Editor */
+export interface EditHooks {
+  /** true = Editor übernimmt das Ziehen (move/up folgen) */
+  down: (e: PointerEvent) => boolean;
+  move: (e: PointerEvent, dragging: boolean) => void;
+  up: (e: PointerEvent) => void;
+}
+
 export interface GameEvents {
   onStroke: (strokes: number) => void;
   onSunk: (strokes: number) => void;
@@ -172,6 +180,8 @@ export class Game {
     patchPreview: THREE.Object3D | null;
     onPlace: (p: { pos: Vec3; normal: Vec3; yaw: number }) => void } | null = null;
   private buildTarget = new THREE.Vector3();
+  /** Strecken-Editor aktiv */
+  private edit: EditHooks | null = null;
   private raycaster = new THREE.Raycaster();
   private mouse = new THREE.Vector2();
   private sun: THREE.DirectionalLight;
@@ -204,7 +214,7 @@ export class Game {
   private pitch = 0.5;
   /** Schussrichtung (nur beim Aufladen unabhängig von der Kamera) */
   private aimYaw = 0;
-  private drag: 'none' | 'look' | 'charge' = 'none';
+  private drag: 'none' | 'look' | 'charge' | 'edit' = 'none';
   private dragPointer = -1;
   paused = false;
   private camDist = 3.2;
@@ -389,7 +399,7 @@ export class Game {
       if (this.build.patchPreview) this.scene.remove(this.build.patchPreview);
     }
     this.build = null;
-    (this.scene.fog as THREE.Fog).far = FOG_FAR;
+    (this.scene.fog as THREE.Fog).far = this.edit ? 260 : FOG_FAR;
     this.collectAnims();
     if (!type) return;
     this.cancelCharge();
@@ -397,10 +407,77 @@ export class Game {
     this.scene.add(preview);
     this.build = { type, yaw: this.yaw, preview, valid: false, hit: null, patchKey: null, patchPreview: null, onPlace };
     this.collectAnims();
+    if (this.edit) return;
     this.buildTarget.copy(this.ballMesh.position);
     this.camDist = 14;
     this.pitch = 0.9;
     (this.scene.fog as THREE.Fog).far = 200;
+  }
+
+  // ---------- Strecken-Editor ----------
+
+  /** Editor-Modus an (Kamera frei, kein Ball) oder aus */
+  setEditMode(hooks: EditHooks | null) {
+    this.startBuild(null);
+    this.edit = hooks;
+    this.menuMode = false;
+    this.cancelCharge();
+    if (hooks) {
+      this.camDist = 28;
+      this.pitch = 1.0;
+    }
+    (this.scene.fog as THREE.Fog).far = hooks ? 260 : FOG_FAR;
+  }
+
+  get editing() {
+    return !!this.edit;
+  }
+
+  /** Böden und Strecken, auf denen Gegenstände stehen können */
+  get floorObjects(): THREE.Object3D[] {
+    return this.placeable;
+  }
+
+  /** Bahn im Editor anzeigen, ohne die Kamera zu verstellen */
+  editLoad(def: HoleDef) {
+    const keep = { yaw: this.yaw, pitch: this.pitch, dist: this.camDist };
+    this.loadHole(def);
+    Object.assign(this, { yaw: keep.yaw, pitch: keep.pitch, camDist: keep.dist });
+    this.ballMesh.visible = false;
+    this.aimArrow.visible = false;
+    this.ball.position.set(0, -50, 0);
+    this.sunk = true;
+    this.sinkAnim = 1;
+  }
+
+  /** Kamera auf einen Punkt richten (Editor) */
+  focus(p: Vec3, dist?: number, yaw?: number) {
+    this.buildTarget.set(...p);
+    if (dist !== undefined) this.camDist = dist;
+    if (yaw !== undefined) this.yaw = yaw;
+  }
+
+  get focusPoint(): Vec3 {
+    return [this.buildTarget.x, this.buildTarget.y, this.buildTarget.z];
+  }
+
+  /** Strahl von der Maus: Treffer auf Objekten (Standard: Strecke und Böden) */
+  pick(clientX: number, clientY: number, objects?: THREE.Object3D[]): THREE.Intersection | null {
+    this.setRay(clientX, clientY);
+    return this.raycaster.intersectObjects(objects ?? this.placeable, true)[0] ?? null;
+  }
+
+  /** Strahl von der Maus: Schnittpunkt mit einer waagrechten Ebene auf Höhe y */
+  pickPlane(clientX: number, clientY: number, y: number): THREE.Vector3 | null {
+    this.setRay(clientX, clientY);
+    const out = new THREE.Vector3();
+    return this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), out);
+  }
+
+  private setRay(clientX: number, clientY: number) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.mouse.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.mouse, this.camera);
   }
 
   get building() {
@@ -707,7 +784,7 @@ export class Game {
 
   /** Freecam an/aus */
   toggleFreecam() {
-    if (this.build || this.menuMode || !this.hole) return;
+    if (this.build || this.edit || this.menuMode || !this.hole) return;
     if (this.freecam) {
       this.freecam = null;
       this.camDist = 3.2;
@@ -759,6 +836,15 @@ export class Game {
         return;
       }
       if (this.drag !== 'none') return;
+      // Editor: Linksklick gehört dem Editor
+      if (this.edit && e.button === 0 && e.pointerType !== 'touch') {
+        if (this.edit.down(e)) {
+          el.setPointerCapture(e.pointerId);
+          this.dragPointer = e.pointerId;
+          this.drag = 'edit';
+        }
+        return;
+      }
 
       let mode: 'look' | 'charge' | null = null;
       if (e.pointerType === 'touch') {
@@ -779,7 +865,8 @@ export class Game {
     });
     el.addEventListener('pointermove', (e) => {
       if (this.build && this.drag !== 'look') this.updateBuildHit(e.clientX, e.clientY);
-      if (e.pointerId !== this.dragPointer || this.drag === 'none') return;
+      if (this.edit && !this.build && this.drag !== 'look') this.edit.move(e, this.drag === 'edit' && e.pointerId === this.dragPointer);
+      if (e.pointerId !== this.dragPointer || this.drag === 'none' || this.drag === 'edit') return;
       // Rechte Taste zusätzlich gedrückt (Akkord-Klick) → Aufladen abbrechen
       if (this.drag === 'charge' && e.pointerType === 'mouse' && e.buttons & 2) {
         this.cancelCharge();
@@ -801,6 +888,7 @@ export class Game {
       if (e.pointerId !== this.dragPointer) return;
       if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
       this.dragPointer = -1;
+      if (this.drag === 'edit') this.edit?.up(e);
       if (this.drag === 'charge' && this.power > 0.03 && this.canShoot()) this.shoot(this.power);
       this.drag = 'none';
       this.power = 0;
@@ -809,13 +897,14 @@ export class Game {
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
     el.addEventListener('wheel', (e) => {
-      const max = this.build || this.freecam ? 45 : 9;
+      const max = this.edit ? 90 : this.build || this.freecam ? 45 : 9;
       this.camDist = Math.max(1.5, Math.min(max, this.camDist * (1 + e.deltaY * 0.001)));
     });
     window.addEventListener('keydown', (e) => {
       this.keys.add(e.key.toLowerCase());
       this.idle = 0;
-      if (e.key.toLowerCase() === 'f' && !this.build && !this.paused) this.dropBanana();
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.key.toLowerCase() === 'f' && !this.build && !this.edit && !this.paused) this.dropBanana();
       if (e.key === ' ' && this.freecam) e.preventDefault();
       if (e.key.toLowerCase() === 'c' && !this.paused && !(e.target instanceof HTMLInputElement)) this.toggleFreecam();
       // Gegenstand drehen
@@ -911,13 +1000,13 @@ export class Game {
   private tick() {
     const dt = Math.min(this.clock.getDelta(), 0.05);
 
-    if ((this.build || this.freecam) && !this.paused) {
-      // Kamera frei über die Strecke bewegen (Bau-Phase und Freecam)
-      const target = this.build ? this.buildTarget : this.freecam!;
+    if ((this.build || this.freecam || this.edit) && !this.paused) {
+      // Kamera frei über die Strecke bewegen (Bau-Phase, Editor und Freecam)
+      const target = this.build || this.edit ? this.buildTarget : this.freecam!;
       const k = (n: string, m: string) => (this.keys.has(n) || this.keys.has(m) ? 1 : 0);
       const fwd = k('w', 'arrowup') - k('s', 'arrowdown');
       const side = k('d', 'arrowright') - k('a', 'arrowleft');
-      const speed = (6 + this.camDist) * dt * (this.keys.has('shift') && this.build ? 2 : 1);
+      const speed = (6 + this.camDist) * dt * (this.keys.has('shift') && (this.build || this.edit) ? 2 : 1);
       target.x += (-Math.sin(this.yaw) * fwd + Math.cos(this.yaw) * side) * speed;
       target.z += (-Math.cos(this.yaw) * fwd - Math.sin(this.yaw) * side) * speed;
       if (this.freecam) target.y += (k(' ', 'e') - k('shift', 'q')) * speed * 0.7;
@@ -935,6 +1024,18 @@ export class Game {
       const c = this.menuCenter;
       this.camera.position.set(c.x + Math.sin(this.menuAngle) * 15, 8, c.z + Math.cos(this.menuAngle) * 15);
       this.camera.lookAt(c.x, 0, c.z);
+      this.sky.position.copy(this.camera.position);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
+    if (this.edit) {
+      const t = now();
+      this.fx.update(dt);
+      for (const a of this.anims) a(t);
+      for (const a of this.holeAnims) a(t);
+      updateMovers(this.movers, t);
+      this.updateCamera(dt);
       this.sky.position.copy(this.camera.position);
       this.renderer.render(this.scene, this.camera);
       return;
@@ -1088,7 +1189,7 @@ export class Game {
   setPowerups(seed: number | null) {
     this.pickupGroup.clear();
     this.pickups = [];
-    if (seed === null || !this.tracks.length) return;
+    if (seed === null || !this.tracks.length || this.hole?.powerups === false) return;
     this.puSeed = seed;
     let idx = 0;
     const rnd = (k: number) => {
@@ -1691,7 +1792,7 @@ export class Game {
 
   private updateCamera(dt: number) {
     const ghost = this.spectateId ? this.ghosts.get(this.spectateId) : undefined;
-    const target = this.build ? this.buildTarget : this.freecam ? this.freecam : ghost && ghost.mesh.visible ? ghost.mesh.position : this.ballMesh.position;
+    const target = this.build || this.edit ? this.buildTarget : this.freecam ? this.freecam : ghost && ghost.mesh.visible ? ghost.mesh.position : this.ballMesh.position;
     const desired = new THREE.Vector3(
       target.x + Math.sin(this.yaw) * this.camDist * Math.cos(this.pitch),
       target.y + this.camDist * Math.sin(this.pitch) + 0.3,

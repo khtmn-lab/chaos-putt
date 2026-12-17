@@ -141,6 +141,8 @@ export interface HoleDef {
   timeLimit?: number;
   /** Maximale Schläge (Standard 10) */
   maxStrokes?: number;
+  /** Überraschungskisten auf der Strecke (Standard an) */
+  powerups?: boolean;
 }
 
 export interface CourseDef {
@@ -150,6 +152,8 @@ export interface CourseDef {
   holes: HoleDef[];
   /** Party-Modus: dieselbe Bahn wird mehrmals gespielt, vor jeder weiteren Runde platziert jeder einen Gegenstand */
   party?: { rounds: number };
+  /** Selbst gebaut (Strecken-Editor) */
+  custom?: boolean;
 }
 
 export type ItemType =

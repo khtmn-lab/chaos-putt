@@ -12,6 +12,19 @@ export const COURSES: Record<string, CourseDef> = {
 
 export const DEFAULT_COURSE = CLASSIC.id;
 
+/** Selbst gebaute Strecken (Strecken-Editor), Schlüssel = custom:<id> oder local:<id> */
+const CUSTOM = new Map<string, CourseDef>();
+
+export function registerCourse(c: CourseDef) {
+  CUSTOM.set(c.id, c);
+}
+
+export function hasCourse(id: string | undefined): boolean {
+  return !!id && (id in COURSES || CUSTOM.has(id));
+}
+
+export const isCustomId = (id: string | undefined) => !!id && (id.startsWith('custom:') || id.startsWith('local:'));
+
 export function getCourse(id: string | undefined): CourseDef {
-  return COURSES[id ?? DEFAULT_COURSE] ?? CLASSIC;
+  return COURSES[id ?? DEFAULT_COURSE] ?? CUSTOM.get(id ?? '') ?? CLASSIC;
 }

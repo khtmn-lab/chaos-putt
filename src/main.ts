@@ -1,7 +1,11 @@
 import { sfx } from './sound';
 import { music } from './music';
 import './style.css';
-import { COURSES, DEFAULT_COURSE, getCourse, type CourseDef } from './course';
+import { COURSES, DEFAULT_COURSE, getCourse, hasCourse, isCustomId, type CourseDef } from './course';
+import { Editor } from './editor/editor';
+import { CourseBrowser, fillCourseSelect } from './editor/courses';
+import { courseToDef, type CustomCourse } from './editor/format';
+import { countPlay, ensureCourse, loadLocal, publish, registerLocal, saveLocal } from './editor/store';
 import { CLASSIC } from './course/classic';
 import { applyItem, ITEMS, randomOffer } from './course/items';
 import type { ItemType, PlacedItem } from './course/types';
@@ -20,7 +24,7 @@ import {
 const COLORS = ['#ff4d6d', '#4dabff', '#ffd23f', '#5ee07a', '#c77dff', '#ff8c42', '#ffffff', '#3de0d0'];
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const SCREENS = ['home', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end'] as const;
+const SCREENS = ['home', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor'] as const;
 let paused = false;
 type Screen = (typeof SCREENS)[number];
 
@@ -40,8 +44,8 @@ const scores = new Map<string, number[]>();
 /** Aktueller Modus/Kurs */
 let course: CourseDef = getCourse(DEFAULT_COURSE);
 let COURSE = course.holes;
-function setCourse(id: string | undefined) {
-  course = getCourse(id);
+function setCourse(id: string | undefined, override?: CourseDef) {
+  course = override ?? getCourse(id);
   // Party-Modus: dieselbe Bahn mehrmals hintereinander
   COURSE = course.party ? Array.from({ length: course.party.rounds }, () => course.holes[0]) : course.holes;
 }
@@ -133,6 +137,79 @@ document.addEventListener('click', (e) => {
 });
 game.showcase(SHOWCASE);
 
+// ---------- Strecken-Editor und eigene Strecken ----------
+
+registerLocal();
+/** Testfahrt aus dem Editor läuft */
+let testing: { course: CustomCourse; hole: number } | null = null;
+
+const editor = new Editor(game, $('editor'), {
+  exit: () => {
+    game.showcase(SHOWCASE);
+    show('courses');
+    courseBrowser.show();
+  },
+  test: (c, hole) => testCourse(c, hole),
+  toast: (msg) => toast(msg, true),
+});
+
+const courseBrowser = new CourseBrowser($('courses'), {
+  back: () => show('home'),
+  edit: (c) => openEditor(c),
+  solo: (id) => playCustomSolo(id),
+  lobby: (id) => {
+    show('create');
+    $<HTMLInputElement>('lobby-name').value = `${myName()}s Lobby`;
+    selectMode('mode', 'mode-custom', id, true);
+  },
+  author: () => myName(),
+  toast: (msg) => toast(msg, true),
+});
+
+function openEditor(c: CustomCourse, hole = 0) {
+  leaveRoom();
+  show('editor');
+  editor.open(c, hole);
+}
+
+/** Bahn aus dem Editor allein ausprobieren */
+function testCourse(c: CustomCourse, hole: number) {
+  testing = { course: c, hole };
+  const def = courseToDef(c);
+  players = [me()];
+  startGame([myId], newSeed(), { ...def, holes: [def.holes[hole]], party: undefined });
+  toast('Testfahrt: Esc bringt dich zurück in den Editor', true);
+}
+
+function backToEditor() {
+  if (!testing) return;
+  const { course: c, hole } = testing;
+  testing = null;
+  inGame = false;
+  phase = 'play';
+  game.startBuild(null);
+  setSpectate(null);
+  show('editor');
+  editor.open(c, hole);
+}
+
+async function playCustomSolo(id: string) {
+  if (!requireName()) {
+    show('home');
+    return;
+  }
+  try {
+    await ensureCourse(id);
+  } catch (e) {
+    toast((e as Error).message, true);
+    return;
+  }
+  soloMode = id;
+  leaveRoom();
+  players = [me()];
+  startGame([myId]);
+}
+
 // ---------- Navigation ----------
 
 function show(screen: Screen) {
@@ -143,6 +220,8 @@ function show(screen: Screen) {
   }
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== screen);
   document.body.classList.toggle('playing', screen === 'hud');
+  document.body.classList.toggle('editing', screen === 'editor');
+  if (screen !== 'editor' && editor.isOpen) editor.close();
   music.play(screen === 'hud' ? 'game' : 'menu');
   if (screen === 'browse') watchDirectory();
 }
@@ -153,6 +232,8 @@ document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
     if (target !== 'home' && !requireName()) return;
     if (target === 'create') $<HTMLInputElement>('lobby-name').value = `${myName()}s Lobby`;
     show(target);
+    if (target === 'courses') courseBrowser.show();
+    if (target === 'create' || target === 'solo') refreshCustomSelects();
     if (target === 'code') $<HTMLInputElement>('code-input').focus();
   });
 });
@@ -224,7 +305,7 @@ function renderListings(list: LobbyListing[]) {
     li.innerHTML = `
       <div class="info">
         <div class="title">${escapeHtml(l.name)}</div>
-        <div class="meta">${escapeHtml(getCourse(l.mode).name)} &middot; Host: ${escapeHtml(l.host)} &middot; ${l.inGame ? 'Spiel läuft' : 'Wartet auf Spieler'}</div>
+        <div class="meta">${escapeHtml(hasCourse(l.mode) ? getCourse(l.mode).name : 'Eigene Strecke')} &middot; Host: ${escapeHtml(l.host)} &middot; ${l.inGame ? 'Spiel läuft' : 'Wartet auf Spieler'}</div>
       </div>
       <span class="count">${l.players}/${l.maxPlayers}</span>`;
     const btn = document.createElement('button');
@@ -254,25 +335,61 @@ function segmented(id: string): () => string {
 const getVisibility = segmented('visibility');
 const getMaxPlayers = segmented('max-players');
 
-// Modus-Auswahl (Lobby erstellen und Solo) aus der Kursliste aufbauen
-function renderModes(id: string) {
+// Modus-Auswahl (Lobby erstellen und Solo) aus der Kursliste aufbauen, dazu "Eigene Strecke" mit Auswahlliste
+function renderModes(id: string, selectId: string) {
   const box = $(id);
-  box.innerHTML = Object.values(COURSES)
-    .map(
-      (c, i) =>
-        `<button data-value="${c.id}" class="${i === 0 ? 'active' : ''}"><b>${escapeHtml(c.name)}</b><small>${escapeHtml(c.description)}</small></button>`,
-    )
-    .join('');
-  return segmented(id);
+  const select = $<HTMLSelectElement>(selectId);
+  box.innerHTML =
+    Object.values(COURSES)
+      .map(
+        (c, i) =>
+          `<button data-value="${c.id}" class="${i === 0 ? 'active' : ''}"><b>${escapeHtml(c.name)}</b><small>${escapeHtml(c.description)}</small></button>`,
+      )
+      .join('') + `<button data-value="custom"><b>Eigene Strecke</b><small>Selbst gebaut oder von Freunden geteilt</small></button>`;
+  box.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => (select.hidden = b.dataset.value !== 'custom')));
+  const get = segmented(id);
+  return () => (get() === 'custom' ? select.value : get());
 }
-const getMode = renderModes('mode');
-const getSoloMode = renderModes('solo-mode');
+const getMode = renderModes('mode', 'mode-custom');
+const getSoloMode = renderModes('solo-mode', 'solo-custom');
+
+function refreshCustomSelects() {
+  fillCourseSelect($<HTMLSelectElement>('mode-custom'), true);
+  fillCourseSelect($<HTMLSelectElement>('solo-custom'), false);
+}
+
+/** Eine eigene Strecke in der Modus-Auswahl vorauswählen */
+function selectMode(boxId: string, selectId: string, courseId: string, onlineOnly: boolean) {
+  const box = $(boxId);
+  box.querySelectorAll<HTMLElement>('button').forEach((b) => b.classList.toggle('active', b.dataset.value === 'custom'));
+  const select = $<HTMLSelectElement>(selectId);
+  select.hidden = false;
+  fillCourseSelect(select, onlineOnly, courseId);
+}
 let soloMode = DEFAULT_COURSE;
 
-$('create-confirm').onclick = () => {
+$('create-confirm').onclick = async () => {
+  let mode = getMode();
+  if (!mode) {
+    toast('Wähle eine Strecke aus', true);
+    return;
+  }
+  // Eigene Strecke mit neuen Änderungen: vorher online aktualisieren, damit alle dieselbe Version spielen
+  const local = loadLocal().find((c) => c.remoteId && `custom:${c.remoteId}` === mode);
+  if (local?.dirty) {
+    try {
+      await publish(local);
+      local.dirty = false;
+      saveLocal(local);
+      mode = `custom:${local.remoteId}`;
+    } catch (e) {
+      toast(`Strecke konnte nicht hochgeladen werden: ${(e as Error).message}`, true);
+      return;
+    }
+  }
   const meta: LobbyMeta = {
     name: $<HTMLInputElement>('lobby-name').value.trim() || `${myName()}s Lobby`,
-    mode: getMode(),
+    mode,
     isPublic: getVisibility() === 'public',
     maxPlayers: Number(getMaxPlayers()),
   };
@@ -433,6 +550,14 @@ function renderLobby() {
   }
   $('lobby-players').innerHTML = slots.join('');
 
+  if (meta?.mode && isCustomId(meta.mode) && !hasCourse(meta.mode)) {
+    $('course-summary').textContent = 'Strecke wird geladen …';
+    ensureCourse(meta.mode)
+      .then(() => renderLobby())
+      .catch((e) => ($('course-summary').textContent = `Strecke konnte nicht geladen werden: ${(e as Error).message}`));
+    $('start').hidden = true;
+    return;
+  }
   const c = getCourse(meta?.mode);
   const par = c.holes.reduce((a, h) => a + h.par, 0);
   $('course-summary').innerHTML = c.party
@@ -476,7 +601,16 @@ if (linkCode && onlineAvailable) {
 
 $('solo-start').onclick = () => {
   if (!requireName()) return;
-  soloMode = getSoloMode();
+  const mode = getSoloMode();
+  if (!mode) {
+    toast('Wähle eine Strecke aus', true);
+    return;
+  }
+  if (isCustomId(mode)) {
+    playCustomSolo(mode);
+    return;
+  }
+  soloMode = mode;
   leaveRoom();
   players = [me()];
   startGame([myId]);
@@ -492,7 +626,7 @@ function newSeed() {
   return crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
 }
 
-function startGame(ids: string[], seed = newSeed()) {
+async function startGame(ids: string[], seed = newSeed(), override?: CourseDef) {
   gameSeed = seed;
   participants = ids.length ? ids : [myId];
   if (!participants.includes(myId)) {
@@ -500,7 +634,18 @@ function startGame(ids: string[], seed = newSeed()) {
     $('lobby-hint').textContent = 'Eine Runde läuft gerade. Du bist bei der nächsten dabei.';
     return;
   }
-  setCourse(room ? room.meta?.mode : soloMode);
+  if (!override) testing = null;
+  const mode = room ? room.meta?.mode : soloMode;
+  if (!override && isCustomId(mode) && !hasCourse(mode)) {
+    try {
+      await ensureCourse(mode);
+    } catch (e) {
+      toast(`Strecke konnte nicht geladen werden: ${(e as Error).message}`, true);
+      return;
+    }
+  }
+  if (!override && mode && mode.startsWith('custom:') && (!room || room.isHost)) countPlay(mode);
+  setCourse(mode, override);
   inGame = true;
   publishListing();
   show('hud');
@@ -763,6 +908,10 @@ window.addEventListener('keydown', (e) => {
 });
 
 function finish() {
+  if (testing) {
+    backToEditor();
+    return;
+  }
   inGame = false;
   phase = 'play';
   game.startBuild(null);
@@ -846,12 +995,16 @@ function setPaused(p: boolean) {
   game.paused = p;
   if (p) game.cancelCharge();
   $('pause').classList.toggle('hidden', !p);
-  $('leave-game').textContent = room ? 'Lobby verlassen' : 'Zum Hauptmenü';
+  $('leave-game').textContent = testing ? 'Zurück zum Editor' : room ? 'Lobby verlassen' : 'Zum Hauptmenü';
 }
 
 $('menu-btn').onclick = () => setPaused(true);
 $('resume').onclick = () => setPaused(false);
 $('leave-game').onclick = () => {
+  if (testing) {
+    backToEditor();
+    return;
+  }
   leaveRoom();
   inGame = false;
   game.showcase(SHOWCASE);
@@ -860,6 +1013,10 @@ $('leave-game').onclick = () => {
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && inGame && !$('hud').classList.contains('hidden')) {
+    if (testing && !paused && !game.cancelCharge()) {
+      backToEditor();
+      return;
+    }
     if (paused) setPaused(false);
     else if (!game.cancelCharge()) setPaused(true);
     return;
@@ -870,7 +1027,15 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-if (!linkCode || !onlineAvailable) show('home');
+// Link auf eine geteilte Strecke (?course=<id>)
+const linkCourse = params.get('course');
+if (!linkCode || !onlineAvailable) {
+  if (linkCourse && /^[0-9a-f-]{36}$/i.test(linkCourse)) {
+    show('courses');
+    courseBrowser.show(linkCourse);
+    history.replaceState(null, '', location.pathname);
+  } else show('home');
+}
 
 // Entwickler-Hilfe: ?debug in der URL → in der Konsole cp.loadHole(2) usw.
 if (params.has('debug')) Object.assign(window, { cp: {
