@@ -28,6 +28,10 @@
           <span class="field-label">Ballfarbe</span>
           <div id="colors" class="colors"></div>
         </div>
+        <div class="field">
+          <span class="field-label">Ball-Design</span>
+          <div id="skins" class="skins"></div>
+        </div>
       </div>
 
       <div class="actions">
@@ -173,6 +177,12 @@
         </div>
       </div>
       <div id="wait-info" hidden></div>
+      <div id="replay" hidden>
+        <span class="field-label">Bester Schlag der Runde</span>
+        <span id="replay-name"></span>
+        <span id="replay-detail"></span>
+        <span class="replay-skip">Leertaste: überspringen</span>
+      </div>
       <div id="build" hidden>
         <div id="build-title" class="build-title"></div>
         <div id="build-offers" class="offers"></div>
@@ -236,6 +246,10 @@
     <!-- Rundenende -->
     <section id="end" class="screen sheet wide hidden">
       <div class="sheet-head"><h2>Runde vorbei</h2></div>
+      <div id="awards-wrap" hidden>
+        <span class="field-label">Ehrungen</span>
+        <div id="awards" class="awards"></div>
+      </div>
       <div id="end-board"></div>
       <div class="row">
         <button id="again" class="btn btn-primary">Nochmal</button>
