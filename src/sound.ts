@@ -66,48 +66,70 @@ class Sfx {
     else this.unlockHandlers.push(fn);
   }
 
-  // Dauerhaftes Rollgeräusch: sehr leises, weiches Rauschen, das im Takt der Ballumdrehung leicht pulsiert
-  private roll: { gain: GainNode; filter: BiquadFilterNode; lfo: OscillatorNode; depth: GainNode } | null = null;
+  // Dauerhaftes Rollgeräusch wie ein echter Ball auf dem Grün: ein tiefes, weiches Grummeln
+  // (braunes Rauschen) plus ein ganz leises Rascheln vom Untergrund. Kein periodisches Pulsieren,
+  // das klang wie ein Motor. Beide Schichten folgen nur dem Tempo, sanft ein- und ausgeblendet.
+  private roll: { rumble: GainNode; rumbleLp: BiquadFilterNode; grain: GainNode; grainBp: BiquadFilterNode } | null = null;
   setRoll(speed: number, surface: string | null) {
     const c = this.ctx;
     if (!c || !this.master || c.state !== 'running') return;
     if (!this.roll) {
-      const buf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
-      const d = buf.getChannelData(0);
-      // rosa Rauschen (Paul-Kellet-Näherung): weicher als weißes
-      let b0 = 0, b1 = 0, b2 = 0;
-      for (let i = 0; i < d.length; i++) {
+      const len = c.sampleRate * 3;
+      const brown = c.createBuffer(1, len, c.sampleRate);
+      const pink = c.createBuffer(1, len, c.sampleRate);
+      const bd = brown.getChannelData(0);
+      const pd = pink.getChannelData(0);
+      let last = 0, b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < len; i++) {
         const w = Math.random() * 2 - 1;
+        // braunes Rauschen: aufsummiert, dadurch fast nur Tiefen
+        last = (last + 0.02 * w) / 1.02;
+        bd[i] = last * 3.2;
         b0 = 0.99765 * b0 + w * 0.099046;
         b1 = 0.963 * b1 + w * 0.2965164;
         b2 = 0.57 * b2 + w * 1.0526913;
-        d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.11;
+        pd[i] = (b0 + b1 + b2 + w * 0.1848) * 0.11;
       }
-      const src = c.createBufferSource();
-      src.buffer = buf;
-      src.loop = true;
-      const filter = c.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.Q.value = 0.8;
-      const pulse = c.createGain();
-      pulse.gain.value = 0.7;
-      const lfo = c.createOscillator();
-      const depth = c.createGain();
-      depth.gain.value = 0.3;
-      lfo.connect(depth).connect(pulse.gain);
-      lfo.start();
-      const gain = c.createGain();
-      gain.gain.value = 0;
-      src.connect(filter).connect(pulse).connect(gain).connect(this.master);
-      src.start();
-      this.roll = { gain, filter, lfo, depth };
+      // Übergang am Schleifenende weich machen, sonst klickt es alle 3 Sekunden
+      const fade = Math.floor(c.sampleRate * 0.05);
+      for (const d of [bd, pd]) for (let i = 0; i < fade; i++) d[len - fade + i] = d[len - fade + i] * (1 - i / fade) + d[i] * (i / fade);
+      const loop = (buf: AudioBuffer) => {
+        const src = c.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        src.loopEnd = buf.duration - 0.05;
+        src.loopStart = 0.05;
+        src.start(0, Math.random() * 2);
+        return src;
+      };
+      const rumbleLp = c.createBiquadFilter();
+      rumbleLp.type = 'lowpass';
+      rumbleLp.Q.value = 0.3;
+      const rumble = c.createGain();
+      rumble.gain.value = 0;
+      loop(brown).connect(rumbleLp).connect(rumble).connect(this.master);
+      const grainBp = c.createBiquadFilter();
+      grainBp.type = 'bandpass';
+      grainBp.Q.value = 0.6;
+      const grain = c.createGain();
+      grain.gain.value = 0;
+      loop(pink).connect(grainBp).connect(grain).connect(this.master);
+      this.roll = { rumble, rumbleLp, grain, grainBp };
     }
-    const k = surface ? Math.min(1, speed / 8) : 0;
-    const center = surface === 'ice' || surface === 'oil' ? 1800 : surface === 'sand' || surface === 'sticky' ? 260 : 520;
-    this.roll.filter.frequency.setTargetAtTime(center * (0.8 + k * 0.5), c.currentTime, 0.08);
-    // Umdrehungen pro Sekunde des Balls (Radius 9 cm)
-    this.roll.lfo.frequency.setTargetAtTime(Math.max(0.5, speed / (2 * Math.PI * 0.09)), c.currentTime, 0.08);
-    this.roll.gain.gain.setTargetAtTime(k * k * 0.06 + k * 0.02, c.currentTime, 0.1);
+    const k = surface ? Math.min(1, speed / 7) : 0;
+    // Untergrund: Eis/Öl glatt und hell, Sand/Kleber dumpf und körnig, sonst Gras
+    const smooth = surface === 'ice' || surface === 'oil';
+    const soft = surface === 'sand' || surface === 'sticky';
+    const lp = (smooth ? 520 : soft ? 160 : 260) + k * (smooth ? 900 : 380);
+    const grainF = smooth ? 3200 : soft ? 900 : 1700;
+    const grainAmt = smooth ? 0.35 : soft ? 0.9 : 0.5;
+    const t = c.currentTime;
+    // weiche Kurve: leise Bälle fast unhörbar, schnelle deutlich, aber nie laut
+    const level = Math.pow(k, 1.4);
+    this.roll.rumbleLp.frequency.setTargetAtTime(lp, t, 0.1);
+    this.roll.grainBp.frequency.setTargetAtTime(grainF * (0.85 + k * 0.3), t, 0.1);
+    this.roll.rumble.gain.setTargetAtTime(level * 0.09, t, surface ? 0.08 : 0.05);
+    this.roll.grain.gain.setTargetAtTime(level * 0.012 * grainAmt, t, surface ? 0.08 : 0.05);
   }
 
   /** Abspielen; strength 0..1 skaliert die Lautstärke (z.B. nach Aufprall-Tempo) */
@@ -171,12 +193,16 @@ function noise(ctx: AudioContext, out: AudioNode, t: number, dur: number, peak: 
 const SOUNDS: Record<SoundName, Synth> = {
   // Schläger trifft Ball
   putt: (c, o, t, s) => {
-    tone(c, o, t, 'triangle', 900, 300, 0.07, 0.5 * s);
-    noise(c, o, t, 0.04, 0.25 * s, 'bandpass', 3000, 1500, 2);
+    // Putter trifft Ball: kurzes, trockenes "Tock" mit etwas Körper
+    noise(c, o, t, 0.035, 0.35 * s, 'bandpass', 2600, 1800, 1.4, 0.001);
+    tone(c, o, t, 'sine', 1150, 700, 0.04, 0.22 * s, 0.001);
+    tone(c, o, t, 'sine', 240, 150, 0.06, 0.25 * s, 0.002);
   },
   // Ball fällt ins Loch: Plopp und kleine Fanfare
   cup: (c, o, t) => {
-    tone(c, o, t, 'sine', 300, 120, 0.15, 0.6);
+    // Ball klappert in den Becher, dann eine kleine Fanfare
+    tone(c, o, t, 'sine', 260, 140, 0.12, 0.45);
+    [0, 0.07, 0.12, 0.155].forEach((d, i) => noise(c, o, t + d, 0.03, 0.22 / (i + 1), 'bandpass', 3200 - i * 300, 2200, 3, 0.001));
     [523, 659, 784, 1046].forEach((f, i) => tone(c, o, t + 0.15 + i * 0.09, 'square', f, f, 0.12, 0.12));
   },
   // Holzbande: kurzes, kräftiges Klopfen
