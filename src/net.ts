@@ -1,5 +1,6 @@
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import type { PlacedItem } from './course/types';
+import type { ShotRecord } from './game';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -20,6 +21,8 @@ export interface PlayerInfo {
   name: string;
   color: string;
   joinedAt: number;
+  /** Ball-Design, siehe src/skins.ts */
+  skin?: string;
   /** Nur beim Host gesetzt: Einstellungen der Lobby */
   lobby?: LobbyMeta;
 }
@@ -38,6 +41,15 @@ export interface BallState {
   p: [number, number, number];
   strokes: number;
 }
+
+export interface ShotMsg {
+  id: string;
+  hole: number;
+  shot: ShotRecord;
+}
+
+/** Zähler eines Spielers für die Ehrungen am Ende */
+export type Stats = Partial<Record<string, number>>;
 
 export interface ScoreMsg {
   id: string;
@@ -58,6 +70,11 @@ type Handlers = {
   onFinish: () => void;
   onBall: (s: BallState) => void;
   onScore: (s: ScoreMsg) => void;
+  /** Bester Schlag eines Spielers im Loch (für die Wiederholung) */
+  onShot?: (s: ShotMsg) => void;
+  /** Host startet die Wiederholung des besten Schlags */
+  onReplay?: (hole: number, id: string) => void;
+  onStats?: (id: string, stats: Stats) => void;
 };
 
 /** Ein Raum = ein Supabase-Realtime-Kanal mit Presence (wer ist da) und Broadcast (Bälle, Punkte). */
@@ -80,7 +97,7 @@ export class Room {
         const list: PlayerInfo[] = [];
         for (const metas of Object.values(state)) {
           const m = metas[0];
-          if (m) list.push({ id: m.id, name: m.name, color: m.color, joinedAt: m.joinedAt, lobby: m.lobby });
+          if (m) list.push({ id: m.id, name: m.name, color: m.color, skin: m.skin, joinedAt: m.joinedAt, lobby: m.lobby });
         }
         list.sort((a, b) => a.joinedAt - b.joinedAt);
         this.players = list;
@@ -94,7 +111,10 @@ export class Room {
       .on('broadcast', { event: 'hit' }, ({ payload }) => this.h.onHit?.(payload.target, payload.dv))
       .on('broadcast', { event: 'finish' }, () => this.h.onFinish())
       .on('broadcast', { event: 'ball' }, ({ payload }) => this.h.onBall(payload as BallState))
-      .on('broadcast', { event: 'score' }, ({ payload }) => this.h.onScore(payload as ScoreMsg));
+      .on('broadcast', { event: 'score' }, ({ payload }) => this.h.onScore(payload as ScoreMsg))
+      .on('broadcast', { event: 'shot' }, ({ payload }) => this.h.onShot?.(payload as ShotMsg))
+      .on('broadcast', { event: 'replay' }, ({ payload }) => this.h.onReplay?.(payload.hole, payload.id))
+      .on('broadcast', { event: 'stats' }, ({ payload }) => this.h.onStats?.(payload.id, payload.stats ?? {}));
   }
 
   join(): Promise<void> {
@@ -159,6 +179,24 @@ export class Room {
 
   sendScore(s: ScoreMsg) {
     this.channel.send({ type: 'broadcast', event: 'score', payload: s });
+  }
+
+  sendShot(s: ShotMsg) {
+    this.channel.send({ type: 'broadcast', event: 'shot', payload: s });
+  }
+
+  sendReplay(hole: number, id: string) {
+    this.channel.send({ type: 'broadcast', event: 'replay', payload: { hole, id } });
+  }
+
+  sendStats(id: string, stats: Stats) {
+    this.channel.send({ type: 'broadcast', event: 'stats', payload: { id, stats } });
+  }
+
+  /** Eigene Daten (z.B. neues Ball-Design) in der Lobby aktualisieren */
+  async updateMe(patch: Partial<PlayerInfo>) {
+    this.me = { ...this.me, ...patch };
+    await this.channel.track(this.me);
   }
 
   leave() {

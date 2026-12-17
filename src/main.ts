@@ -9,7 +9,9 @@ import { countPlay, ensureCourse, loadLocal, publish, registerLocal, saveLocal }
 import { CLASSIC } from './course/classic';
 import { applyItem, ITEMS, randomOffer } from './course/items';
 import type { ItemType, PlacedItem } from './course/types';
-import { Game, MAX_STROKES } from './game';
+import { Game, MAX_STROKES, REPLAY_MAX, type ShotRecord, type StatKey } from './game';
+import { computeAwards } from './awards';
+import { DEFAULT_SKIN, getSkin, SKINS, skinPreview } from './skins';
 import {
   getDirectory,
   onlineAvailable,
@@ -19,6 +21,7 @@ import {
   type LobbyListing,
   type LobbyMeta,
   type PlayerInfo,
+  type Stats,
 } from './net';
 
 const COLORS = ['#ff4d6d', '#4dabff', '#ffd23f', '#5ee07a', '#c77dff', '#ff8c42', '#ffffff', '#3de0d0'];
@@ -32,6 +35,7 @@ type Screen = (typeof SCREENS)[number];
 
 const myId = crypto.randomUUID();
 let myColor = localStorage.getItem('cp-color') ?? COLORS[Math.floor(Math.random() * COLORS.length)];
+let mySkin = getSkin(localStorage.getItem('cp-skin') ?? DEFAULT_SKIN).id as string;
 const nameInput = $<HTMLInputElement>('name');
 nameInput.value = localStorage.getItem('cp-name') ?? '';
 
@@ -71,6 +75,20 @@ let advancing = false;
 const liveStrokes = new Map<string, number>();
 let spectating: string | null = null;
 
+// ---------- Ehrungen und Wiederholungen ----------
+/** Zähler für die Ehrungen: eigene laufend, die der anderen kommen am Spielende */
+let myStats: Stats = {};
+const statsBy = new Map<string, Stats>();
+/** Beste Schläge aller Spieler im aktuellen Loch */
+const holeShots = new Map<string, ShotRecord>();
+let replayDone: (() => void) | null = null;
+
+function addStat(key: StatKey, amount = 1) {
+  if (!inGame) return;
+  if (key === 'longest') myStats[key] = Math.max(myStats[key] ?? 0, amount);
+  else myStats[key] = +((myStats[key] ?? 0) + amount).toFixed(2);
+}
+
 const game = new Game($('stage'), myColor, {
   onStroke: (n) => {
     myStrokes = n;
@@ -106,6 +124,7 @@ const game = new Game($('stage'), myColor, {
     el.textContent = `Gespiegelt (${n})`;
   },
   onFun: (text) => toast(text, true),
+  onStat: addStat,
 });
 
 /** Gegenstand entfernen (Mine nach dem Auslösen) */
@@ -185,6 +204,7 @@ function backToEditor() {
   if (!testing) return;
   const { course: c, hole } = testing;
   testing = null;
+  endReplay();
   inGame = false;
   phase = 'play';
   game.startBuild(null);
@@ -254,7 +274,7 @@ function requireName(): boolean {
 }
 
 function me(lobby?: LobbyMeta): PlayerInfo {
-  return { id: myId, name: myName(), color: myColor, joinedAt: Date.now(), lobby };
+  return { id: myId, name: myName(), color: myColor, skin: mySkin, joinedAt: Date.now(), lobby };
 }
 
 // ---------- Profil ----------
@@ -270,13 +290,35 @@ function renderColors() {
     b.onclick = () => {
       myColor = c;
       localStorage.setItem('cp-color', c);
-      game.setBallColor(c);
+      game.setBallColor(c, mySkin);
       renderColors();
+      renderSkins();
+      void room?.updateMe({ color: c });
     };
     box.appendChild(b);
   }
 }
 renderColors();
+
+function renderSkins() {
+  const box = $('skins');
+  box.innerHTML = '';
+  for (const skin of SKINS) {
+    const b = document.createElement('button');
+    b.className = 'skin' + (skin.id === mySkin ? ' active' : '');
+    b.innerHTML = `<img alt="" src="${skinPreview(skin.id, myColor)}"><small>${skin.name}</small>`;
+    b.title = skin.name;
+    b.onclick = () => {
+      mySkin = skin.id;
+      localStorage.setItem('cp-skin', skin.id);
+      game.setBallColor(myColor, mySkin);
+      renderSkins();
+      void room?.updateMe({ skin: mySkin });
+    };
+    box.appendChild(b);
+  }
+}
+renderSkins();
 
 if (!onlineAvailable) {
   document.querySelectorAll<HTMLElement>('.online-only').forEach((el) => (el.hidden = true));
@@ -454,10 +496,20 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
       if (!p) return;
       liveStrokes.set(s.id, s.strokes);
       const done = scores.get(s.id)?.[s.hole] != null;
-      game.setGhost(s.id, p.color, inGame && s.hole === holeIndex && !done ? s.p : null);
+      game.setGhost(s.id, p.color, inGame && s.hole === holeIndex && !done ? s.p : null, p.skin);
       if (spectating === s.id) renderSpectate();
     },
     onScore: (s) => setScore(s.id, s.hole, s.strokes),
+    onShot: (s) => {
+      if (inGame && s.hole === holeIndex && s.shot?.path?.length) holeShots.set(s.id, s.shot);
+    },
+    onReplay: (hole, id) => {
+      if (inGame && hole === holeIndex) showReplay(id);
+    },
+    onStats: (id, st) => {
+      statsBy.set(id, st);
+      if (!inGame) renderAwards();
+    },
   });
   try {
     await r.join();
@@ -651,8 +703,10 @@ async function startGame(ids: string[], seed = newSeed(), override?: CourseDef) 
   show('hud');
   scores.clear();
   liveStrokes.clear();
+  myStats = {};
+  statsBy.clear();
   items = [];
-  game.setBallColor(myColor);
+  game.setBallColor(myColor, mySkin);
   beginHole(0);
 }
 
@@ -682,6 +736,7 @@ function advance(next: number) {
 
 function beginBuild(round: number) {
   if (round > holeIndex) fillMissing(holeIndex);
+  endReplay();
   phase = 'build';
   buildRound = round;
   buildStartedAt = performance.now();
@@ -745,6 +800,8 @@ function renderBuild() {
 
 function beginHole(i: number) {
   if (inGame && i > holeIndex) fillMissing(holeIndex);
+  endReplay();
+  holeShots.clear();
   phase = 'play';
   game.startBuild(null);
   document.body.classList.remove('building');
@@ -775,12 +832,23 @@ function holeDone(strokes: number, timeout = false) {
   const par = COURSE[holeIndex].par;
   setScore(myId, holeIndex, strokes);
   room?.sendScore({ id: myId, hole: holeIndex, strokes });
+  const best = game.getBestShot();
+  if (best) {
+    holeShots.set(myId, best);
+    room?.sendShot({ id: myId, hole: holeIndex, shot: best });
+  }
   toast(timeout ? 'Zeit abgelaufen' : strokes === 1 ? 'Hole in One!' : strokes >= holeMax() ? 'Zu viele Schläge' : scoreName(strokes - par));
   if (!isMulti()) {
-    setTimeout(() => {
-      if (!inGame) return;
+    const hole = holeIndex;
+    const next = () => {
+      if (!inGame || holeIndex !== hole) return;
       if (holeIndex + 1 < COURSE.length) advance(holeIndex + 1);
       else finish();
+    };
+    setTimeout(() => {
+      if (!inGame || holeIndex !== hole) return;
+      // Testfahrt aus dem Editor: ohne Wiederholung direkt zurück
+      if (testing || !showReplay(myId, next)) next();
     }, 1800);
     return;
   }
@@ -832,8 +900,9 @@ setInterval(() => {
     // Sicherheitsnetz, falls jemand hängt: kurz nach Ablauf der Zeit trotzdem weiter
     if (allDone || elapsed > holeTime() + 8) {
       advancing = true;
-      setTimeout(() => {
-        if (!inGame || !room) return;
+      const hole = holeIndex;
+      const next = () => {
+        if (!inGame || !room || holeIndex !== hole) return;
         if (holeIndex + 1 < COURSE.length) {
           advance(holeIndex + 1);
         } else {
@@ -841,7 +910,16 @@ setInterval(() => {
           fillMissing(holeIndex);
           finish();
         }
-      }, 2500);
+      };
+      setTimeout(() => {
+        if (!inGame || !room || holeIndex !== hole) return;
+        // Erst die Wiederholung des besten Schlags für alle, dann weiter
+        const bestId = bestShotOwner();
+        if (!bestId) return next();
+        room.sendReplay(hole, bestId);
+        showReplay(bestId);
+        setTimeout(next, replayLength(holeShots.get(bestId)!) * 1000 + 600);
+      }, 2000);
     }
   }
 }, 250);
@@ -921,7 +999,96 @@ function finish() {
   if (room) saveRound(room.code, myName(), mine);
   show('end');
   renderBoard();
+  statsBy.set(myId, myStats);
+  room?.sendStats(myId, myStats);
+  renderAwards();
   $('again').hidden = !!room && !room.isHost;
+}
+
+// ---------- Wiederholung des besten Schlags ----------
+
+/** Wer hat im aktuellen Loch den besten Schlag? */
+function bestShotOwner(): string | null {
+  let best: string | null = null;
+  for (const [id, shot] of holeShots) if (!best || shot.score > holeShots.get(best)!.score) best = id;
+  return best;
+}
+
+/** Dauer der Wiederholung in Sekunden (wie in Game.playReplay) */
+function replayLength(shot: ShotRecord) {
+  return 0.6 + Math.min(REPLAY_MAX, (shot.path.length / 3) * shot.dt) + 1.6;
+}
+
+function describeShot(shot: ShotRecord) {
+  const parts: string[] = [];
+  const m = (v: number) => v.toLocaleString('de-DE', { maximumFractionDigits: 1 });
+  if (shot.sunk && shot.stroke === 1) parts.push('Hole in One');
+  else if (shot.sunk) parts.push(`Eingelocht aus ${m(shot.from)} m`);
+  else parts.push(`${m(shot.length)} m weit`);
+  if (shot.walls) parts.push(shot.walls === 1 ? '1 Bande' : `${shot.walls} Banden`);
+  if (shot.air >= 0.5) parts.push(`${m(shot.air)} s in der Luft`);
+  return parts.join(' · ');
+}
+
+/** Wiederholung zeigen; onDone wird nach dem Ende oder beim Überspringen gerufen */
+function showReplay(id: string, onDone?: () => void): boolean {
+  const shot = holeShots.get(id);
+  const p = players.find((x) => x.id === id) ?? (id === myId ? me() : undefined);
+  if (!shot || !p) return false;
+  endReplay();
+  setSpectate(null);
+  $('wait-info').hidden = true;
+  $('replay-name').innerHTML = `<span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}`;
+  $('replay-detail').textContent = describeShot(shot);
+  $('replay').hidden = false;
+  document.body.classList.add('replaying');
+  replayDone = onDone ?? null;
+  game.playReplay(shot, p.color, p.skin, () => {
+    $('replay').hidden = true;
+    document.body.classList.remove('replaying');
+    const fn = replayDone;
+    replayDone = null;
+    fn?.();
+  });
+  return true;
+}
+
+function endReplay() {
+  replayDone = null;
+  game.stopReplay();
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === ' ' && game.replaying && !paused) {
+    e.preventDefault();
+    game.stopReplay();
+  }
+});
+
+// ---------- Ehrungen ----------
+
+function renderAwards() {
+  const ids = participants.length ? participants : [myId];
+  const list = ids.map((id) => players.find((p) => p.id === id) ?? (id === myId ? me() : null)).filter((p): p is PlayerInfo => !!p);
+  const awards = computeAwards(list, scores, statsBy, COURSE);
+  // Sieger zuerst: wenigste Schläge insgesamt (nur mit mehreren Spielern)
+  const cards: { title: string; detail: string; winners: PlayerInfo[]; champion?: boolean }[] = [];
+  if (list.length > 1) {
+    const totals = list.map((p) => ({ p, t: (scores.get(p.id) ?? []).reduce((a, b) => a + (b ?? 0), 0) }));
+    const min = Math.min(...totals.map((x) => x.t));
+    cards.push({ title: 'Turniersieger', detail: `${min} Schläge insgesamt`, winners: totals.filter((x) => x.t === min).map((x) => x.p), champion: true });
+  }
+  cards.push(...awards);
+  $('awards-wrap').hidden = cards.length === 0;
+  $('awards').innerHTML = cards
+    .map(
+      (a, i) => `<div class="award${a.champion ? ' champion' : ''}" style="animation-delay:${i * 0.12}s">
+        <span class="award-title">${escapeHtml(a.title)}</span>
+        <span class="award-names">${a.winners.map((w) => `<span><span class="dot" style="background:${w.color}"></span>${escapeHtml(w.name)}</span>`).join('')}</span>
+        <span class="award-detail">${escapeHtml(a.detail)}</span>
+      </div>`,
+    )
+    .join('');
 }
 
 $('again').onclick = () => {
@@ -1001,6 +1168,7 @@ function setPaused(p: boolean) {
 $('menu-btn').onclick = () => setPaused(true);
 $('resume').onclick = () => setPaused(false);
 $('leave-game').onclick = () => {
+  endReplay();
   if (testing) {
     backToEditor();
     return;
@@ -1044,6 +1212,9 @@ if (params.has('debug')) Object.assign(window, { cp: {
       sfx,
       game,
       holeDone,
+      replay: showReplay,
+      stat: addStat,
+      finish,
       state: () => ({ holeIndex, myDone, spectating, participants, phase, items: items.length }),
       place: (type: ItemType, pos: [number, number, number]) => {
         pickItem(type);
