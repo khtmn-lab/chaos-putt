@@ -94,6 +94,45 @@ MAT.sway.onBeforeCompile = (s) => {
   );
 };
 
+/** Zähflüssige Lava: dunkle Krustenschollen auf heller Glut */
+function lava(m: THREE.Material) {
+  m.onBeforeCompile = (s) => {
+    s.uniforms.wind = wind;
+    s.vertexShader = `varying vec2 vGround;\n${s.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position.xz;');
+    s.fragmentShader = `uniform float wind;\nvarying vec2 vGround;\n${s.fragmentShader}`.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      {
+        vec2 q = vGround * 1.5;
+        for (int i = 0; i < 3; i++) q += 0.6 * sin(q.yx * 1.3 + vec2(wind * 0.16, -wind * 0.12) + float(i) * 2.1);
+        float net = 1.0 - min(abs(sin(q.x)), abs(sin(q.y)));
+        diffuseColor.rgb = mix(vec3(0.1, 0.025, 0.02), diffuseColor.rgb, smoothstep(0.3, 0.75, net));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.72, 0.2), smoothstep(0.82, 1.0, net));
+      }`,
+    );
+  };
+  m.customProgramCacheKey = () => 'lava';
+}
+
+/** Tanzendes Lichtnetz auf dem Meeresboden */
+function caustics(m: THREE.Material) {
+  m.onBeforeCompile = (s) => {
+    s.uniforms.wind = wind;
+    s.vertexShader = `varying vec2 vGround;\n${s.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position.xz;');
+    s.fragmentShader = `uniform float wind;\nvarying vec2 vGround;\n${s.fragmentShader}`.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      {
+        vec2 q = vGround * 1.1;
+        for (int i = 0; i < 3; i++) q += 0.55 * sin(q.yx * 1.6 + vec2(wind * 0.5, -wind * 0.4) + float(i) * 1.7);
+        float net = 1.0 - min(abs(sin(q.x)), abs(sin(q.y)));
+        diffuseColor.rgb *= 0.94 + 0.3 * pow(net, 6.0);
+      }`,
+    );
+  };
+  m.customProgramCacheKey = () => 'caustics';
+}
+
 /** Kantenlänge der Kacheln, in die Pflanzen aufgeteilt werden (nur sichtbare werden gezeichnet) */
 const TILE = 64;
 
@@ -151,12 +190,19 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
   const terrain = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  if (theme.underwater) caustics(terrain.material);
   terrain.receiveShadow = true;
   group.add(terrain);
   owned.push(geo, terrain.material);
 
   const waterMat = (color: number, opacity: number) => {
     const m = new THREE.MeshPhongMaterial({ color, transparent: opacity < 1, opacity, shininess: 90, specular: 0x99aabb });
+    owned.push(m);
+    return m;
+  };
+  const lavaMat = (color: number) => {
+    const m = new THREE.MeshBasicMaterial({ color });
+    lava(m);
     owned.push(m);
     return m;
   };
@@ -264,7 +310,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
         const x = s.x + Math.cos(k * 0.524) * r * 1.2, z = s.z + Math.sin(k * 0.524) * r * 1.2;
         y = Math.max(y, heightAt(x, z, clearance(x, z)));
       }
-      const water = new THREE.Mesh(g, waterMat(pond.water, 1));
+      const water = new THREE.Mesh(g, pond.glow ? lavaMat(pond.water) : waterMat(pond.water, 1));
       water.position.set(s.x, y + 0.05, s.z);
       water.receiveShadow = true;
       group.add(water);
@@ -300,6 +346,45 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     }
   }
 
+  // Schwärme kreisen neben der Bahn, nie darüber
+  const swim: ((t: number) => void)[] = [];
+  for (const w of light ? [] : theme.swimmers ?? []) {
+    const model = prop(w.kind);
+    const fish: { x: number; y: number; z: number; r: number; a: number; s: number; v: number }[] = [];
+    for (let i = 0; i < w.groups; i++) {
+      const s = findSpot(5, 13, 0);
+      if (!s) continue;
+      const r = Math.min(4, s.d - 2), y = heightAt(s.x, s.z, s.d) + w.height[0] + rand() * (w.height[1] - w.height[0]);
+      const a = rand() * 6, v = (w.speed / r) * (rand() < 0.5 ? -1 : 1);
+      for (let k = 0; k < w.size; k++)
+        fish.push({ x: s.x, y: y + (rand() - 0.5) * 1.1, z: s.z, r: r + (rand() - 0.5) * 1.3, a: a + (w.size > 4 ? k * 0.13 : k * 2.1) + rand() * 0.12, s: 1 + rand() * 0.6, v });
+    }
+    model.variants.forEach((g, vi) => {
+      const mine = fish.filter((_, i) => i % model.variants.length === vi);
+      if (!mine.length) return;
+      const meshes = [new THREE.InstancedMesh(g, MAT.still, mine.length), ...(model.glow ? [new THREE.InstancedMesh(model.glow, MAT.glow, mine.length)] : [])];
+      for (const m of meshes) {
+        m.frustumCulled = false;
+        // MAT.still und MAT.glow rechnen mit einer Farbe je Stück
+        mine.forEach((_, i) => m.setColorAt(i, new THREE.Color(1, 1, 1)));
+        group.add(m);
+        owned.push(m);
+      }
+      const m4 = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+      swim.push((t) => {
+        mine.forEach((f, i) => {
+          const a = f.a + t * f.v;
+          p.set(f.x + Math.cos(a) * f.r, f.y + Math.sin(t * 0.8 + i * 1.9) * 0.18, f.z + Math.sin(a) * f.r);
+          q.setFromAxisAngle(up, -a + (f.v > 0 ? 0 : Math.PI) + Math.sin(t * 6 + i) * 0.09);
+          m4.compose(p, q, sc.setScalar(f.s));
+          for (const m of meshes) m.setMatrixAt(i, m4);
+        });
+        for (const m of meshes) m.instanceMatrix.needsUpdate = true;
+      });
+    });
+  }
+  for (const f of swim) f(0);
+
   /** Raster ablaufen: pro Zelle eigener Zufall, dadurch bleibt der Wald beim Umbauen der Strecke stehen */
   const scatter = (cell: number, salt: number, maxD: number, fn: (x: number, z: number, d: number, r: () => number) => void) => {
     const m = Math.min(extent - 4, Math.max(size.x, size.y) / 2 + maxD + cell);
@@ -325,10 +410,10 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     const [dense, sparse] = theme.forest;
     const p = (sparse + (dense - sparse) * woods(x, z)) * smooth(d, 3, 9) * (1 - 0.45 * smooth(d, 45, 90));
     if (r() > p || !isFree(x, z, 1.1) || !dry(heightAt(x, z, d))) return;
-    put(choose(theme.trees, r), x, z, d, (d < 9 ? 0.7 : 0.85) + r() * 0.5, r);
+    put(choose(theme.trees, r), x, z, d, ((d < 9 ? 0.7 : 0.85) + r() * 0.5) * (theme.treeScale ?? 1), r);
   });
   // Unterholz
-  scatter(2.3, 2, light ? 20 : 45, (x, z, d, r) => {
+  scatter(theme.underwater ? 2 : 2.3, 2, light ? 20 : 45, (x, z, d, r) => {
     if (d < 1.6 || r() > 0.34 * thin * (1 - 0.6 * smooth(d, 14, 40)) || !isFree(x, z, 0.7) || !dry(heightAt(x, z, d))) return;
     put(choose(theme.under, r), x, z, d, 0.65 + r() * 0.65, r);
   });
@@ -366,6 +451,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     update: (t) => {
       wind.value = t % 10000;
       for (const s of spins) s.o.rotation.z = -(t * s.speed) % (Math.PI * 2);
+      for (const f of swim) f(wind.value);
       // leichte Dünung
       if (sea) sea.position.y = GROUND_Y + SEA + Math.sin(t * 0.7) * 0.05;
     },

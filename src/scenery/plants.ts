@@ -56,11 +56,11 @@ function birch(dark: number, light: number, detail: number): Geo {
   return join(parts);
 }
 
-function bareTree(snow: boolean): Geo {
-  const p = [part(tube([[0, -0.2, 0], [0.05, 1.1, 0], [-0.05, 2.1, 0.05], [0.05, 3.2, 0]], 0.17, 0.04), 0x4a3a30, 0x7d6857)];
+function bareTree(snow: boolean, [t0, t1, b0, b1] = [0x4a3a30, 0x7d6857, 0x5b483b, snow ? 0xdce6ec : 0x8c7564]): Geo {
+  const p = [part(tube([[0, -0.2, 0], [0.05, 1.1, 0], [-0.05, 2.1, 0.05], [0.05, 3.2, 0]], 0.17, 0.04), t0, t1)];
   for (let i = 0; i < 6; i++) {
     const a = i * 2.4, y = 1.1 + i * 0.28, l = 1.15 - i * 0.12;
-    p.push(part(tube([[0, y, 0], [Math.cos(a) * l * 0.6, y + 0.4, Math.sin(a) * l * 0.6], [Math.cos(a) * l, y + 1, Math.sin(a) * l]], 0.06, 0.02, 4), 0x5b483b, snow ? 0xdce6ec : 0x8c7564));
+    p.push(part(tube([[0, y, 0], [Math.cos(a) * l * 0.6, y + 0.4, Math.sin(a) * l * 0.6], [Math.cos(a) * l, y + 1, Math.sin(a) * l]], 0.06, 0.02, 4), b0, b1));
   }
   return join(p);
 }
@@ -243,6 +243,136 @@ const glowStems = join([[0, 0, 1], [0.24, 0.12, 0.7], [-0.17, 0.2, 0.55]].map(([
 const presents = join([[0, 0, 0.34, 0xc8413b, 0xf4e7c4], [0.38, 0.1, 0.26, 0x2f7d56, 0xf4e7c4], [-0.3, 0.2, 0.22, 0x3b6fb0, 0xe9c35a]].map(([x, z, s, c, r]) => join(part(box(s, s * 0.85, s, x, 0, z), c), part(box(s * 1.02, s * 0.87, s * 0.18, x, 0, z), r), part(box(s * 0.18, s * 0.87, s * 1.02, x, 0, z), r), part(blob(s * 0.16, x, s * 0.92, z, 0, 0), r))));
 const beehive = join(part(box(0.09, 0.5, 0.09, -0.2, -0.1, 0), BARK), part(box(0.09, 0.5, 0.09, 0.2, -0.1, 0), BARK), part(box(0.62, 0.3, 0.5, 0, 0.38, 0), 0xe8c25a), part(box(0.62, 0.28, 0.5, 0, 0.69, 0), 0xf4ead0), part(box(0.3, 0.04, 0.03, 0, 0.46, 0.25), 0x3a2f28), part(roof(0.78, 0.2, 0.62, 0.97), 0x5f7f8e));
 
+// ---------- Vulkan ----------
+const ASH = 0x2b272c, ASH_LIGHT = 0x5d5459;
+/** Sechseckige Basaltsäulen, zur Mitte hin höher */
+const basalt = (n: number, h: number, seed: number) =>
+  join(
+    Array.from({ length: n }, (_, i) => {
+      const a = i * 2.4 + seed, r = 0.3 * Math.sqrt(i), k = h * (1 - i / (n * 1.25)) * (0.82 + ((i * 7 + seed) % 5) * 0.08);
+      return [part(cyl(0.27, 0.29, k, Math.cos(a) * r * 1.6, -0.2, Math.sin(a) * r * 1.6, 6), ASH, ASH_LIGHT), part(cyl(0.25, 0.27, 0.05, Math.cos(a) * r * 1.6, k - 0.2, Math.sin(a) * r * 1.6, 6), 0x7a6f72)];
+    }).flat(),
+  );
+/** Dunkle Schollen, dazwischen leuchtet der Kern */
+const lavaRock = join([0, 1, 2, 3, 4, 5, 6].map((i) => { const a = i * 0.898; return part(blob(0.23, Math.cos(a) * 0.36, 0.14 + (i % 2) * 0.1, Math.sin(a) * 0.36, 0, 0.3, 0.95), ASH, ASH_LIGHT); }), part(blob(0.24, 0.02, 0.4, 0, 0, 0.3, 0.7), ASH, 0x6a5e62));
+const lavaCore = part(blob(0.43, 0, 0.14, 0, 1, 0.08, 0.8), 0xff3d0c, 0xff8a24);
+const obsidian = join([[0, 0, 1.5, 0.05], [0.24, 0.08, 0.95, -0.4], [-0.22, 0.1, 0.8, 0.42], [0.06, -0.22, 0.65, -0.15]].map(([x, z, h, t]) => part(new THREE.ConeGeometry(0.2, h, 5).rotateY(x * 9).translate(0, h / 2 - 0.1, 0).rotateZ(t).translate(x, 0, z), 0x1b1822, 0x6b5f86)));
+const flame = (x: number, y: number, z: number, s: number) => join(part(cone(0.15 * s, 0.55 * s, x, y, z, 6), 0xff5a1c, 0xffc24a), part(cone(0.09 * s, 0.38 * s, x + 0.1 * s, y, z + 0.05 * s, 5), 0xff8a2a, 0xffe08a), part(cone(0.08 * s, 0.34 * s, x - 0.1 * s, y, z - 0.03 * s, 5), 0xff7a22, 0xffd46a));
+const brazier = join([0, 1, 2].map((i) => part(tube([[Math.cos(i * 2.094) * 0.3, -0.05, Math.sin(i * 2.094) * 0.3], [Math.cos(i * 2.094) * 0.07, 0.6, Math.sin(i * 2.094) * 0.07], [Math.cos(i * 2.094) * 0.24, 1.0, Math.sin(i * 2.094) * 0.24]], 0.03, 0.03, 5), 0x26252a, 0x4a474d)), part(cyl(0.34, 0.16, 0.22, 0, 0.82, 0, 9), 0x2b2a30, 0x55525a), part(new THREE.TorusGeometry(0.34, 0.03, 5, 12).rotateX(Math.PI / 2).translate(0, 1.04, 0), 0x8a5a34));
+const mineCart = join(
+  part(new THREE.CylinderGeometry(0.72, 0.5, 0.62, 4).rotateY(Math.PI / 4).scale(1.1, 1, 0.8).translate(0, 0.62, 0), 0x5a3f34, 0x7d5a45),
+  part(new THREE.TorusGeometry(0.72, 0.035, 4, 4).rotateX(Math.PI / 2).rotateY(Math.PI / 4).scale(1.1, 1, 0.8).translate(0, 0.94, 0), 0x3a393f),
+  [[-0.32, 0.3], [0.32, 0.3], [-0.32, -0.3], [0.32, -0.3]].map(([x, z]) => part(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 10).rotateX(Math.PI / 2).translate(x, 0.17, z), 0x3a393f)),
+  [-0.3, 0.3].map((z) => part(box(2.2, 0.05, 0.05, 0, 0, z), 0x6a666c)),
+  [-0.8, -0.3, 0.2, 0.7].map((x) => part(box(0.14, 0.04, 0.95, x, -0.02, 0), 0x4a352b)),
+  [[-0.25, 0.1], [0.2, -0.1], [0.05, 0.18]].map(([x, z]) => part(blob(0.22, x, 0.92, z, 0, 0.3), ASH, ASH_LIGHT)),
+);
+const cartGlow = join([[0.32, 0.12], [-0.05, -0.15], [-0.36, -0.08]].map(([x, z]) => part(blob(0.15, x, 0.97, z, 0, 0.3), 0xff5a1c, 0xffb33a)));
+
+// ---------- Korallenriff ----------
+/** Seetang: gewellte Bänder an einem Stiel */
+function kelp(h: number, n: number, dark: number, light: number): Geo {
+  const p: Geo[] = [];
+  for (let s = 0; s < n; s++) {
+    const a = s * 2.4, bx = Math.cos(a) * 0.22, bz = Math.sin(a) * 0.22, k = h * (1 - s * 0.13);
+    const at = (t: number): [number, number, number] => [bx * (1 + t) + Math.sin(t * 5 + s * 2) * 0.16, t * k - 0.1, bz * (1 + t) + Math.cos(t * 4 + s) * 0.16];
+    p.push(part(tube([at(0), at(0.25), at(0.5), at(0.75), at(1)], 0.045, 0.02, 4), dark, light));
+    const tri: number[] = [];
+    const m = Math.round(k * 3.4);
+    for (let i = 1; i <= m; i++) {
+      const [x, y, z] = at(i / m), d = i * 2.3 + s, L = 1.05 * (1 - (i / m) * 0.45), cx = Math.cos(d), cz = Math.sin(d);
+      const q = (l: number, w: number, dy: number) => [x + cx * l * L - cz * w, y + dy, z + cz * l * L + cx * w];
+      tri.push(...q(0, 0, 0), ...q(0.45, 0.17, 0.22), ...q(0.45, -0.17, 0.22), ...q(0.45, 0.17, 0.22), ...q(1, 0, 0.12), ...q(0.45, -0.17, 0.22));
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(tri, 3));
+    p.push(part(g, dark, light));
+  }
+  return join(p);
+}
+/** Geweihkoralle: verzweigte Äste mit hellen Spitzen */
+function staghorn(dark: number, light: number, n: number, depth: number): Geo {
+  const p: Geo[] = [part(blob(0.34, 0, 0.02, 0, 0, 0.2, 0.6), dark)];
+  const grow = (x: number, y: number, z: number, a: number, tilt: number, len: number, r: number, d: number) => {
+    const X = x + Math.cos(a) * Math.sin(tilt) * len, Y = y + Math.cos(tilt) * len, Z = z + Math.sin(a) * Math.sin(tilt) * len;
+    p.push(part(tube([[x, y, z], [X, Y, Z]], r, r * 0.72, 5), dark, light));
+    if (d === 0) p.push(part(blob(r * 0.95, X, Y, Z, 0, 0), light));
+    else for (const s of [-1, 1]) grow(X, Y, Z, a + s * 0.75, tilt * 0.7 + 0.12 * s + 0.1, len * 0.74, r * 0.74, d - 1);
+  };
+  for (let i = 0; i < n; i++) grow(Math.cos(i * 2.4) * 0.12, 0, Math.sin(i * 2.4) * 0.12, i * 2.4, i === 0 ? 0.12 : 0.62, 0.72, 0.12, depth);
+  return join(p);
+}
+const tableCoral = (dark: number, light: number) =>
+  join([[0, 0, 0.95, 1.15], [0.5, 0.35, 0.55, 0.7], [-0.45, 0.4, 1.35, 0.62]].map(([x, z, h, r]) => [part(cyl(0.13, 0.22, h, x, -0.1, z, 6), dark), part(cyl(r, r * 0.3, 0.24, x, h - 0.12, z, 11), dark, light), part(cyl(r * 0.94, r, 0.05, x, h + 0.12, z, 11), light)]).flat());
+const tubeSponge = (dark: number, light: number, inner: number) =>
+  join([[0, 0, 1.5, 0], [0.3, 0.12, 1.05, -0.2], [-0.27, 0.12, 1.2, 0.18], [0.06, -0.3, 0.8, 0.05], [0.02, 0.34, 0.6, 0]].map(([x, z, h, t]) => [part(new THREE.CylinderGeometry(0.19, 0.13, h, 8).translate(0, h / 2 - 0.1, 0).rotateZ(t).translate(x, 0, z), dark, light), part(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 8).translate(0, h - 0.1, 0).rotateZ(t).translate(x, 0, z), inner)]).flat());
+/** Fächerkoralle: flaches Geäst mit Rand */
+const fanCoral = (dark: number, light: number) => {
+  const p: Geo[] = [part(cyl(0.05, 0.09, 0.25, 0, -0.05, 0, 5), dark)];
+  for (let i = 0; i < 9; i++) {
+    const a = 0.35 + (i / 8) * 2.44, L = 0.85 + Math.sin(i * 1.9) * 0.12;
+    p.push(part(tube([[0, 0.15, 0], [Math.cos(a) * L * 0.5, 0.15 + Math.sin(a) * L * 0.5, 0.03], [Math.cos(a) * L, 0.15 + Math.sin(a) * L, 0]], 0.03, 0.016, 4), dark, light));
+  }
+  for (const r of [0.4, 0.62, 0.82]) p.push(part(new THREE.TorusGeometry(r, 0.014, 3, 12, 2.44).rotateZ(0.35).translate(0, 0.15, 0), light));
+  return join(p);
+};
+const brainCoral = (dark: number, light: number): Geo =>
+  join(part(blob(0.45, 0, 0.12, 0, 1, 0.05, 0.8), dark, light), [0, 1, 2, 3, 4].map((i) => part(new THREE.TorusGeometry(0.43 * Math.cos(-0.6 + i * 0.3), 0.024, 3, 8, Math.PI).scale(1, 0.84, 1).translate(0, 0.13, 0.45 * Math.sin(-0.6 + i * 0.3)), light)));
+const anemone = (body: number, dark: number, tip: number, n = 11): Geo =>
+  join(part(cyl(0.2, 0.24, 0.22, 0, -0.04, 0, 9), body), Array.from({ length: n }, (_, i) => { const a = i * 2.4, r = 0.05 + (i / n) * 0.15; return part(tube([[Math.cos(a) * r, 0.15, Math.sin(a) * r], [Math.cos(a) * r * 1.7, 0.34, Math.sin(a) * r * 1.7], [Math.cos(a) * r * 2.3, 0.46 - r * 0.4, Math.sin(a) * r * 2.3]], 0.028, 0.034, 4), dark, tip); }));
+const seaStar = (c: number, dots: number) => join([0, 1, 2, 3, 4].map((i) => join(part(new THREE.ConeGeometry(0.085, 0.3, 5).scale(1, 1, 0.5).rotateX(Math.PI / 2).translate(0, 0.035, 0.14).rotateY(i * 1.257), c), part(blob(0.018, Math.sin(i * 1.257) * 0.1, 0.075, Math.cos(i * 1.257) * 0.1, 0, 0), dots))));
+/** Riesenmuschel, halb offen, mit Perle */
+const clam = join(
+  part(blob(0.5, 0, 0.12, 0, 1, 0.04, 0.42), 0x9a86b8, 0xd8c8ea),
+  part(blob(0.4, 0, 0.24, 0.03, 1, 0, 0.3), 0xf59ab0, 0xffd0d8),
+  part(blob(0.5, 0, 0, 0, 1, 0.04, 0.3).translate(0, 0, 0.42).rotateX(-0.95).translate(0, 0.22, -0.4), 0x9a86b8, 0xe6daf2),
+  [-2, -1, 0, 1, 2].map((i) => part(tube([[i * 0.08, 0.3, -0.42], [i * 0.15, 0.72, -0.36], [i * 0.19, 1.0, -0.02]], 0.045, 0.06, 5), 0xb7a3d2, 0xf0e6f8)),
+);
+const pearl = part(blob(0.13, 0, 0.42, 0.1, 1, 0), 0xfff0e4, 0xffffff);
+const chest = join(
+  part(box(0.95, 0.45, 0.6, 0, -0.03, 0), 0x6b4226, 0x8d5c36),
+  part(new THREE.CylinderGeometry(0.3, 0.3, 0.95, 10, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(-1.1).translate(0, 0.52, -0.32), 0x7a4c2b, 0xa06c42),
+  [-0.36, 0, 0.36].map((x) => part(box(0.08, 0.47, 0.63, x, -0.03, 0), 0xc79a3c)),
+  part(blob(0.4, 0, 0.36, 0.02, 1, 0.12, 0.4).scale(1.05, 1, 0.66), 0xe0a52e, 0xffd95a),
+  [[0.6, 0.35], [0.45, 0.5], [-0.55, 0.42], [0.1, 0.52]].map(([x, z]) => part(cyl(0.06, 0.06, 0.025, x, 0.02, z, 8), 0xf0b93c)),
+  part(blob(0.07, 0.2, 0.52, 0.1, 0, 0), 0xe0425a),
+  part(blob(0.07, -0.18, 0.53, 0.06, 0, 0), 0x3fc0a8),
+);
+const amphora = join(
+  [[0, 0, 0, 1], [0.6, 0.15, 1.35, 0.85]].map(([x, z, tilt, s]) =>
+    join(
+      part(new THREE.LatheGeometry([[0.02, 0], [0.12, 0.03], [0.27, 0.42], [0.25, 0.62], [0.1, 0.82], [0.09, 0.95], [0.15, 1.02]].map(([r, y]) => new THREE.Vector2(r, y)), 10), 0xb0613c, 0xd98f60),
+      part(new THREE.CylinderGeometry(0.275, 0.275, 0.05, 10).translate(0, 0.5, 0), 0xf2dcc0),
+      [-1, 1].map((k) => part(tube([[k * 0.1, 0.92, 0], [k * 0.25, 0.86, 0], [k * 0.25, 0.64, 0]], 0.025, 0.025, 4), 0xb0613c)),
+    ).scale(s, s, s).rotateZ(-tilt).translate(x, tilt ? 0.18 : -0.05, z),
+  ),
+);
+const anchor = join(
+  part(tube([[0, 0, 0], [0, 1.5, 0]], 0.06, 0.05, 6), 0x4a5a60, 0x7d9094),
+  part(new THREE.TorusGeometry(0.6, 0.06, 5, 12, Math.PI).rotateZ(Math.PI).translate(0, 0.62, 0), 0x4a5a60, 0x7d9094),
+  [-1, 1].map((s) => part(new THREE.ConeGeometry(0.14, 0.3, 4).rotateZ(s * 0.35).translate(s * 0.6, 0.72, 0), 0x5b6c72)),
+  part(new THREE.CylinderGeometry(0.045, 0.045, 0.75, 6).rotateZ(Math.PI / 2).translate(0, 1.3, 0), 0x6e8085),
+  part(new THREE.TorusGeometry(0.13, 0.03, 5, 10).translate(0, 1.62, 0), 0x6e8085),
+).rotateZ(0.32).rotateX(-0.2).translate(0, -0.12, 0);
+/** Fisch, schwimmt nach +z */
+const fish = (body: number, belly: number, stripe: number) => {
+  const flat = (s: [number, number][]) => new THREE.ShapeGeometry(new THREE.Shape(s.map(([x, y]) => new THREE.Vector2(x, y)))).rotateY(-Math.PI / 2);
+  return join(
+    part(blob(0.2, 0, 0, 0, 1, 0).scale(0.42, 0.85, 1.25), belly, body),
+    part(new THREE.CylinderGeometry(0.168, 0.168, 0.05, 10).rotateX(Math.PI / 2).scale(0.46, 1, 1).translate(0, 0, 0.05), stripe),
+    part(flat([[-0.2, 0], [-0.42, 0.17], [-0.37, 0], [-0.42, -0.17]]), stripe),
+    part(flat([[0.08, 0.13], [-0.14, 0.29], [-0.17, 0.09]]), stripe),
+    [-1, 1].map((s) => part(blob(0.025, s * 0.065, 0.04, 0.17, 0, 0), 0x1b2024)),
+  );
+};
+const jelly = (c: number, d: number) => join(part(new THREE.SphereGeometry(0.36, 10, 5, 0, Math.PI * 2, 0, 1.7).scale(1, 0.85, 1), c, d), part(cyl(0.12, 0.05, 0.25, 0, -0.22, 0, 6), d), Array.from({ length: 7 }, (_, i) => { const a = i * 0.898, x = Math.cos(a) * 0.25, z = Math.sin(a) * 0.25; return part(tube([[x, 0, z], [x * 0.8, -0.4, z * 1.1], [x * 1.1, -0.8, z * 0.8], [x * 0.8, -1.15, z]], 0.02, 0.008, 3), c, d); }));
+const turtle = join(
+  part(blob(0.5, 0, 0.05, 0, 1, 0.02, 0.45).scale(0.9, 1, 1.1), 0x4a7a4a, 0x86a85a),
+  part(blob(0.46, 0, -0.03, 0, 1, 0, 0.3).scale(0.9, 1, 1.1), 0xe6d9a6),
+  part(blob(0.16, 0, 0.05, 0.66, 1, 0, 0.85), 0x7fa86a, 0xa9c98a),
+  [-1, 1].flatMap((s) => [part(blob(0.3, 0, 0, 0, 1, 0).scale(1.3, 0.14, 0.5).rotateY(s * 0.6).translate(s * 0.62, 0, 0.28), 0x7fa86a), part(blob(0.18, 0, 0, 0, 0, 0).scale(1, 0.16, 0.7).rotateY(s * -0.7).translate(s * 0.4, 0, -0.5), 0x7fa86a), part(blob(0.028, s * 0.12, 0.1, 0.74, 0, 0), 0x1b2024)]),
+);
+
 // Bäume, Büsche und Kleines pro Name. Wird erst gebaut, wenn eine Landschaft es braucht.
 const DEFS = {
   oak: () => leafTrees([[0x2f7a45, 0x7cc36a], [0x3c8a4c, 0x9bd07a], [0x2a6e4a, 0x62b06c]]),
@@ -311,6 +441,35 @@ const DEFS = {
   wheel: () => ({ variants: [wheel], shadow: true }),
   stoneLantern: () => ({ variants: [stoneLantern(false)], glow: stoneLantern(true), shadow: true }),
   redLantern: () => ({ variants: [redLantern], glow: redLanternGlow, shadow: true }),
+  basalt: () => ({ variants: [basalt(8, 3.4, 0), basalt(6, 2.4, 2), basalt(10, 4.3, 4)], shadow: true }),
+  charTree: () => ({ variants: [bareTree(false, [0x1c181b, 0x3a3135, 0x231e21, 0x4d3c3a])], shadow: true }),
+  emberTree: () => leafTrees([[0x4a1220, 0xb8282a], [0x5e1a1c, 0xd84a26]]),
+  blackRock: () => ({ variants: rock(ASH, 0x6a5f63), shadow: true }),
+  lavaRock: () => ({ variants: [lavaRock], glow: lavaCore, shadow: true }),
+  emberBush: () => ({ variants: [tuft(0x5a1f1a, 0xe8652a, 0.62, 15), tuft(0x4a1a22, 0xc43a2a, 0.55, 13)], sway: true }),
+  obsidian: () => ({ variants: [obsidian], shadow: true }),
+  ashGrass: () => tufts(0x4a3a3a, 0xa86a4a, 0.28),
+  fireLily: () => flowers(0xff6a2a, 0xffa03a, 0xe83a3a),
+  brazier: () => ({ variants: [brazier], glow: flame(0, 1.02, 0, 1.25), shadow: true }),
+  mineCart: () => ({ variants: [mineCart], glow: cartGlow, shadow: true }),
+
+  kelp: () => ({ variants: [kelp(4.6, 3, 0x3a7a3f, 0xa8c24a), kelp(3.4, 3, 0x2f7a5a, 0x7fc77a), kelp(5.6, 2, 0x5a7a2f, 0xc2c050)], far: [kelp(4.4, 1, 0x3a7a3f, 0xa8c24a)], sway: true, shadow: true }),
+  staghorn: () => ({ variants: [staghorn(0xe0566f, 0xffc0c4, 5, 2), staghorn(0xf08a30, 0xffe0a0, 4, 2), staghorn(0x7a5ad0, 0xd9c4ff, 5, 2)], far: [staghorn(0xe0566f, 0xffc0c4, 3, 1), staghorn(0xf08a30, 0xffe0a0, 3, 1), staghorn(0x7a5ad0, 0xd9c4ff, 3, 1)], shadow: true }),
+  tableCoral: () => ({ variants: [tableCoral(0x2f8f9a, 0x8fe0d4), tableCoral(0xb8487f, 0xf5a8c8), tableCoral(0xc98a35, 0xf5d488)], shadow: true }),
+  tubeSponge: () => ({ variants: [tubeSponge(0xd8a01f, 0xffdc55, 0x8a5a14), tubeSponge(0x8a3f9f, 0xd58ae0, 0x4a1f5a), tubeSponge(0xd8503f, 0xff9a7a, 0x7a241c)], shadow: true }),
+  fanCoral: () => ({ variants: [fanCoral(0x9a2f7a, 0xf07ac0), fanCoral(0xc9402f, 0xff9060), fanCoral(0x5a3fae, 0xa98cf0)], sway: true, shadow: true }),
+  brainCoral: () => ({ variants: [brainCoral(0x4a9a6a, 0xb0e08a), brainCoral(0xc97a4a, 0xf8c99a), brainCoral(0xb85a8a, 0xf5b0d0)], far: [part(blob(0.45, 0, 0.12, 0, 1, 0.05, 0.8), 0x4a9a6a, 0xb0e08a), part(blob(0.45, 0, 0.12, 0, 1, 0.05, 0.8), 0xb85a8a, 0xf5b0d0)], shadow: true }),
+  anemone: () => ({ variants: [anemone(0xa03f5a, 0xe0607f, 0xffd0d8), anemone(0x3f6f9a, 0x4fb8c8, 0xd0fff0), anemone(0x9a6a2f, 0xf0a03f, 0xfff0a8)], far: [anemone(0xa03f5a, 0xe0607f, 0xffd0d8, 5), anemone(0x3f6f9a, 0x4fb8c8, 0xd0fff0, 5)], sway: true }),
+  reefRock: () => ({ variants: rock(0x5f7f86, 0xa9c0b8, 0x8f7fae), shadow: true }),
+  seaGrass: () => tufts(0x2f8a62, 0x9ad87a, 0.42),
+  seaStars: () => ({ variants: [seaStar(0xe8503f, 0xffd0a8), seaStar(0xf0a030, 0xfff0c0), seaStar(0x8a5ad0, 0xe0d0ff)] }),
+  clam: () => ({ variants: [clam], glow: pearl, shadow: true }),
+  chest: () => ({ variants: [chest], shadow: true }),
+  amphora: () => ({ variants: [amphora], shadow: true }),
+  anchor: () => ({ variants: [anchor], shadow: true }),
+  fish: () => ({ variants: [fish(0xf08020, 0xffb050, 0xffffff), fish(0x2a62d0, 0x5aa8f0, 0xffd640), fish(0xffd23a, 0xfff0a0, 0x2a2f38), fish(0xe8508a, 0xffb0c8, 0x7a3fc0)] }),
+  jelly: () => ({ variants: [part(blob(0.05, 0, 0, 0, 0, 0), 0xffffff)], glow: jelly(0xc77af0, 0xffd6f5) }),
+  turtle: () => ({ variants: [turtle] }),
   beehive: () => ({ variants: [beehive], shadow: true }),
 } satisfies Record<string, () => PropModel>;
 
