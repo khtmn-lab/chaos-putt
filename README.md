@@ -27,7 +27,7 @@ Fällt der Ball von der Bahn, kommt er zurück an die letzte Stelle (+1 Strafsch
 
 ## Kampagnen
 
-Unter **Spielen → Kampagnen** gibt es für jede der sieben Landschaften 9 feste Löcher. Jede Kampagne bleibt in ihrer Landschaft. Der Fortschritt (bestes Ergebnis pro Loch, angefangene Runde) liegt im Browser. Mit Freunden: „Lobby erstellen“ → „Kampagne“.
+Unter **Spielen → Kampagnen** gibt es für jede der neun Landschaften 9 feste Löcher. Jede Kampagne bleibt in ihrer Landschaft. Der Fortschritt (bestes Ergebnis pro Loch, angefangene Runde) liegt im Browser. Mit Freunden: „Lobby erstellen“ → „Kampagne“.
 
 Code: `src/course/campaign/` (`kit.ts` Baukasten, eine Datei pro Landschaft), Auswahl in `src/campaign.ts`. Ein Loch wird wie ein Weg beschrieben:
 
