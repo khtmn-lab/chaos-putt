@@ -39,10 +39,14 @@ supabase?.auth.onAuthStateChange((_event, session) => {
   }
 });
 
+/** Gilt für neue Accounts, muss zu supabase/functions/signup/index.ts passen */
+const MIN_PASSWORD = 8;
 const MESSAGES: Record<string, string> = {
   taken: 'Name ist schon vergeben',
   name: 'Name: 2 bis 16 Buchstaben oder Zahlen',
-  password: 'Passwort: mindestens 6 Zeichen',
+  password: `Passwort: mindestens ${MIN_PASSWORD} Zeichen`,
+  leaked: 'Dieses Passwort steht in bekannten Datenlecks, nimm ein anderes',
+  similar: 'Passwort darf nicht der Name sein',
   busy: 'Gerade zu viele Anmeldungen, versuch es später',
 };
 const OFFLINE = 'Keine Verbindung';
@@ -58,7 +62,7 @@ export async function signIn(name: string, password: string): Promise<string | n
 
 export async function signUp(name: string, password: string): Promise<string | null> {
   if (!supabase) return OFFLINE;
-  if (password.length < 6) return MESSAGES.password;
+  if (password.length < MIN_PASSWORD) return MESSAGES.password;
   const { error } = await supabase.functions.invoke('signup', { body: { name, password } });
   if (error) {
     const reason = await (error.context as Response | undefined)?.json?.().catch(() => null);
@@ -90,14 +94,14 @@ export async function friendScores(course: string): Promise<FriendScore[] | null
     id: r.id,
     name: r.name,
     best: mergeBest(r.best, null),
-    total: typeof r.total === 'number' ? r.total : null,
+    total: typeof r.total === 'number' && r.total > 0 && r.total < 1000 ? r.total : null,
   }));
 }
 
 export async function addFriend(name: string): Promise<string | null> {
   if (!supabase) return OFFLINE;
   const { data, error } = await supabase.rpc('add_friend', { p_name_key: nameKey(name) });
-  return error ? OFFLINE : data ? null : 'Name nicht gefunden';
+  return error?.message === 'rate_limit' ? 'Zu viele Versuche, warte etwas' : error ? OFFLINE : data ? null : 'Name nicht gefunden';
 }
 
 export async function removeFriend(id: string): Promise<boolean> {
