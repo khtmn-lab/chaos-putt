@@ -107,6 +107,8 @@ export class TankField {
     let hit: THREE.Vector3 | null = null;
     for (const tank of this.tanks) {
       tank.reload -= dt;
+      // nach der Bau-Phase nicht sofort losschießen
+      if (!ball) tank.reload = Math.max(tank.reload, 1);
       if (tank.flashT > 0 && (tank.flashT -= dt) <= 0) tank.flash.visible = false;
       let aim = 0;
       if (ball) {
@@ -147,6 +149,7 @@ export class TankField {
       }
       if (s.life <= 0) {
         this.group.remove(s.obj);
+        s.obj.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
         this.shells.splice(i, 1);
       }
     }

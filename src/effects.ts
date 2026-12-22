@@ -40,7 +40,7 @@ export class Effects {
     core.scale.setScalar(0.2 * scale);
     this.add({ obj: core, vel: new THREE.Vector3(), life: 0, max: 0.25, grow: 5 * scale, gravity: 0, fade: true });
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.8, 1, 48).rotateX(-Math.PI / 2),
+      ringGeo,
       new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }),
     );
     ring.position.copy(pos).add(new THREE.Vector3(0, 0.05, 0));
