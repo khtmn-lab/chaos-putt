@@ -14,6 +14,8 @@ import { Game, MAX_STROKES, REPLAY_MAX, type ShotRecord, type StatKey } from './
 import { pickScenery } from './scenery';
 import { computeAwards } from './awards';
 import { ProgressBar } from './progress';
+import { Settings } from './settings';
+import { Tips } from './tips';
 import { TrapScore } from './traps';
 import { DEFAULT_SKIN, getSkin, SKINS, skinPreview } from './skins';
 import {
@@ -31,7 +33,7 @@ import {
 const COLORS = ['#ff4d6d', '#4dabff', '#ffd23f', '#5ee07a', '#c77dff', '#ff8c42', '#ffffff', '#3de0d0'];
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const SCREENS = ['home', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor'] as const;
+const SCREENS = ['home', 'play', 'ball', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor'] as const;
 let paused = false;
 type Screen = (typeof SCREENS)[number];
 
@@ -42,6 +44,7 @@ let myColor = localStorage.getItem('cp-color') ?? COLORS[Math.floor(Math.random(
 let mySkin = getSkin(localStorage.getItem('cp-skin') ?? DEFAULT_SKIN).id as string;
 const nameInput = $<HTMLInputElement>('name');
 nameInput.value = localStorage.getItem('cp-name') ?? '';
+const tips = new Tips($('tip'));
 
 let room: Room | null = null;
 let inGame = false;
@@ -115,9 +118,14 @@ function showEffects() {
 const game = new Game($('stage'), myColor, {
   onStroke: (n) => {
     myStrokes = n;
-    $('stroke-info').textContent = `Schläge: ${n}`;
+    if (n > 0) tips.learn('shot');
+    if (n > 0) tips.learn('charge');
+    $('stroke-info').textContent = strokesText(n);
   },
-  onPower: (p) => ($('power-fill').style.width = `${p * 100}%`),
+  onPower: (p) => {
+    $('power-fill').style.width = `${p * 100}%`;
+    document.body.classList.toggle('charging', p > 0);
+  },
   onBallMove: (p) => room?.sendBall({ id: myId, hole: holeIndex, p, strokes: myStrokes }),
   onSunk: (n) => holeDone(n),
   onItemUsed: (id) => {
@@ -125,9 +133,6 @@ const game = new Game($('stage'), myColor, {
     removeItem(id);
   },
   onHit: (id, dv) => room?.sendHit(id, dv),
-  onFreecam: (on) => {
-    $('freecam-info').hidden = !on;
-  },
   onPowerup: (effects) => {
     activeEffects = effects;
     showEffects();
@@ -160,22 +165,7 @@ function removeItem(id: string) {
   if (items.length !== before) game.setItems(items);
 }
 
-// Lautstärke im ESC-Menü
-const volume = $<HTMLInputElement>('volume');
-volume.value = String(Math.round(sfx.volume * 100));
-$('volume-value').textContent = `${volume.value}%`;
-volume.oninput = () => {
-  sfx.setVolume(Number(volume.value) / 100);
-  $('volume-value').textContent = `${volume.value}%`;
-};
-volume.onchange = () => sfx.play('pop');
-const musicVol = $<HTMLInputElement>('music-volume');
-musicVol.value = String(Math.round(music.volume * 100));
-$('music-value').textContent = `${musicVol.value}%`;
-musicVol.oninput = () => {
-  music.setVolume(Number(musicVol.value) / 100);
-  $('music-value').textContent = `${musicVol.value}%`;
-};
+const settings = new Settings(game, tips);
 // Klick-Geräusch für alle Knöpfe
 document.addEventListener('click', (e) => {
   if ((e.target as HTMLElement).closest('button, .btn, [data-go]')) sfx.play('click', 0.6);
@@ -223,7 +213,7 @@ function testCourse(c: CustomCourse, hole: number) {
   const def = courseToDef(c);
   players = [me()];
   startGame([myId], newSeed(), { ...def, holes: [def.holes[hole]], party: undefined });
-  toast('Testfahrt: Esc bringt dich zurück in den Editor', true);
+  toast('Esc: zurück zum Editor', true);
 }
 
 function backToEditor() {
@@ -240,10 +230,7 @@ function backToEditor() {
 }
 
 async function playCustomSolo(id: string) {
-  if (!requireName()) {
-    show('home');
-    return;
-  }
+  if (!requireName(() => playCustomSolo(id))) return;
   try {
     await ensureCourse(id);
   } catch (e) {
@@ -275,7 +262,8 @@ function show(screen: Screen) {
 document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
   el.addEventListener('click', () => {
     const target = el.dataset.go as Screen;
-    if (target !== 'home' && !requireName()) return;
+    if (target !== 'home' && target !== 'ball' && !requireName(() => el.click())) return;
+    if (target === 'home' || target === 'ball') afterName = null;
     if (target === 'create') $<HTMLInputElement>('lobby-name').value = `${myName()}s Lobby`;
     show(target);
     if (target === 'courses') courseBrowser.show();
@@ -288,16 +276,35 @@ function myName() {
   return nameInput.value.trim() || 'Spieler';
 }
 
-function requireName(): boolean {
-  if (nameInput.value.trim()) {
-    localStorage.setItem('cp-name', nameInput.value.trim());
-    $('home-error').textContent = '';
-    return true;
-  }
-  $('home-error').textContent = 'Bitte gib zuerst deinen Namen ein.';
+/** Wohin es nach der Namenseingabe weitergeht */
+let afterName: (() => void) | null = null;
+
+/** Ohne Namen erst „Mein Ball“ zeigen und danach mit then weitermachen */
+function requireName(then: () => void): boolean {
+  if (nameInput.value.trim()) return true;
+  show('ball');
+  afterName = then;
   nameInput.focus();
   return false;
 }
+
+nameInput.addEventListener('input', () => {
+  localStorage.setItem('cp-name', nameInput.value.trim());
+  $('name-error').hidden = true;
+  renderChip();
+});
+nameInput.addEventListener('keydown', (e) => e.key === 'Enter' && $('ball-done').click());
+$('ball-done').onclick = () => {
+  const next = afterName;
+  if (next && !nameInput.value.trim()) {
+    $('name-error').hidden = false;
+    nameInput.focus();
+    return;
+  }
+  afterName = null;
+  if (next) next();
+  else show('home');
+};
 
 function me(lobby?: LobbyMeta): PlayerInfo {
   return { id: myId, name: myName(), color: myColor, skin: mySkin, joinedAt: Date.now(), lobby };
@@ -319,6 +326,7 @@ function renderColors() {
       game.setBallColor(c, mySkin);
       renderColors();
       renderSkins();
+      renderChip();
       void room?.updateMe({ color: c });
     };
     box.appendChild(b);
@@ -339,12 +347,21 @@ function renderSkins() {
       localStorage.setItem('cp-skin', skin.id);
       game.setBallColor(myColor, mySkin);
       renderSkins();
+      renderChip();
       void room?.updateMe({ skin: mySkin });
     };
     box.appendChild(b);
   }
 }
 renderSkins();
+
+/** Eigener Ball auf der Startseite und groß auf „Mein Ball“ */
+function renderChip() {
+  $<HTMLImageElement>('chip-ball').src = skinPreview(getSkin(mySkin).id, myColor);
+  $<HTMLImageElement>('ball-preview').src = skinPreview(getSkin(mySkin).id, myColor, 240);
+  $('chip-name').textContent = nameInput.value.trim() || 'Mein Ball';
+}
+renderChip();
 
 if (!onlineAvailable) {
   document.querySelectorAll<HTMLElement>('.online-only').forEach((el) => (el.hidden = true));
@@ -373,7 +390,7 @@ function renderListings(list: LobbyListing[]) {
     li.innerHTML = `
       <div class="info">
         <div class="title">${escapeHtml(l.name)}</div>
-        <div class="meta">${escapeHtml(hasCourse(l.mode) ? getCourse(l.mode).name : 'Eigene Strecke')} &middot; Host: ${escapeHtml(l.host)} &middot; ${l.inGame ? 'Spiel läuft' : 'Wartet auf Spieler'}</div>
+        <div class="meta">${escapeHtml(hasCourse(l.mode) ? getCourse(l.mode).name : 'Eigene Strecke')} &middot; ${escapeHtml(l.host)}</div>
       </div>
       <span class="count">${l.players}/${l.maxPlayers}</span>`;
     const btn = document.createElement('button');
@@ -413,7 +430,7 @@ function renderModes(id: string, selectId: string) {
         (c, i) =>
           `<button data-value="${c.id}" class="${i === 0 ? 'active' : ''}"><b>${escapeHtml(c.name)}</b><small>${escapeHtml(c.description)}</small></button>`,
       )
-      .join('') + `<button data-value="custom"><b>Eigene Strecke</b><small>Selbst gebaut oder von Freunden geteilt</small></button>`;
+      .join('') + `<button data-value="custom"><b>Eigene Strecke</b></button>`;
   box.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => (select.hidden = b.dataset.value !== 'custom')));
   const get = segmented(id);
   return () => (get() === 'custom' ? select.value : get());
@@ -470,17 +487,14 @@ codeInput.addEventListener('keydown', (e) => e.key === 'Enter' && $('code-join')
 $('code-join').onclick = () => {
   const code = codeInput.value.trim();
   if (code.length < 5) {
-    $('code-error').textContent = 'Der Code hat 5 Zeichen.';
+    $('code-error').textContent = '5 Zeichen nötig.';
     return;
   }
   joinRoom(code);
 };
 
 async function joinRoom(code: string, meta?: LobbyMeta) {
-  if (!requireName()) {
-    show('home');
-    return;
-  }
+  if (!requireName(() => joinRoom(code, meta))) return;
   $('code-error').textContent = '';
   const r = new Room(code, me(meta), {
     onPlayers: (list) => {
@@ -561,14 +575,14 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
   const lobbyMeta = r.meta;
   if (!meta && (!lobbyMeta || players.length <= 1)) {
     leaveRoom();
-    $('code-error').textContent = 'Diese Lobby gibt es nicht (mehr).';
+    $('code-error').textContent = 'Lobby nicht gefunden.';
     show('code');
     return;
   }
   const myIndex = players.findIndex((p) => p.id === myId);
   if (lobbyMeta && myIndex >= lobbyMeta.maxPlayers) {
     leaveRoom();
-    $('code-error').textContent = 'Die Lobby ist leider voll.';
+    $('code-error').textContent = 'Lobby ist voll.';
     show('code');
     return;
   }
@@ -623,13 +637,13 @@ function renderLobby() {
   badge.textContent = meta?.isPublic ? 'Öffentlich' : 'Privat';
   badge.classList.toggle('private', !meta?.isPublic);
   $('lobby-code').textContent = room.code;
-  $('lobby-count').textContent = `(${players.length}/${max})`;
+  $('lobby-count').textContent = `${players.length}/${max}`;
 
   const slots: string[] = [];
   for (let i = 0; i < max; i++) {
     const p = players[i];
     if (!p) {
-      slots.push('<li class="empty-slot">Freier Platz</li>');
+      slots.push('<li class="empty-slot" aria-label="Freier Platz"></li>');
       continue;
     }
     slots.push(
@@ -649,21 +663,17 @@ function renderLobby() {
   const c = getCourse(meta?.mode);
   const par = c.holes.reduce((a, h) => a + h.par, 0);
   $('course-summary').innerHTML = c.party
-    ? `<b>${escapeHtml(c.name)}</b>: ${escapeHtml(c.description)}<br>${c.party.rounds} Runden &middot; Par ${c.holes[0].par} pro Runde`
-    : `<b>${escapeHtml(c.name)}</b>: ${escapeHtml(c.description)}<br>${c.holes.length} ${c.holes.length === 1 ? 'Bahn' : 'Bahnen'} &middot; Par ${par}`;
+    ? `<b>${escapeHtml(c.name)}</b><br>${c.party.rounds} Runden &middot; Par ${c.holes[0].par}`
+    : `<b>${escapeHtml(c.name)}</b><br>${c.holes.length} ${c.holes.length === 1 ? 'Bahn' : 'Bahnen'} &middot; Par ${par}`;
 
   const start = $<HTMLButtonElement>('start');
   start.hidden = !room.isHost;
-  $('lobby-hint').textContent = room.isHost
-    ? players.length < 2
-      ? 'Lade Freunde ein oder starte direkt.'
-      : 'Alle bereit? Dann los.'
-    : `Warte, bis ${players[0]?.name ?? 'der Host'} das Spiel startet.`;
+  $('lobby-hint').textContent = room.isHost ? '' : `Warte auf ${players[0]?.name ?? 'den Host'} …`;
 }
 
 $('copy-link').onclick = async () => {
   await navigator.clipboard.writeText(location.href);
-  toast('Einladungslink kopiert', true);
+  toast('Link kopiert', true);
 };
 
 $('start').onclick = () => {
@@ -678,17 +688,13 @@ const params = new URLSearchParams(location.search);
 const linkCode = params.get('room')?.toUpperCase();
 if (linkCode && onlineAvailable) {
   codeInput.value = linkCode;
-  if (nameInput.value.trim()) joinRoom(linkCode);
-  else {
-    show('home');
-    $('home-error').textContent = 'Gib deinen Namen ein und tritt dann mit dem Code bei.';
-  }
+  // ohne Namen öffnet sich erst „Mein Ball“, danach geht es direkt in die Lobby
+  joinRoom(linkCode);
 }
 
 // ---------- Spiel ----------
 
 $('solo-start').onclick = () => {
-  if (!requireName()) return;
   const mode = getSoloMode();
   if (!mode) {
     toast('Wähle eine Strecke aus', true);
@@ -719,7 +725,7 @@ async function startGame(ids: string[], seed = newSeed(), override?: CourseDef) 
   participants = ids.length ? ids : [myId];
   if (!participants.includes(myId)) {
     // Während einer laufenden Runde beigetreten: zuschauen geht noch nicht, also in der Lobby warten
-    $('lobby-hint').textContent = 'Eine Runde läuft gerade. Du bist bei der nächsten dabei.';
+    $('lobby-hint').textContent = 'Runde läuft. Du bist bei der nächsten dabei.';
     return;
   }
   if (!override) testing = null;
@@ -787,7 +793,8 @@ function beginBuild(round: number) {
   game.startBuildPhase();
   game.setItems(items);
   document.body.classList.add('building');
-  $('hole-info').textContent = `Runde ${round + 1}/${COURSE.length} · Bau-Phase`;
+  $('hole-info').textContent = `Runde ${round + 1}/${COURSE.length}`;
+  $('stroke-info').hidden = true;
   // Drei zufällige Gegenstände zur Auswahl
   const offers = $('build-offers');
   offers.innerHTML = '';
@@ -804,10 +811,10 @@ function beginBuild(round: number) {
 
 function pickItem(type: ItemType) {
   $('build-offers').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.textContent?.startsWith(ITEMS[type].name) ?? false));
-  $('build-hint').textContent = 'Linksklick: abstellen · Q/E: drehen · WASD: Kamera bewegen · Rechte Maustaste: umschauen · Mausrad: Zoom';
   game.startBuild(type, ({ pos, normal, yaw }) => {
     const item: PlacedItem = { id: crypto.randomUUID(), type, pos, normal, yaw, owner: myId };
     myPlaced = true;
+    tips.learn('place');
     room?.sendPlace(myId, item);
     placeItem(item);
     if (type === 'bomb') toast('Bumm!', true);
@@ -828,13 +835,8 @@ function renderBuild() {
   if (phase !== 'build') return;
   const active = activePlayers();
   const done = active.filter((p) => placedBy.has(p.id)).length;
-  $('build-title').textContent = myPlaced ? 'Gegenstand steht!' : `Runde ${buildRound + 1}: Stell einen Gegenstand auf`;
+  $('build-title').textContent = !myPlaced ? 'Gegenstand wählen' : isMulti() ? `Warte auf die anderen (${done}/${active.length}) …` : 'Steht!';
   $('build-offers').hidden = myPlaced;
-  $('build-hint').hidden = myPlaced;
-  $('build-wait').hidden = !myPlaced || !isMulti();
-  $('build-wait').textContent = `Warte auf die anderen (${done}/${active.length}) …`;
-  if (!myPlaced && !$('build-offers').querySelector('.active'))
-    $('build-hint').textContent = 'Wähle einen Gegenstand. Gegenstände bleiben liegen, bis eine Bombe sie wegräumt.';
 }
 
 function beginHole(i: number) {
@@ -857,10 +859,9 @@ function beginHole(i: number) {
   game.loadHole(h);
   game.setItems(items);
   game.setPowerups(gameSeed + i * 7919);
-  $('hole-info').textContent = course.party
-    ? `Runde ${i + 1}/${COURSE.length} · ${h.name} · Par ${h.par}`
-    : `Loch ${i + 1}/${COURSE.length} · ${h.name} · Par ${h.par}`;
-  $('stroke-info').textContent = 'Schläge: 0';
+  $('hole-info').textContent = `${course.party ? 'Runde' : 'Loch'} ${i + 1}/${COURSE.length} · Par ${h.par}`;
+  $('stroke-info').textContent = strokesText(0);
+  $('stroke-info').hidden = false;
   $('timer').hidden = !isMulti();
   $('wait-info').hidden = true;
   renderBoard();
@@ -1014,6 +1015,20 @@ setInterval(() => {
   );
 }, 100);
 
+// ---------- Tipps ----------
+
+setInterval(() => {
+  const building = inGame && !paused && phase === 'build' && !!$('build-offers').querySelector('.active') && !myPlaced;
+  const situation = game.situation;
+  // eigener Ball ist fertig: keine Tipps zum Schlagen mehr
+  const state = myDone && situation !== 'freecam' ? (spectating && !paused ? 'watch' : null) : situation;
+  tips.update(!inGame ? null : building ? 'build' : state);
+}, 150);
+$('stage').addEventListener('pointermove', (e) => {
+  const looking = e.pointerType === 'touch' ? game.situation !== 'charge' : !!(e.buttons & 2);
+  if (inGame && phase === 'play' && looking) tips.learn('look');
+});
+
 // ---------- Zuschauermodus ----------
 
 function setSpectate(id: string | null) {
@@ -1028,7 +1043,7 @@ function renderSpectate() {
   bar.hidden = !p;
   if (!p) return;
   $('spectate-name').innerHTML = `<span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}`;
-  $('spectate-strokes').textContent = `Schläge: ${liveStrokes.get(p.id) ?? 0}`;
+  $('spectate-strokes').textContent = strokesText(liveStrokes.get(p.id) ?? 0);
 }
 
 function cycleSpectate(dir: number) {
@@ -1137,7 +1152,7 @@ function renderAwards() {
   if (list.length > 1) {
     const totals = list.map((p) => ({ p, t: totalOf(p.id) }));
     const min = Math.min(...totals.map((x) => x.t));
-    cards.push({ title: 'Turniersieger', detail: `${min} Schläge insgesamt`, winners: totals.filter((x) => x.t === min).map((x) => x.p), champion: true });
+    cards.push({ title: 'Turniersieger', detail: strokesText(min), winners: totals.filter((x) => x.t === min).map((x) => x.p), champion: true });
   }
   cards.push(...awards);
   $('awards-wrap').hidden = cards.length === 0;
@@ -1174,6 +1189,8 @@ function setScore(id: string, hole: number, strokes: number) {
   renderBoard();
   updateWaiting();
 }
+
+const strokesText = (n: number) => `${n} ${n === 1 ? 'Schlag' : 'Schläge'}`;
 
 function scoreName(diff: number) {
   const names: Record<number, string> = { [-3]: 'Albatros!', [-2]: 'Eagle!', [-1]: 'Birdie!', 0: 'Par', 1: 'Bogey', 2: 'Doppel-Bogey' };
@@ -1224,11 +1241,20 @@ function setPaused(p: boolean) {
   game.paused = p;
   if (p) game.cancelCharge();
   $('pause').classList.toggle('hidden', !p);
-  $('leave-game').textContent = testing ? 'Zurück zum Editor' : room ? 'Lobby verlassen' : 'Zum Hauptmenü';
+  settings.hide();
+  $('pause-title').textContent = COURSE[holeIndex]?.name ?? 'Pause';
+  $('leave-game').textContent = testing ? 'Zum Editor' : room ? 'Lobby verlassen' : 'Hauptmenü';
 }
 
 $('menu-btn').onclick = () => setPaused(true);
 $('resume').onclick = () => setPaused(false);
+// Einstellungen legen sich über Startseite oder Pausenmenü und führen dorthin zurück
+for (const [button, below] of [['open-settings', 'home'], ['pause-settings', 'pause']]) {
+  $(button).onclick = () => {
+    $(below).classList.add('hidden');
+    settings.open(() => $(below).classList.remove('hidden'));
+  };
+}
 $('leave-game').onclick = () => {
   endReplay();
   if (testing) {
@@ -1242,6 +1268,10 @@ $('leave-game').onclick = () => {
 };
 
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && settings.isOpen) {
+    settings.close();
+    return;
+  }
   if (e.key === 'Escape' && inGame && !$('hud').classList.contains('hidden')) {
     if (testing && !paused && !game.cancelCharge()) {
       backToEditor();
@@ -1251,8 +1281,9 @@ window.addEventListener('keydown', (e) => {
     else if (!game.cancelCharge()) setPaused(true);
     return;
   }
-  if (e.key === 'Tab' && inGame) {
+  if (e.key === 'Tab' && inGame && !paused) {
     e.preventDefault();
+    tips.learn('board');
     $('board').classList.toggle('hidden');
   }
 });

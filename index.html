@@ -14,70 +14,74 @@
 
     <!-- Startseite -->
     <main id="home" class="screen">
-      <header class="brand">
-        <div class="logo"><span class="logo-ball"></span>Chaos Putt</div>
-        <p class="tagline">Minigolf mit Freunden. Direkt im Browser, ohne Download.</p>
-      </header>
-
-      <div class="profile card">
-        <div class="field">
-          <span class="field-label">Dein Name</span>
-          <input id="name" maxlength="16" placeholder="Name eingeben" autocomplete="off" />
-        </div>
-        <div class="field">
-          <span class="field-label">Ballfarbe</span>
-          <div id="colors" class="colors"></div>
-        </div>
-        <div class="field">
-          <span class="field-label">Ball-Design</span>
-          <div id="skins" class="skins"></div>
-        </div>
-      </div>
-
-      <div class="actions">
-        <button class="action action-primary online-only" data-go="browse">
-          <span class="action-title">Spiel finden</span>
-          <span class="action-text">Offenen Lobbys beitreten</span>
-        </button>
-        <button class="action online-only" data-go="create">
-          <span class="action-title">Lobby erstellen</span>
-          <span class="action-text">Öffentlich oder privat</span>
-        </button>
-        <button class="action online-only" data-go="code">
-          <span class="action-title">Mit Code beitreten</span>
-          <span class="action-text">Code von Freunden eingeben</span>
-        </button>
-        <button class="action" data-go="solo">
-          <span class="action-title">Solo üben</span>
-          <span class="action-text">Alle Bahnen allein spielen</span>
-        </button>
-        <button class="action action-wide" data-go="courses">
-          <span class="action-title">Strecken</span>
-          <span class="action-text">Eigene Strecken bauen, teilen und die Strecken deiner Freunde spielen</span>
-        </button>
-      </div>
-      <p id="offline-note" class="note" hidden>Online-Modus ist nicht verfügbar.</p>
-      <p id="home-error" class="error"></p>
+      <button class="ball-chip" data-go="ball" aria-label="Mein Ball">
+        <img id="chip-ball" alt="" />
+        <span id="chip-name"></span>
+      </button>
+      <h1 class="logo"><span class="logo-ball"></span>Chaos Putt</h1>
+      <nav class="home-nav">
+        <button class="action action-primary" data-go="play">Spielen</button>
+        <button class="action" data-go="courses">Strecken</button>
+        <button class="action" id="open-settings">Einstellungen</button>
+      </nav>
     </main>
+
+    <!-- Spielen -->
+    <section id="play" class="screen sheet hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="home" aria-label="Zurück">&larr;</button>
+        <h2>Spielen</h2>
+      </div>
+      <nav class="play-nav">
+        <button class="action action-primary online-only" data-go="browse">Spiel finden</button>
+        <button class="action online-only" data-go="create">Lobby erstellen</button>
+        <button class="action online-only" data-go="code">Mit Code beitreten</button>
+        <button class="action" data-go="solo">Solo</button>
+      </nav>
+      <p id="offline-note" class="note" hidden>Online-Modus ist nicht verfügbar.</p>
+    </section>
+
+    <!-- Mein Ball -->
+    <section id="ball" class="screen sheet hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="home" aria-label="Zurück">&larr;</button>
+        <h2>Mein Ball</h2>
+      </div>
+      <img id="ball-preview" class="ball-preview" alt="" />
+      <div class="field">
+        <label class="field-label" for="name">Name</label>
+        <input id="name" maxlength="16" placeholder="Name eingeben" autocomplete="off" />
+        <p id="name-error" class="error" hidden>Bitte gib einen Namen ein.</p>
+      </div>
+      <div class="field">
+        <span class="field-label">Farbe</span>
+        <div id="colors" class="colors"></div>
+      </div>
+      <div class="field">
+        <span class="field-label">Design</span>
+        <div id="skins" class="skins"></div>
+      </div>
+      <button id="ball-done" class="btn btn-primary btn-large">Fertig</button>
+    </section>
 
     <!-- Öffentliche Lobbys -->
     <section id="browse" class="screen sheet hidden">
       <div class="sheet-head">
-        <button class="back" data-go="home" aria-label="Zurück">&larr;</button>
+        <button class="back" data-go="play" aria-label="Zurück">&larr;</button>
         <h2>Spiel finden</h2>
         <span class="live-dot" title="Live"></span>
       </div>
       <ul id="lobby-list" class="lobby-list"></ul>
       <div id="lobby-empty" class="empty">
-        <p>Gerade ist keine öffentliche Lobby offen.</p>
-        <button class="btn btn-primary" data-go="create">Eigene Lobby erstellen</button>
+        <p>Keine offenen Lobbys</p>
+        <button class="btn btn-primary" data-go="create">Lobby erstellen</button>
       </div>
     </section>
 
     <!-- Lobby erstellen -->
     <section id="create" class="screen sheet hidden">
       <div class="sheet-head">
-        <button class="back" data-go="home" aria-label="Zurück">&larr;</button>
+        <button class="back" data-go="play" aria-label="Zurück">&larr;</button>
         <h2>Lobby erstellen</h2>
       </div>
       <div class="field">
@@ -91,17 +95,13 @@
       </div>
       <div class="field">
         <span class="field-label">Sichtbarkeit</span>
-        <div class="segmented" id="visibility">
-          <button data-value="public" class="active">
-            <b>Öffentlich</b><small>Erscheint unter „Spiel finden“</small>
-          </button>
-          <button data-value="private">
-            <b>Privat</b><small>Nur mit Code oder Link</small>
-          </button>
+        <div class="segmented compact" id="visibility">
+          <button data-value="public" class="active">Öffentlich</button>
+          <button data-value="private">Privat</button>
         </div>
       </div>
       <div class="field">
-        <span class="field-label">Maximale Spieler</span>
+        <span class="field-label">Spieler</span>
         <div class="segmented compact" id="max-players">
           <button data-value="2">2</button>
           <button data-value="4">4</button>
@@ -115,21 +115,21 @@
     <!-- Solo -->
     <section id="solo" class="screen sheet hidden">
       <div class="sheet-head">
-        <button class="back" data-go="home" aria-label="Zurück">&larr;</button>
-        <h2>Solo üben</h2>
+        <button class="back" data-go="play" aria-label="Zurück">&larr;</button>
+        <h2>Solo</h2>
       </div>
       <div class="field">
         <span class="field-label">Modus</span>
         <div class="segmented stacked" id="solo-mode"></div>
         <select id="solo-custom" class="mode-select" hidden aria-label="Eigene Strecke"></select>
       </div>
-      <button id="solo-start" class="btn btn-primary btn-large">Los geht's</button>
+      <button id="solo-start" class="btn btn-primary btn-large">Starten</button>
     </section>
 
     <!-- Mit Code beitreten -->
     <section id="code" class="screen sheet hidden">
       <div class="sheet-head">
-        <button class="back" data-go="home" aria-label="Zurück">&larr;</button>
+        <button class="back" data-go="play" aria-label="Zurück">&larr;</button>
         <h2>Mit Code beitreten</h2>
       </div>
       <input id="code-input" class="code-input" maxlength="5" placeholder="XXXXX" autocomplete="off" spellcheck="false" />
@@ -153,9 +153,9 @@
         </div>
         <aside class="lobby-side">
           <div class="invite">
-            <span class="field-label">Lobby-Code</span>
+            <span class="field-label">Code</span>
             <div id="lobby-code" class="big-code"></div>
-            <button id="copy-link" class="btn">Einladungslink kopieren</button>
+            <button id="copy-link" class="btn">Link kopieren</button>
           </div>
           <div class="course-info">
             <span class="field-label">Kurs</span>
@@ -178,32 +178,33 @@
     <!-- Im Spiel -->
     <section id="hud" class="hidden">
       <div class="top">
-        <span id="hole-info"></span>
-        <div class="top-right">
+        <div class="top-group">
+          <span id="hole-info"></span>
           <span id="stroke-info"></span>
+        </div>
+        <div class="top-group">
           <span id="timer" hidden>2:00</span>
-          <span id="freecam-info" hidden>Freecam: WASD, Leertaste/Shift hoch/runter, C beendet</span>
+          <button id="menu-btn" class="menu-btn" aria-label="Menü">
+            <i></i><i></i><i></i>
+          </button>
         </div>
       </div>
       <div id="effects" aria-live="polite"></div>
       <div id="wait-info" hidden></div>
       <div id="progress" hidden></div>
       <div id="replay" hidden>
-        <span class="field-label">Bester Schlag der Runde</span>
+        <span class="field-label">Bester Schlag</span>
         <span id="replay-name"></span>
         <span id="replay-detail"></span>
-        <span class="replay-skip">Leertaste: überspringen</span>
+        <span class="replay-skip">Leertaste: weiter</span>
       </div>
       <div id="build" hidden>
         <div id="build-title" class="build-title"></div>
         <div id="build-offers" class="offers"></div>
-        <p id="build-hint" class="build-hint"></p>
-        <p id="build-wait" class="build-hint" hidden></p>
       </div>
       <div id="spectate" hidden>
         <button id="spec-prev" class="spec-arrow" aria-label="Vorheriger Spieler">&lsaquo;</button>
         <div class="spec-body">
-          <span class="field-label">Zuschauen</span>
           <span id="spectate-name"></span>
           <span id="spectate-strokes"></span>
         </div>
@@ -211,52 +212,64 @@
       </div>
       <div id="board" class="hidden"></div>
       <div class="power"><div id="power-fill"></div></div>
-      <button id="menu-btn" class="menu-btn" aria-label="Menü">
-        <span></span><span></span><span></span>
-      </button>
-      <div class="help">Linke Maustaste halten: Aufladen und Zielen, loslassen: Schlag &middot; Rechte Maustaste halten: Umschauen &middot; Rechtsklick oder Esc: Schlag abbrechen &middot; C: Freecam &middot; F: Bananenschale ablegen &middot; Tab: Punkte &middot; Esc: Menü</div>
+      <div id="tip" hidden></div>
     </section>
 
     <!-- Pausenmenü -->
     <section id="pause" class="screen sheet hidden">
-      <div class="sheet-head"><h2>Menü</h2></div>
+      <div class="sheet-head"><h2 id="pause-title">Pause</h2></div>
       <div class="pause-actions">
         <button id="resume" class="btn btn-primary btn-large">Weiterspielen</button>
+        <button id="pause-settings" class="btn btn-large">Einstellungen</button>
         <button id="leave-game" class="btn btn-large btn-danger">Lobby verlassen</button>
       </div>
-      <div class="volume">
-        <label class="field-label" for="volume">Lautstärke</label>
-        <div class="volume-row">
-          <input id="volume" type="range" min="0" max="100" step="1" />
-          <span id="volume-value">60%</span>
-        </div>
-        <label class="field-label" for="music-volume">Musik</label>
-        <div class="volume-row">
-          <input id="music-volume" type="range" min="0" max="100" step="1" />
-          <span id="music-value">35%</span>
-        </div>
+    </section>
+
+    <!-- Einstellungen -->
+    <section id="settings" class="screen sheet hidden">
+      <div class="sheet-head">
+        <button id="settings-back" class="back" aria-label="Zurück">&larr;</button>
+        <h2>Einstellungen</h2>
       </div>
-      <div class="controls">
-        <span class="field-label">Steuerung</span>
-        <dl>
-          <dt>Linke Maustaste halten</dt><dd>Schlag aufladen: nach unten ziehen = Kraft, seitlich = Richtung</dd>
-          <dt>Linke Maustaste loslassen</dt><dd>Schlagen</dd>
-          <dt>Rechtsklick / Esc beim Aufladen</dt><dd>Schlag abbrechen</dd>
-          <dt>Rechte Maustaste halten</dt><dd>Umschauen</dd>
-          <dt>Q / E</dt><dd>Zuschauen: Spieler wechseln</dd>
-          <dt>A / D</dt><dd>Kamera drehen (beim Aufladen: Richtung)</dd>
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="sound">Ton</button>
+        <button role="tab" data-tab="graphics">Grafik</button>
+        <button role="tab" data-tab="controls">Steuerung</button>
+      </div>
+      <div class="settings-panel" data-panel="sound">
+        <div class="setting"><label for="volume">Effekte</label><input id="volume" type="range" min="0" max="100" /><output id="volume-value"></output></div>
+        <div class="setting"><label for="music-volume">Musik</label><input id="music-volume" type="range" min="0" max="100" /><output id="music-volume-value"></output></div>
+      </div>
+      <div class="settings-panel" data-panel="graphics">
+        <div class="setting"><span>Schatten</span><div class="segmented compact" id="shadows"><button data-value="on">An</button><button data-value="off">Aus</button></div></div>
+        <div class="setting"><span>Auflösung</span><div class="segmented compact" id="resolution"><button data-value="high">Hoch</button><button data-value="low">Niedrig</button></div></div>
+      </div>
+      <div class="settings-panel" data-panel="controls">
+        <div class="setting"><label for="look-speed">Umschauen</label><input id="look-speed" type="range" min="30" max="200" step="5" /><output id="look-speed-value"></output></div>
+        <div class="setting"><label for="aim-speed">Zielen</label><input id="aim-speed" type="range" min="30" max="200" step="5" /><output id="aim-speed-value"></output></div>
+        <div class="setting"><span>Tipps</span><div class="segmented compact" id="tips"><button data-value="on">An</button><button data-value="off">Aus</button></div></div>
+        <dl class="keys keys-mouse">
+          <dt>Linke Maustaste</dt><dd>Zielen und schlagen</dd>
+          <dt>Rechte Maustaste</dt><dd>Umschauen</dd>
+          <dt>Rechtsklick, Esc</dt><dd>Schlag abbrechen</dd>
           <dt>Mausrad</dt><dd>Zoom</dd>
-          <dt>C</dt><dd>Freecam an/aus: mit WASD frei herumfliegen, Leertaste/Shift hoch/runter</dd>
-          <dt>F</dt><dd>Bananenschale ablegen (nach dem Schlag)</dd>
-          <dt>Tab</dt><dd>Punktetabelle</dd>
-          <dt>Handy</dt><dd>Ball antippen und ziehen = Schlag, sonst wischen = Umschauen</dd>
+          <dt>A, D</dt><dd>Kamera drehen</dd>
+          <dt>Q, E</dt><dd>Gegenstand drehen, Spieler wechseln</dd>
+          <dt>WASD</dt><dd>Kamera beim Bauen</dd>
+          <dt>C</dt><dd>Freecam</dd>
+          <dt>F</dt><dd>Bananenschale</dd>
+          <dt>Tab</dt><dd>Punkte</dd>
+        </dl>
+        <dl class="keys keys-touch">
+          <dt>Ball ziehen</dt><dd>Zielen und schlagen</dd>
+          <dt>Wischen</dt><dd>Umschauen</dd>
         </dl>
       </div>
     </section>
 
     <!-- Rundenende -->
     <section id="end" class="screen sheet wide hidden">
-      <div class="sheet-head"><h2>Runde vorbei</h2></div>
+      <div class="sheet-head"><h2>Ergebnis</h2></div>
       <div id="awards-wrap" hidden>
         <span class="field-label">Ehrungen</span>
         <div id="awards" class="awards"></div>
@@ -264,7 +277,7 @@
       <div id="end-board"></div>
       <div class="row">
         <button id="again" class="btn btn-primary">Nochmal</button>
-        <button id="to-menu" class="btn">Zum Menü</button>
+        <button id="to-menu" class="btn">Menü</button>
       </div>
     </section>
 
