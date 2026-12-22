@@ -107,7 +107,7 @@ export function buildHole(def: HoleDef, mats: SurfaceMaterials): BuiltHole {
 
   // Bodenplatte unter dem Loch finden und durch eine Platte mit Aussparung ersetzen
   const cupFloor = def.pieces.find((p): p is BoxPiece => p.type === 'box' && p.role === 'floor' && containsCup(p, def));
-  for (const piece of def.pieces) {
+  for (const piece of [...def.pieces, ...(def.fixtures?.() ?? [])]) {
     if (piece === cupFloor) {
       buildCupFloor(piece, def, out, addBody);
       out.realCup = true;
