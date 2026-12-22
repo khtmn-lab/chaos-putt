@@ -11,6 +11,7 @@ import { applyItem, ITEMS, randomOffer } from './course/items';
 import type { ItemType, PlacedItem } from './course/types';
 import { Game, MAX_STROKES, REPLAY_MAX, type ShotRecord, type StatKey } from './game';
 import { computeAwards } from './awards';
+import { ProgressBar } from './progress';
 import { DEFAULT_SKIN, getSkin, SKINS, skinPreview } from './skins';
 import {
   getDirectory,
@@ -125,6 +126,7 @@ const game = new Game($('stage'), myColor, {
   },
   onFun: (text) => toast(text, true),
   onStat: addStat,
+  onSlowmo: (on) => document.body.classList.toggle('slowmo', on),
 });
 
 /** Gegenstand entfernen (Mine nach dem Auslösen) */
@@ -496,7 +498,7 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
       if (!p) return;
       liveStrokes.set(s.id, s.strokes);
       const done = scores.get(s.id)?.[s.hole] != null;
-      game.setGhost(s.id, p.color, inGame && s.hole === holeIndex && !done ? s.p : null, p.skin);
+      game.setGhost(s.id, p.color, inGame && s.hole === holeIndex && !done ? s.p : null, p.skin, p.name);
       if (spectating === s.id) renderSpectate();
     },
     onScore: (s) => setScore(s.id, s.hole, s.strokes),
@@ -953,6 +955,25 @@ function buildTick() {
     }
   }
 }
+
+// ---------- Fortschrittsleiste (lange Strecken) ----------
+
+const progress = new ProgressBar($('progress'));
+setInterval(() => {
+  const length = game.routeLength;
+  if (!inGame || phase !== 'play' || length === null || game.replaying) {
+    progress.hide();
+    return;
+  }
+  progress.update(
+    activePlayers().map((p) => {
+      const mine = p.id === myId;
+      const done = mine ? myDone : scores.get(p.id)?.[holeIndex] != null;
+      return { id: p.id, name: p.name, color: p.color, me: mine, left: done ? 0 : game.distanceLeft(mine ? undefined : p.id) };
+    }),
+    length,
+  );
+}, 100);
 
 // ---------- Zuschauermodus ----------
 

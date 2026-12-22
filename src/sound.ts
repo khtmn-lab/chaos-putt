@@ -28,7 +28,8 @@ export type SoundName =
   | 'sparkle'
   | 'click'
   | 'roll'
-  | 'pole';
+  | 'pole'
+  | 'suspense';
 
 class Sfx {
   private ctx: AudioContext | null = null;
@@ -332,6 +333,14 @@ const SOUNDS: Record<SoundName, Synth> = {
   // Menü-Knöpfe
   click: (c, o, t, s) => tone(c, o, t, 'triangle', 1200, 800, 0.04, 0.25 * s),
   roll: (c, o, t, s) => noise(c, o, t, 0.1, 0.05 * s, 'lowpass', 400),
+  // Zeitlupe am Loch: tiefes Absacken und zwei Herzschläge
+  suspense: (c, o, t, s) => {
+    noise(c, o, t, 0.7, 0.16 * s, 'lowpass', 900, 120, 0.7, 0.05);
+    for (const d of [0.25, 1.0]) {
+      tone(c, o, t + d, 'sine', 72, 44, 0.16, 0.5 * s, 0.01);
+      tone(c, o, t + d + 0.2, 'sine', 62, 40, 0.18, 0.35 * s, 0.01);
+    }
+  },
   // Förderband
   belt: (c, o, t, s) => {
     for (let i = 0; i < 4; i++) tone(c, o, t + i * 0.05, 'square', 120, 100, 0.03, 0.12 * s);
