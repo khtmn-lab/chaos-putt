@@ -36,9 +36,19 @@
         <button class="action action-primary online-only" data-go="browse">Spiel finden</button>
         <button class="action online-only" data-go="create">Lobby erstellen</button>
         <button class="action online-only" data-go="code">Mit Code beitreten</button>
+        <button class="action" data-go="campaign">Kampagnen</button>
         <button class="action" data-go="solo">Solo</button>
       </nav>
       <p id="offline-note" class="note" hidden>Online-Modus ist nicht verfügbar.</p>
+    </section>
+
+    <!-- Kampagnen -->
+    <section id="campaign" class="screen sheet wide hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="play" aria-label="Zurück">&larr;</button>
+        <h2>Kampagnen</h2>
+      </div>
+      <ul id="campaign-list" class="campaign-list"></ul>
     </section>
 
     <!-- Mein Ball -->
@@ -91,6 +101,7 @@
       <div class="field">
         <span class="field-label">Modus</span>
         <div class="segmented stacked" id="mode"></div>
+        <select id="mode-campaign" class="mode-select" hidden aria-label="Kampagne"></select>
         <select id="mode-custom" class="mode-select" hidden aria-label="Eigene Strecke"></select>
       </div>
       <div class="field">
