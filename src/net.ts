@@ -24,6 +24,8 @@ export interface PlayerInfo {
   joinedAt: number;
   /** Ball-Design, siehe src/skins.ts */
   skin?: string;
+  /** Id des Accounts, fehlt bei Gästen */
+  account?: string;
   /** Nur beim Host gesetzt: Einstellungen der Lobby */
   lobby?: LobbyMeta;
 }
@@ -100,7 +102,7 @@ export class Room {
         const list: PlayerInfo[] = [];
         for (const metas of Object.values(state)) {
           const m = metas[0];
-          if (m) list.push({ id: m.id, name: m.name, color: m.color, skin: m.skin, joinedAt: m.joinedAt, lobby: m.lobby });
+          if (m) list.push({ id: m.id, name: m.name, color: m.color, skin: m.skin, account: m.account, joinedAt: m.joinedAt, lobby: m.lobby });
         }
         list.sort((a, b) => a.joinedAt - b.joinedAt);
         this.players = list;

@@ -5,6 +5,9 @@ import { music } from './music';
 import './style.css';
 import { COURSES, DEFAULT_COURSE, getCourse, hasCourse, isCampaignId, isCustomId, type CourseDef } from './course';
 import { fillCampaignSelect, renderCampaigns, saveCampaignHole } from './campaign';
+import { friendScores, getAccount, onAccount, playedWith } from './account/api';
+import { progressChanged, saveBest } from './account/sync';
+import { initAccount, isRanked, Records, records } from './account/ui';
 import { Editor } from './editor/editor';
 import { CourseBrowser, fillCourseSelect } from './editor/courses';
 import { courseToDef, type CustomCourse } from './editor/format';
@@ -35,7 +38,7 @@ import {
 const COLORS = ['#ff4d6d', '#4dabff', '#ffd23f', '#5ee07a', '#c77dff', '#ff8c42', '#ffffff', '#3de0d0'];
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const SCREENS = ['home', 'play', 'campaign', 'ball', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor'] as const;
+const SCREENS = ['home', 'play', 'campaign', 'ball', 'account', 'records', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor'] as const;
 let paused = false;
 type Screen = (typeof SCREENS)[number];
 
@@ -279,12 +282,17 @@ function show(screen: Screen) {
 document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
   el.addEventListener('click', () => {
     const target = el.dataset.go as Screen;
-    if (target !== 'home' && target !== 'ball' && !requireName(() => el.click())) return;
+    if (!['home', 'ball', 'account', 'records'].includes(target) && !requireName(() => el.click())) return;
     if (target === 'home' || target === 'ball') afterName = null;
     if (target === 'create') $<HTMLInputElement>('lobby-name').value = `${myName()}s Lobby`;
     show(target);
     if (target === 'courses') courseBrowser.show();
     if (target === 'campaign') showCampaigns();
+    // Von mehreren Seiten erreichbar: Zurück führt dorthin, wo man herkam
+    const from = el.classList.contains('back') ? null : el.closest('.screen');
+    if (from && (target === 'records' || target === 'account')) $(target).querySelector<HTMLElement>('.back')!.dataset.go = from.id;
+    if (target === 'records') recordsPage.show();
+    if (target === 'account') $<HTMLInputElement>('account-name').focus();
     if (target === 'create' || target === 'solo') refreshCustomSelects();
     if (target === 'code') $<HTMLInputElement>('code-input').focus();
   });
@@ -325,7 +333,7 @@ $('ball-done').onclick = () => {
 };
 
 function me(lobby?: LobbyMeta): PlayerInfo {
-  return { id: myId, name: myName(), color: myColor, skin: mySkin, joinedAt: Date.now(), lobby };
+  return { id: myId, name: myName(), color: myColor, skin: mySkin, account: getAccount()?.id, joinedAt: Date.now(), lobby };
 }
 
 // ---------- Profil ----------
@@ -341,6 +349,7 @@ function renderColors() {
     b.onclick = () => {
       myColor = c;
       localStorage.setItem('cp-color', c);
+      progressChanged();
       game.setBallColor(c, mySkin);
       renderColors();
       renderSkins();
@@ -363,6 +372,7 @@ function renderSkins() {
     b.onclick = () => {
       mySkin = skin.id;
       localStorage.setItem('cp-skin', skin.id);
+      progressChanged();
       game.setBallColor(myColor, mySkin);
       renderSkins();
       renderChip();
@@ -380,6 +390,42 @@ function renderChip() {
   $('chip-name').textContent = nameInput.value.trim() || 'Mein Ball';
 }
 renderChip();
+
+// ---------- Account und Bestenliste ----------
+
+const recordsPage = new Records((msg) => toast(msg, true));
+initAccount({
+  name: () => nameInput.value.trim(),
+  done: (name) => {
+    nameInput.value = name;
+    nameInput.dispatchEvent(new Event('input'));
+    $('account').querySelector<HTMLElement>('.back')!.click();
+  },
+  toast: (msg) => toast(msg, true),
+});
+// Mitspieler erkennen am Account, wer in ihre Bestenliste gehört
+onAccount(() => void room?.updateMe({ account: getAccount()?.id }));
+
+// Spielstand aus dem Account geladen: Ball und Kampagnen neu zeichnen
+window.addEventListener('cp-progress', () => {
+  myColor = localStorage.getItem('cp-color') ?? myColor;
+  mySkin = getSkin(localStorage.getItem('cp-skin') ?? mySkin).id;
+  game.setBallColor(myColor, mySkin);
+  renderColors();
+  renderSkins();
+  renderChip();
+  if (!$('campaign').classList.contains('hidden')) showCampaigns();
+});
+
+/** Rekorde des laufenden Kurses unter Freunden, leer ohne Account */
+let friendRecords: (number | null)[] = [];
+async function loadRecords() {
+  friendRecords = [];
+  const id = course.id;
+  if (!isRanked(id)) return;
+  const scores = await friendScores(id);
+  if (scores && scores.length > 1 && course.id === id) friendRecords = records(scores, COURSE.length).map((r) => r?.strokes ?? null);
+}
 
 if (!onlineAvailable) {
   document.querySelectorAll<HTMLElement>('.online-only').forEach((el) => (el.hidden = true));
@@ -596,6 +642,8 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
     return;
   }
   room = r;
+  // Anmeldung kann erst während des Verbindens fertig geworden sein
+  if (r.me.account !== getAccount()?.id) void r.updateMe({ account: getAccount()?.id });
 
   // Kurz warten, bis die Spielerliste da ist, dann prüfen, ob es die Lobby gibt und Platz ist
   await new Promise((res) => setTimeout(res, 700));
@@ -769,6 +817,8 @@ async function startGame(ids: string[], seed = newSeed(), override?: CourseDef, 
   }
   if (!override && mode && mode.startsWith('custom:') && (!room || room.isHost)) countPlay(mode);
   setCourse(mode, override);
+  void loadRecords();
+  if (room) playedWith(activePlayers().map((p) => p.account));
   inGame = true;
   publishListing();
   show('hud');
@@ -906,13 +956,17 @@ function holeDone(strokes: number, timeout = false) {
   const par = COURSE[holeIndex].par;
   setScore(myId, holeIndex, strokes);
   if (isCampaignId(course.id)) saveCampaignHole(course.id, holeIndex, scores.get(myId)!, !room);
+  else if (!testing && isRanked(course.id)) saveBest(course.id, holeIndex, strokes);
+  const oldRecord = friendRecords[holeIndex];
+  const isRecord = !timeout && oldRecord != null && strokes < oldRecord && strokes < holeMax();
+  if (isRecord) friendRecords[holeIndex] = strokes;
   room?.sendScore({ id: myId, hole: holeIndex, strokes });
   const best = game.getBestShot();
   if (best) {
     holeShots.set(myId, best);
     room?.sendShot({ id: myId, hole: holeIndex, shot: best });
   }
-  toast(timeout ? 'Zeit abgelaufen' : strokes === 1 ? 'Hole in One!' : strokes >= holeMax() ? 'Zu viele Schläge' : scoreName(strokes - par));
+  toast(timeout ? 'Zeit abgelaufen' : strokes === 1 ? 'Hole in One!' : isRecord ? 'Neuer Rekord!' : strokes >= holeMax() ? 'Zu viele Schläge' : scoreName(strokes - par));
   if (!isMulti()) {
     const hole = holeIndex;
     const next = () => {

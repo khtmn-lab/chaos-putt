@@ -38,6 +38,7 @@
         <button class="action online-only" data-go="code">Mit Code beitreten</button>
         <button class="action" data-go="campaign">Kampagnen</button>
         <button class="action" data-go="solo">Solo</button>
+        <button class="action" data-go="records">Bestenliste</button>
       </nav>
       <p id="offline-note" class="note" hidden>Online-Modus ist nicht verfügbar.</p>
     </section>
@@ -47,6 +48,7 @@
       <div class="sheet-head">
         <button class="back" data-go="play" aria-label="Zurück">&larr;</button>
         <h2>Kampagnen</h2>
+        <button class="btn" data-go="records">Bestenliste</button>
       </div>
       <ul id="campaign-list" class="campaign-list"></ul>
     </section>
@@ -71,7 +73,61 @@
         <span class="field-label">Design</span>
         <div id="skins" class="skins"></div>
       </div>
+      <div class="field online-only">
+        <span class="field-label">Account</span>
+        <button id="account-open" class="btn" data-go="account">Anmelden</button>
+        <div id="account-info" class="account-row" hidden>
+          <span id="account-label"></span>
+          <button id="sign-out" class="btn">Abmelden</button>
+        </div>
+      </div>
       <button id="ball-done" class="btn btn-primary btn-large">Fertig</button>
+    </section>
+
+    <!-- Account -->
+    <section id="account" class="screen sheet hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="ball" aria-label="Zurück">&larr;</button>
+        <h2>Account</h2>
+      </div>
+      <div class="tabs" role="tablist">
+        <button role="tab" data-account-tab="in">Anmelden</button>
+        <button role="tab" data-account-tab="new">Neu</button>
+      </div>
+      <form id="account-form" class="account-form">
+        <div class="field">
+          <label class="field-label" for="account-name">Name</label>
+          <input id="account-name" maxlength="16" autocomplete="username" autocapitalize="off" spellcheck="false" required />
+          <label class="field-label" for="account-password">Passwort</label>
+          <input id="account-password" type="password" maxlength="72" required />
+        </div>
+        <p id="account-error" class="error" role="alert"></p>
+        <button id="account-submit" class="btn btn-primary btn-large"></button>
+      </form>
+    </section>
+
+    <!-- Bestenliste -->
+    <section id="records" class="screen sheet wide hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="play" aria-label="Zurück">&larr;</button>
+        <h2>Bestenliste</h2>
+      </div>
+      <select id="records-course" class="mode-select" aria-label="Kurs"></select>
+      <div class="records-table">
+        <table>
+          <thead><tr><th>Loch</th><th>Par</th><th>Du</th><th>Rekord</th></tr></thead>
+          <tbody id="records-rows"></tbody>
+        </table>
+      </div>
+      <button id="records-login" class="btn online-only" data-go="account">Anmelden und mit Freunden vergleichen</button>
+      <div id="friends" class="field" hidden>
+        <span class="field-label">Freunde</span>
+        <ul id="friend-list" class="friend-list"></ul>
+        <form id="friend-form" class="friend-form">
+          <input id="friend-name" maxlength="16" placeholder="Name" autocomplete="off" aria-label="Name des Freundes" />
+          <button class="btn">Hinzufügen</button>
+        </form>
+      </div>
     </section>
 
     <!-- Öffentliche Lobbys -->

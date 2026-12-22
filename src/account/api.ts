@@ -1,0 +1,112 @@
+// Anmelden, Registrieren, Freunde und deren Ergebnisse
+import { supabase } from '../net';
+import { emailFor, nameKey } from './name';
+import { mergeBest, startSync, stopSync, syncNow } from './sync';
+
+export interface Account {
+  id: string;
+  name: string;
+}
+
+export interface FriendScore {
+  id: string;
+  name: string;
+  best: (number | null)[];
+  total: number | null;
+}
+
+let account: Account | null = null;
+const listeners: (() => void)[] = [];
+export const getAccount = () => account;
+export const onAccount = (fn: () => void) => listeners.push(fn);
+
+function setAccount(next: Account | null) {
+  if (next?.id === account?.id) return;
+  account = next;
+  for (const fn of listeners) fn();
+}
+
+supabase?.auth.onAuthStateChange((_event, session) => {
+  const user = session?.user;
+  if (user) {
+    if (user.id === account?.id) return;
+    setAccount({ id: user.id, name: String(user.user_metadata?.name ?? '') });
+    // nicht direkt im Rückruf abfragen, supabase-js würde sich sonst selbst blockieren
+    setTimeout(() => void startSync(user.id), 0);
+  } else if (account) {
+    stopSync(false);
+    setAccount(null);
+  }
+});
+
+const MESSAGES: Record<string, string> = {
+  taken: 'Name ist schon vergeben',
+  name: 'Name: 2 bis 16 Buchstaben oder Zahlen',
+  password: 'Passwort: mindestens 6 Zeichen',
+  busy: 'Gerade zu viele Anmeldungen, versuch es später',
+};
+const OFFLINE = 'Keine Verbindung';
+
+/** Gibt eine Fehlermeldung zurück oder null, wenn es geklappt hat */
+export async function signIn(name: string, password: string): Promise<string | null> {
+  if (!supabase) return OFFLINE;
+  const { error } = await supabase.auth.signInWithPassword({ email: await emailFor(nameKey(name)), password });
+  if (!error) return null;
+  if (error.code === 'invalid_credentials') return 'Name oder Passwort falsch';
+  return error.status === 429 ? MESSAGES.busy : OFFLINE;
+}
+
+export async function signUp(name: string, password: string): Promise<string | null> {
+  if (!supabase) return OFFLINE;
+  if (password.length < 6) return MESSAGES.password;
+  const { error } = await supabase.functions.invoke('signup', { body: { name, password } });
+  if (error) {
+    const reason = await (error.context as Response | undefined)?.json?.().catch(() => null);
+    return MESSAGES[reason?.error] ?? OFFLINE;
+  }
+  return signIn(name, password);
+}
+
+/** Erst hochladen, dann abmelden. false = keine Verbindung, bleibt angemeldet */
+export async function signOut(): Promise<boolean> {
+  if (!supabase || !(await syncNow())) return false;
+  stopSync(true);
+  setAccount(null);
+  await supabase.auth.signOut({ scope: 'local' });
+  return true;
+}
+
+// ---------- Freunde ----------
+
+/** Eigene Ergebnisse und die der Freunde auf einem Kurs, null = nicht angemeldet oder keine Verbindung */
+export async function friendScores(course: string): Promise<FriendScore[] | null> {
+  if (!supabase || !account) return null;
+  const { data, error } = await supabase.rpc('friend_scores', { p_course: course });
+  if (error) {
+    console.warn('Bestenliste:', error.message);
+    return null;
+  }
+  return (data as { id: string; name: string; best: unknown; total: unknown }[]).map((r) => ({
+    id: r.id,
+    name: r.name,
+    best: mergeBest(r.best, null),
+    total: typeof r.total === 'number' ? r.total : null,
+  }));
+}
+
+export async function addFriend(name: string): Promise<string | null> {
+  if (!supabase) return OFFLINE;
+  const { data, error } = await supabase.rpc('add_friend', { p_name_key: nameKey(name) });
+  return error ? OFFLINE : data ? null : 'Name nicht gefunden';
+}
+
+export async function removeFriend(id: string): Promise<boolean> {
+  return !!supabase && !(await supabase.rpc('remove_friend', { p_id: id })).error;
+}
+
+/** Wer zusammen spielt, sieht sich danach in der Bestenliste */
+export function playedWith(ids: (string | undefined)[]) {
+  const others = ids.filter((id): id is string => !!id && id !== account?.id && /^[0-9a-f-]{36}$/i.test(id));
+  if (!supabase || !account || !others.length) return;
+  void supabase.rpc('played_with', { p_ids: others }).then(({ error }) => error && console.warn('Freunde:', error.message));
+}
