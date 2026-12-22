@@ -1,3 +1,4 @@
+import { renderEffects, type ActiveEffect } from './hud-effects';
 import { sfx } from './sound';
 import { music } from './music';
 import './style.css';
@@ -10,6 +11,7 @@ import { CLASSIC } from './course/classic';
 import { applyItem, ITEMS, randomOffer } from './course/items';
 import type { ItemType, PlacedItem } from './course/types';
 import { Game, MAX_STROKES, REPLAY_MAX, type ShotRecord, type StatKey } from './game';
+import { pickScenery } from './scenery';
 import { computeAwards } from './awards';
 import { ProgressBar } from './progress';
 import { DEFAULT_SKIN, getSkin, SKINS, skinPreview } from './skins';
@@ -66,10 +68,18 @@ const placedBy = new Set<string>();
 const holeTime = () => COURSE[holeIndex]?.timeLimit ?? 120;
 const holeMax = () => COURSE[holeIndex]?.maxStrokes ?? MAX_STROKES;
 const SHOWCASE = CLASSIC.holes[2];
+/** Kulisse hinter dem Menü: jedes Mal eine andere Landschaft */
+function showMenuScene() {
+  game.setScenery(pickScenery(newSeed(), 0));
+  game.showcase(SHOWCASE);
+}
 /** Spieler, die beim Start der Runde dabei waren */
 let participants: string[] = [];
 let myStrokes = 0;
 let myDone = false;
+/** Wann der eigene Ball fertig war: kurz am Loch bleiben, bevor die Kamera zu den anderen springt */
+let myDoneAt = 0;
+const CUP_PAUSE = 1500;
 let holeStartedAt = 0;
 let advancing = false;
 /** Aktuelle Schlagzahl der Mitspieler (für den Zuschauermodus) */
@@ -90,6 +100,13 @@ function addStat(key: StatKey, amount = 1) {
   else myStats[key] = +((myStats[key] ?? 0) + amount).toFixed(2);
 }
 
+/** Aktive Power-Ups und Anti-Ups oben rechts */
+let activeEffects: ActiveEffect[] = [];
+let mirrorShots = 0;
+function showEffects() {
+  renderEffects($('effects'), mirrorShots > 0 ? [...activeEffects, { kind: 'mirror', shots: mirrorShots }] : activeEffects);
+}
+
 const game = new Game($('stage'), myColor, {
   onStroke: (n) => {
     myStrokes = n;
@@ -106,13 +123,9 @@ const game = new Game($('stage'), myColor, {
   onFreecam: (on) => {
     $('freecam-info').hidden = !on;
   },
-  onPowerup: (held, antis) => {
-    const el = $('power-info');
-    const names: Record<string, string> = { power: 'POWER Schlag', lob: 'Lupfer', banana: 'Bananenschale (nach dem Schlag F)', magnet: 'Magnetloch (nächster Schlag)', turbo: 'Rückenwind (nächster Schlag)' };
-    el.hidden = !held || !names[held];
-    el.textContent = held ? names[held] ?? '' : '';
-    $('cat-info').hidden = !antis.length;
-    $('cat-info').textContent = antis.join(' · ');
+  onPowerup: (effects) => {
+    activeEffects = effects;
+    showEffects();
   },
   onDropBanana: (pos, normal) => {
     const item: PlacedItem = { id: crypto.randomUUID(), type: 'banana', pos, normal, yaw: Math.random() * Math.PI * 2, owner: myId };
@@ -120,9 +133,8 @@ const game = new Game($('stage'), myColor, {
     room?.sendPlace(myId, item);
   },
   onMirror: (n) => {
-    const el = $('mirror-info');
-    el.hidden = n <= 0;
-    el.textContent = `Gespiegelt (${n})`;
+    mirrorShots = n;
+    showEffects();
   },
   onFun: (text) => toast(text, true),
   onStat: addStat,
@@ -156,7 +168,7 @@ musicVol.oninput = () => {
 document.addEventListener('click', (e) => {
   if ((e.target as HTMLElement).closest('button, .btn, [data-go]')) sfx.play('click', 0.6);
 });
-game.showcase(SHOWCASE);
+showMenuScene();
 
 // ---------- Strecken-Editor und eigene Strecken ----------
 
@@ -166,7 +178,7 @@ let testing: { course: CustomCourse; hole: number } | null = null;
 
 const editor = new Editor(game, $('editor'), {
   exit: () => {
-    game.showcase(SHOWCASE);
+    showMenuScene();
     show('courses');
     courseBrowser.show();
   },
@@ -555,7 +567,7 @@ function leaveRoom() {
 
 $('leave').onclick = () => {
   leaveRoom();
-  game.showcase(SHOWCASE);
+  showMenuScene();
   show('home');
 };
 
@@ -747,6 +759,7 @@ function beginBuild(round: number) {
   advancing = false;
   setSpectate(null);
   $('wait-info').hidden = true;
+  game.setScenery(pickScenery(gameSeed, round));
   game.loadHole(COURSE[round]);
   game.setItems(items);
   document.body.classList.add('building');
@@ -816,6 +829,7 @@ function beginHole(i: number) {
   liveStrokes.clear();
   setSpectate(null);
   const h = COURSE[i];
+  game.setScenery(pickScenery(gameSeed, i));
   game.loadHole(h);
   game.setItems(items);
   game.setPowerups(gameSeed + i * 7919);
@@ -831,6 +845,7 @@ function beginHole(i: number) {
 function holeDone(strokes: number, timeout = false) {
   if (myDone) return;
   myDone = true;
+  myDoneAt = performance.now();
   const par = COURSE[holeIndex].par;
   setScore(myId, holeIndex, strokes);
   room?.sendScore({ id: myId, hole: holeIndex, strokes });
@@ -860,7 +875,7 @@ function holeDone(strokes: number, timeout = false) {
     const next = stillPlaying()[0];
     if (next) setSpectate(next.id);
     updateWaiting();
-  }, 1500);
+  }, CUP_PAUSE + 20);
 }
 
 /** Wer hat das aktuelle Loch noch nicht beendet? */
@@ -869,7 +884,7 @@ function stillPlaying() {
 }
 
 function updateWaiting() {
-  if (!inGame || !myDone || !isMulti()) return;
+  if (!inGame || !myDone || !isMulti() || performance.now() - myDoneAt < CUP_PAUSE) return;
   const left = stillPlaying();
   const info = $('wait-info');
   info.hidden = left.length === 0;
@@ -1123,7 +1138,7 @@ $('to-menu').onclick = () => {
     show('lobby');
     renderLobby();
   } else show('home');
-  game.showcase(SHOWCASE);
+  showMenuScene();
 };
 
 function setScore(id: string, hole: number, strokes: number) {
@@ -1196,7 +1211,7 @@ $('leave-game').onclick = () => {
   }
   leaveRoom();
   inGame = false;
-  game.showcase(SHOWCASE);
+  showMenuScene();
   show('home');
 };
 
@@ -1229,6 +1244,8 @@ if (!linkCode || !onlineAvailable) {
 // Entwickler-Hilfe: ?debug in der URL → in der Konsole cp.loadHole(2) usw.
 if (params.has('debug')) Object.assign(window, { cp: {
       loadHole: beginHole,
+      pickScenery,
+      getCourse,
       music,
       sfx,
       game,

@@ -187,10 +187,20 @@ body.building #hud .help, body.building #hud .power { display: none; }
 @media (max-width: 620px) { .offers { grid-template-columns: 1fr; } }
 
 #freecam-info { background: rgba(86, 163, 245, 0.92); color: #fff; font-weight: 700; }
-#power-info { background: rgba(47, 125, 79, 0.92); color: #fff; font-weight: 700; }
-#cat-info { background: rgba(239, 111, 108, 0.92); color: #fff; font-weight: 700; }
-#mirror-info { background: rgba(244, 166, 42, 0.9); color: #2b2d42; animation: wobble 1.2s ease-in-out infinite; }
-@keyframes wobble { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+/* Aktive Power-Ups und Anti-Ups: Münzen im Clubhaus-Design */
+#effects { position: absolute; top: 68px; right: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.effect { display: flex; align-items: center; flex-direction: row-reverse; gap: 8px; padding: 5px 5px 5px 14px; border-radius: 30px; background: var(--panel); backdrop-filter: blur(10px); animation: effect-in 0.35s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.coin { position: relative; flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 35% 28%, #fff, #f3eee2 70%); border: 3px solid #d8ad5a; }
+.coin svg { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.coin .f { fill: currentColor; }
+.good .coin { color: #1d6b44; }
+.anti .coin { color: #c23a36; }
+.coin b { position: absolute; right: -6px; bottom: -5px; min-width: 21px; height: 21px; padding: 0 5px; border-radius: 11px; display: grid; place-items: center; background: #c23a36; color: #fff; font-size: 0.8rem; line-height: 1; }
+.effect-text { display: flex; flex-direction: column; text-align: right; line-height: 1.15; }
+.effect-text strong { font-family: 'Fredoka', sans-serif; font-weight: 600; }
+.effect-text small { color: var(--muted); font-weight: 700; font-size: 0.8rem; }
+@keyframes effect-in { from { transform: scale(0.4); opacity: 0; } }
+@media (max-width: 620px) { .effect { padding: 4px; } .effect-text { display: none; } }
 .volume { display: flex; flex-direction: column; gap: 8px; }
 .volume-row { display: flex; align-items: center; gap: 12px; }
 .volume-row input[type='range'] { flex: 1; accent-color: #2f9e5b; height: 6px; cursor: pointer; }

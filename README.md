@@ -62,10 +62,15 @@ Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast f
   - `build.ts` – baut aus der Beschreibung Physik und Grafik, inklusive echtem Loch im Boden
   - `track.ts` – durchgehende, glatte Strecken (Catmull-Rom-Kurve, flach oder Halfpipe, weich überblendet)
   - `items.ts` – Gegenstände für den Party-Modus: Physik-Bauteile pro Gegenstand
-  - `models.ts` – 3D-Modelle der Gegenstände (mit kleinen Animationen)
+  - `models.ts` – 3D-Modelle der Gegenstände im Clubhaus-Design (weißer Lack, Eiche, Messing, Clubgrün) mit kleinen Animationen
   - `terrain.ts` – Eis/Sand-Belag über ein Stück der Strecke
-- `src/scenery.ts` – Landschaft um jede Bahn (Gelände, Bäume, Büsche, Steine, Wolken, Himmel)
   - `classic.ts`, `chaos.ts` – die Modi; `index.ts` – Liste aller Modi
+- `src/scenery/` – Landschaft um jede Bahn, wechselt von Bahn zu Bahn bzw. Runde zu Runde (alle Spieler sehen dieselbe):
+  - `themes.ts` – die Landschaften (Sommerwiese, Herbstwald, Winterwald, Tropeninsel, Wüstencanyon, Kirschblütengarten, Zauberwald) und ihre Rotation
+  - `index.ts` – Gelände und Verteilung von Wald, Unterholz, Deko, Teichen und Einzelstücken
+  - `plants.ts`, `landmarks.ts` – Modelle (Bäume und Deko in großer Zahl bzw. Windmühle, Hütte, Leuchtturm ...)
+  - `backdrop.ts` – Himmel, Horizont, Wolken und Wetter (Schnee, Laub, Blütenblätter, Glühwürmchen)
+- `src/hud-effects.ts` – Symbole für aktive Power-Ups und Anti-Ups
 - `src/game.ts` – Ball, Physik-Schleife, Steuerung, Kamera, Zuschauen.
 - `src/nametags.ts` – Namen über den Bällen; `src/progress.ts` – Fortschrittsleiste (Weg zum Loch aus `course/route.ts`); `src/slowmo.ts` – wann und wie die Zeitlupe am Loch läuft.
 - `src/net.ts` – Räume über Supabase Realtime, öffentliche Lobby-Liste, Runden speichern.
@@ -96,5 +101,7 @@ Eine Bahn ist eine Liste von Bauteilen. Beispiel:
 Lange Strecken baut man am besten mit einem `track`-Bauteil (siehe `chaos.ts`): Kontrollpunkte setzen und pro Abschnitt festlegen, ob flach oder Halfpipe, mit oder ohne Banden und welcher Untergrund.
 
 Neuen Untergrund anlegen: Eintrag in `surfaces.ts` ergänzen. Neuen Modus anlegen: Datei in `src/course/` und in `index.ts` eintragen, er erscheint dann automatisch in der Modus-Auswahl.
+
+Neue Landschaft anlegen: Eintrag in `src/scenery/themes.ts` ergänzen, sie kommt automatisch in die Rotation.
 
 Zum Testen einzelner Bahnen: `?debug` an die URL hängen und in der Browser-Konsole `cp.loadHole(3)` aufrufen.
