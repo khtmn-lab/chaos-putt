@@ -1,6 +1,7 @@
 .account-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 800; }
 .account-row .btn { padding: 9px 16px; }
 .account-form { display: flex; flex-direction: column; gap: 14px; }
+.delete-open { align-self: center; color: var(--muted); background: none; }
 .sheet-head .btn { margin-left: auto; padding: 9px 16px; }
 
 .records-table { padding: 8px 16px 12px; background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: var(--radius); }

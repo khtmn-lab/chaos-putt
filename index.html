@@ -76,7 +76,7 @@
         <button id="account-open" class="btn" data-go="account">Anmelden</button>
         <div id="account-info" class="account-row" hidden>
           <span id="account-label"></span>
-          <button id="sign-out" class="btn">Abmelden</button>
+          <button class="btn" data-go="manage" aria-label="Account verwalten">Verwalten</button>
         </div>
       </div>
       <button id="ball-done" class="btn btn-primary btn-large">Fertig</button>
@@ -101,6 +101,35 @@
         </div>
         <p id="account-error" class="error" role="alert"></p>
         <button id="account-submit" class="btn btn-primary btn-large"></button>
+      </form>
+    </section>
+
+    <!-- Angemeldet: Passwort ändern, abmelden, löschen -->
+    <section id="manage" class="screen sheet hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="ball" aria-label="Zurück">&larr;</button>
+        <h2 id="manage-name"></h2>
+        <button id="sign-out" class="btn">Abmelden</button>
+      </div>
+      <form id="password-form" class="account-form">
+        <input id="password-user" autocomplete="username" hidden />
+        <div class="field">
+          <label class="field-label" for="password-old">Aktuelles Passwort</label>
+          <input id="password-old" type="password" maxlength="72" autocomplete="current-password" required />
+          <label class="field-label" for="password-new">Neues Passwort</label>
+          <input id="password-new" type="password" maxlength="72" autocomplete="new-password" required />
+        </div>
+        <p id="password-error" class="error" role="alert"></p>
+        <button class="btn btn-primary btn-large">Passwort ändern</button>
+      </form>
+      <button id="delete-open" class="btn delete-open">Account löschen</button>
+      <form id="delete-form" class="account-form" hidden>
+        <div class="field">
+          <label class="field-label" for="delete-password">Passwort</label>
+          <input id="delete-password" type="password" maxlength="72" autocomplete="current-password" required />
+        </div>
+        <p id="delete-error" class="error" role="alert"></p>
+        <button class="btn btn-danger btn-large">Account und Spielstand endgültig löschen</button>
       </form>
     </section>
 

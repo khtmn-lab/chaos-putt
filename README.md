@@ -90,7 +90,7 @@ Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast f
 - `src/validate.ts` prüft jede Nachricht anderer Spieler, bevor das Spiel sie benutzt. Neue Nachrichten in `net.ts` brauchen dort eine eigene Prüfung.
 - `vite.config.ts` setzt im Build eine Content Security Policy: nur eigene Skripte, Verbindungen nur zu unserem Supabase-Projekt. Externe Dienste oder Schriften müssten dort eingetragen werden.
 - Neue Tabellen und Funktionen in Supabase sind gesperrt, bis die Migration sie mit `grant` freigibt. Hilfsfunktionen für Begrenzungen liegen im Schema `private`.
-- Accounts entstehen nur über die Edge Function `signup`, auch nicht über das Supabase-Dashboard.
+- Accounts entstehen nur über die Edge Function `signup`, nicht über das Supabase-Dashboard. Passwort ändern und Account löschen laufen über `account`, beides nur mit dem aktuellen Passwort.
 
 ## Aufbau
 

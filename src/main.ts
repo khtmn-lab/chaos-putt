@@ -41,7 +41,7 @@ import {
 const COLORS = ['#ff4d6d', '#4dabff', '#ffd23f', '#5ee07a', '#c77dff', '#ff8c42', '#ffffff', '#3de0d0'];
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const SCREENS = ['home', 'play', 'campaign', 'ball', 'account', 'records', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor'] as const;
+const SCREENS = ['home', 'play', 'campaign', 'ball', 'account', 'manage', 'records', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor'] as const;
 let paused = false;
 type Screen = (typeof SCREENS)[number];
 
@@ -322,7 +322,7 @@ function show(screen: Screen) {
 document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
   el.addEventListener('click', () => {
     const target = el.dataset.go as Screen;
-    if (!['home', 'ball', 'account', 'records'].includes(target) && !requireName(() => el.click())) return;
+    if (!['home', 'ball', 'account', 'manage', 'records'].includes(target) && !requireName(() => el.click())) return;
     if (target === 'home' || target === 'ball') afterName = null;
     if (target === 'create') $<HTMLInputElement>('lobby-name').value = `${myName()}s Lobby`;
     show(target);

@@ -2,7 +2,7 @@
 import './account.css';
 import { CAMPAIGNS, COURSES, getCourse, isCampaignId } from '../course';
 import { campaignProgress } from '../campaign';
-import { addFriend, friendScores, getAccount, onAccount, removeFriend, signIn, signOut, signUp, type FriendScore } from './api';
+import { addFriend, changePassword, deleteAccount, friendScores, getAccount, onAccount, removeFriend, signIn, signOut, signUp, type FriendScore } from './api';
 import { localBest } from './sync';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -69,15 +69,52 @@ export function initAccount(hooks: Hooks) {
     hooks.done(getAccount()?.name ?? name.value.trim());
   };
 
+  const leaveManage = () => $('manage').querySelector<HTMLElement>('.back')!.click();
   $('sign-out').onclick = async () => {
-    if (!(await signOut())) hooks.toast('Keine Verbindung');
+    if (await signOut()) leaveManage();
+    else hooks.toast('Keine Verbindung');
   };
+
+  /** Formular auf der Seite „Verwalten“: Fehler zeigen oder zurück zu „Mein Ball“ */
+  const manageForm = (id: string, errorId: string, run: () => Promise<string | null>, success: string) => {
+    const f = $<HTMLFormElement>(id);
+    const button = f.querySelector<HTMLButtonElement>('button')!;
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (button.disabled) return;
+      button.disabled = true;
+      $(errorId).textContent = '';
+      const problem = await run().catch(() => 'Keine Verbindung');
+      button.disabled = false;
+      if (problem) {
+        $(errorId).textContent = problem;
+        return;
+      }
+      hooks.toast(success);
+      leaveManage();
+    };
+  };
+  const value = (id: string) => $<HTMLInputElement>(id).value;
+  manageForm('password-form', 'password-error', () => changePassword(value('password-old'), value('password-new')), 'Passwort geändert');
+  manageForm('delete-form', 'delete-error', () => deleteAccount(value('delete-password')), 'Account gelöscht');
+  $('delete-open').onclick = () => {
+    $('delete-open').hidden = true;
+    $('delete-form').hidden = false;
+    $('delete-password').focus();
+  };
+  // Beim Verlassen keine Passwörter stehen lassen
+  $('manage').querySelector('.back')!.addEventListener('click', () => {
+    for (const id of ['password-form', 'delete-form']) $<HTMLFormElement>(id).reset();
+    for (const id of ['password-error', 'delete-error']) $(id).textContent = '';
+    $('delete-open').hidden = false;
+    $('delete-form').hidden = true;
+  });
 
   const render = () => {
     const account = getAccount();
     $('account-open').hidden = !!account;
     $('account-info').hidden = !account;
-    $('account-label').textContent = account?.name ?? '';
+    $('account-label').textContent = $('manage-name').textContent = $<HTMLInputElement>('password-user').defaultValue = account?.name ?? '';
   };
   onAccount(render);
   render();
