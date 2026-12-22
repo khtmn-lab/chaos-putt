@@ -247,10 +247,10 @@ export function locateOnTrack(tracks: BuiltTrack[], pos: THREE.Vector3): { track
   return best;
 }
 
-/** Markierungsstreifen (rot/weiß wie Platzmarkierungen) für Ränder */
-export function hazardTexture() {
-  return noiseTex('hazard', '#f6f3ea', (g) => {
-    g.fillStyle = '#d2433f';
+/** Markierungsstreifen an den Enden aller Untergründe: Clubgrün/Weiß, bei Gefahr (Panzer) Rot/Weiß */
+export function edgeTexture(danger: boolean) {
+  return noiseTex(danger ? 'edge-red' : 'edge-green', '#f8f5ee', (g) => {
+    g.fillStyle = danger ? '#d2433f' : '#1d6b44';
     for (let x = -256; x < 512; x += 64) {
       g.beginPath();
       g.moveTo(x, 0);

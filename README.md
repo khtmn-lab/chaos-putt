@@ -62,7 +62,7 @@ Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast f
   - `build.ts` – baut aus der Beschreibung Physik und Grafik, inklusive echtem Loch im Boden
   - `track.ts` – durchgehende, glatte Strecken (Catmull-Rom-Kurve, flach oder Halfpipe, weich überblendet)
   - `items.ts` – Gegenstände für den Party-Modus: Physik-Bauteile pro Gegenstand
-  - `models.ts` – 3D-Modelle der Gegenstände (mit kleinen Animationen)
+  - `models.ts` – 3D-Modelle der Gegenstände im Clubhaus-Design (weißer Lack, Eiche, Messing, Clubgrün) mit kleinen Animationen
   - `terrain.ts` – Eis/Sand-Belag über ein Stück der Strecke
   - `classic.ts`, `chaos.ts` – die Modi; `index.ts` – Liste aller Modi
 - `src/scenery/` – Landschaft um jede Bahn, wechselt von Bahn zu Bahn bzw. Runde zu Runde (alle Spieler sehen dieselbe):
@@ -70,6 +70,7 @@ Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast f
   - `index.ts` – Gelände und Verteilung von Wald, Unterholz, Deko, Teichen und Einzelstücken
   - `plants.ts`, `landmarks.ts` – Modelle (Bäume und Deko in großer Zahl bzw. Windmühle, Hütte, Leuchtturm ...)
   - `backdrop.ts` – Himmel, Horizont, Wolken und Wetter (Schnee, Laub, Blütenblätter, Glühwürmchen)
+- `src/hud-effects.ts` – Symbole für aktive Power-Ups und Anti-Ups
 - `src/game.ts` – Ball, Physik-Schleife, Steuerung, Kamera, Zuschauen.
 - `src/net.ts` – Räume über Supabase Realtime, öffentliche Lobby-Liste, Runden speichern.
 - `src/main.ts` – Menüs, Lobby, Ablauf, Timer, Punkte.

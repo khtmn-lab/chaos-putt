@@ -1,3 +1,4 @@
+import { renderEffects, type ActiveEffect } from './hud-effects';
 import { sfx } from './sound';
 import { music } from './music';
 import './style.css';
@@ -95,6 +96,13 @@ function addStat(key: StatKey, amount = 1) {
   else myStats[key] = +((myStats[key] ?? 0) + amount).toFixed(2);
 }
 
+/** Aktive Power-Ups und Anti-Ups oben rechts */
+let activeEffects: ActiveEffect[] = [];
+let mirrorShots = 0;
+function showEffects() {
+  renderEffects($('effects'), mirrorShots > 0 ? [...activeEffects, { kind: 'mirror', shots: mirrorShots }] : activeEffects);
+}
+
 const game = new Game($('stage'), myColor, {
   onStroke: (n) => {
     myStrokes = n;
@@ -111,13 +119,9 @@ const game = new Game($('stage'), myColor, {
   onFreecam: (on) => {
     $('freecam-info').hidden = !on;
   },
-  onPowerup: (held, antis) => {
-    const el = $('power-info');
-    const names: Record<string, string> = { power: 'POWER Schlag', lob: 'Lupfer', banana: 'Bananenschale (nach dem Schlag F)', magnet: 'Magnetloch (nächster Schlag)', turbo: 'Rückenwind (nächster Schlag)' };
-    el.hidden = !held || !names[held];
-    el.textContent = held ? names[held] ?? '' : '';
-    $('cat-info').hidden = !antis.length;
-    $('cat-info').textContent = antis.join(' · ');
+  onPowerup: (effects) => {
+    activeEffects = effects;
+    showEffects();
   },
   onDropBanana: (pos, normal) => {
     const item: PlacedItem = { id: crypto.randomUUID(), type: 'banana', pos, normal, yaw: Math.random() * Math.PI * 2, owner: myId };
@@ -125,9 +129,8 @@ const game = new Game($('stage'), myColor, {
     room?.sendPlace(myId, item);
   },
   onMirror: (n) => {
-    const el = $('mirror-info');
-    el.hidden = n <= 0;
-    el.textContent = `Gespiegelt (${n})`;
+    mirrorShots = n;
+    showEffects();
   },
   onFun: (text) => toast(text, true),
   onStat: addStat,

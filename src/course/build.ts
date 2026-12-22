@@ -4,6 +4,7 @@ import * as CANNON from 'cannon-es';
 import { SURFACES, type Surface } from './surfaces';
 import { buildTrackMeshes, K, profile, type TrackSample } from './track';
 import type { BoxPiece, HoleDef, MoverPiece, Piece, SurfaceId, TrackPiece, ZonePiece } from './types';
+import { bumperModel, spinnerArm, spinnerBase } from './models';
 import { MAP } from './theme';
 
 /** Höhe des Geländes rund um die Bahnen (nur Grafik, der Ball fällt bei y < -1 ins Aus) */
@@ -163,21 +164,16 @@ function buildPiece(piece: Piece, out: BuiltHole, addBody: (b: CANNON.Body, s: S
     addBody(body, surface);
     out.bouncy.add(body);
     if (piece.visual === null) return;
-    const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(piece.radius, piece.radius, piece.height, 24),
-      lambert(piece.color ?? SURFACES[surface].color),
-    );
-    mesh.position.set(body.position.x, body.position.y, body.position.z);
-    mesh.castShadow = true;
-    out.group.add(mesh);
+    const model = bumperModel();
+    model.position.set(...piece.pos);
+    model.scale.set(piece.radius * 2, piece.height * 2, piece.radius * 2);
+    out.group.add(model);
   } else if (piece.type === 'spinner') {
     // Klassische Mühle = Mover, der sich dreht
-    const mat = lambert(piece.color ?? MAP.bumper);
-    const visual = new THREE.Group();
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(piece.length, 0.3, 0.16), mat);
-    bar.castShadow = true;
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.5, 16), mat);
-    visual.add(bar, hub);
+    const base = spinnerBase();
+    base.position.set(...piece.pos);
+    out.group.add(base);
+    const visual = spinnerArm(piece.length);
     buildMover(
       { type: 'mover', motion: 'spin', pos: piece.pos, size: [piece.length, 0.3, 0.16], offset: [0, 0.15, 0], amp: 0, freq: piece.speed / (Math.PI * 2), visual },
       out,
