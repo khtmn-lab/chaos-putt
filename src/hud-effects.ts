@@ -42,6 +42,8 @@ export function renderEffects(root: HTMLElement, effects: ActiveEffect[]) {
     count.textContent = shots ? String(shots) : '';
     next.set(kind, el);
   }
+  // Nur ändern, was sich ändert: neu eingehängte Münzen spielen ihre Animation sonst bei jedem Schlag wieder ab
+  for (const [kind, el] of shown) if (!next.has(kind)) el.remove();
+  for (const el of next.values()) if (!el.isConnected) root.append(el);
   shown = next;
-  root.replaceChildren(...next.values());
 }

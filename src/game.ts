@@ -25,6 +25,18 @@ const now = () => Date.now() / 1000;
 const MAX_SPEED = 14;
 const STOP_SPEED = 0.09;
 const PHYS_STEP = 1 / 240;
+/**
+ * Spieltakt: Ballregeln (Rollwiderstand, Zonen, Drall) laufen immer 60-mal pro Sekunde, egal wie schnell der
+ * Bildschirm ist. Sonst rollt derselbe Schlag auf 144 Hz deutlich weiter als auf 60 Hz.
+ */
+const TICK = 1 / 60;
+const STEPS_PER_TICK = Math.round(TICK / PHYS_STEP);
+/** So viele Takte höchstens pro Bild nachholen */
+const MAX_TICKS = 4;
+/** Schatten rasten auf ganzen Schattenpixeln ein, sonst flimmern ihre Kanten, wenn der Ball rollt */
+const SHADOW_HALF = 14;
+const SHADOW_SIZE = 2048;
+const SUN_DIR = new THREE.Vector3(6, 12, 4);
 export const MAX_STROKES = 10;
 
 /** Strecken-Editor: Linksklicks und Mausbewegungen gehen an den Editor */
@@ -37,7 +49,8 @@ export interface EditHooks {
 
 export interface GameEvents {
   onStroke: (strokes: number) => void;
-  onSunk: (strokes: number) => void;
+  /** Loch beendet. inCup = false: Höchstzahl erreicht, ohne einzulochen */
+  onSunk: (strokes: number, inCup: boolean) => void;
   onBallMove: (pos: [number, number, number]) => void;
   onPower: (power: number) => void;
   /** Einmal-Gegenstand ausgelöst (Mine): für alle entfernen */
@@ -244,6 +257,7 @@ export class Game {
 
   private ball: CANNON.Body;
   private ballMesh: THREE.Mesh;
+  private ballHint: THREE.Mesh;
   private aimArrow: THREE.Mesh;
   private ghosts = new Map<string, Ghost>();
   private tags: NameTags;
@@ -259,6 +273,8 @@ export class Game {
   private lastRest = new CANNON.Vec3();
   private strokes = 0;
   private sunk = false;
+  /** Liegt der Ball wirklich im Loch? (sunk gilt auch, wenn die Schläge aufgebraucht sind) */
+  private inCup = false;
   private sinkAnim = 0;
   private moving = false;
   private slowTime = 0;
@@ -313,14 +329,14 @@ export class Game {
     this.scene.fog = new THREE.Fog(0xffffff);
     this.scene.add(this.backdrop.sky, this.backdrop.weather, this.hemi);
     const sun = (this.sun = new THREE.DirectionalLight());
-    sun.position.set(6, 12, 4);
+    sun.position.copy(SUN_DIR);
     this.scene.add(sun.target);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
     // gegen Streifen/Flimmern auf doppelseitigen Flächen (Banden, Strecke)
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.03;
-    const s = 14;
+    const s = SHADOW_HALF;
     Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s });
     this.scene.add(sun);
 
@@ -362,6 +378,12 @@ export class Game {
     this.ballColor = ballColor;
     this.ballMesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 24, 16), ballMaterial(ballColor, this.ballSkin));
     this.ballMesh.castShadow = true;
+    // Umriss, der nur dort erscheint, wo etwas den Ball verdeckt (Bande, Gegenstand)
+    this.ballHint = new THREE.Mesh(
+      this.ballMesh.geometry,
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthFunc: THREE.GreaterDepth, depthWrite: false, fog: false }),
+    );
+    this.ballMesh.add(this.ballHint);
     this.scene.add(this.ballMesh);
 
     const arrowGeo = new THREE.ConeGeometry(0.09, 1, 12);
@@ -410,7 +432,6 @@ export class Game {
     return { track: loc.track, d0: c - L / 2, d1: c + L / 2 };
   }
 
-  /** Alle platzierten Gegenstände neu aufbauen */
   /** Gegenstände auf den Stand der Liste bringen: nur Neues bauen, nur Fehlendes entfernen (sonst ruckelt es) */
   setItems(items: PlacedItem[]) {
     const keys = new Map(items.map((i) => [i.id, JSON.stringify(i)]));
@@ -516,6 +537,7 @@ export class Game {
   /** Editor-Modus an (Kamera frei, kein Ball) oder aus */
   setEditMode(hooks: EditHooks | null) {
     this.startBuild(null);
+    sfx.setRoll(0, null);
     this.edit = hooks;
     this.menuMode = false;
     this.cancelCharge();
@@ -702,6 +724,7 @@ export class Game {
   showcase(def: HoleDef) {
     this.startBuild(null);
     this.loadHole(def);
+    sfx.setRoll(0, null);
     this.menuMode = true;
     this.ballMesh.visible = false;
     this.aimArrow.visible = false;
@@ -712,6 +735,7 @@ export class Game {
   loadHole(def: HoleDef) {
     this.menuMode = false;
     this.buildPhase = false;
+    this.clockOffset = 0;
     this.camDist = 3.2;
     this.pitch = 0.5;
     // Gleiche Strecke wie eben (Chaos-Modus): aufgestellte Gegenstände stehen lassen
@@ -753,10 +777,6 @@ export class Game {
     this.mirror = 0;
     this.ev.onMirror?.(0);
     this.usedTags.clear();
-    this.zonesIn.clear();
-    this.oilTimer = 0;
-    this.rocketTimer = 0;
-    this.airTime = 0;
     this.setPowerups(null);
     this.held = null;
     this.bananaReady = false;
@@ -785,6 +805,7 @@ export class Game {
     // Ball auf den Start
     this.strokes = 0;
     this.sunk = false;
+    this.inCup = false;
     this.sinkAnim = 0;
     this.spectateId = null;
     this.ballMesh.visible = true;
@@ -859,6 +880,13 @@ export class Game {
     this.ballMesh.position.set(p.x, p.y, p.z);
     this.trap = null;
     this.moving = false;
+    // nichts vom letzten Flug mitnehmen (Ölspur, Raketenrauch, Zonen)
+    this.physAcc = 0;
+    this.oilTimer = 0;
+    this.rocketTimer = 0;
+    this.airTime = 0;
+    this.slowTime = 0;
+    this.zonesIn.clear();
   }
 
   // ---------- Mitspieler ----------
@@ -887,6 +915,10 @@ export class Game {
       g.mesh.position.set(...pos);
       g.vel.set(0, 0, 0);
       g.armed = false;
+    } else if (g.target.distanceTo(new THREE.Vector3(...pos)) > 4) {
+      // zurückgesetzt nach dem Aus: springen statt quer über die Bahn gleiten
+      g.mesh.position.set(...pos);
+      g.vel.set(0, 0, 0);
     } else if (g.lastAt) {
       // Geschwindigkeit aus den letzten beiden Positionen schätzen (für echte Stöße)
       const dt = Math.max(0.03, (now - g.lastAt) / 1000);
@@ -1135,6 +1167,8 @@ export class Game {
     });
     const end = (e: PointerEvent) => {
       if (e.pointerId !== this.dragPointer) return;
+      // vom System unterbrochen (z.B. Wischgeste): kein Schlag
+      if (e.type === 'pointercancel') this.cancelCharge();
       if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
       this.dragPointer = -1;
       if (this.drag === 'edit') this.edit?.up(e);
@@ -1392,7 +1426,7 @@ export class Game {
 
   /** time = Zeitstempel des Bildes: gleichmäßiger als die Uhrzeit beim Aufruf */
   private tick(time = performance.now()) {
-    const dt = THREE.MathUtils.clamp((time - this.lastTick) / 1000, 0, 0.05);
+    const dt = this.frozenAt !== null ? 0 : THREE.MathUtils.clamp((time - this.lastTick) / 1000, 0, 0.05);
     this.lastTick = time;
 
     if ((this.build || this.freecam || this.edit) && !this.paused) {
@@ -1454,12 +1488,14 @@ export class Game {
       this.simulate(dt * slow, t);
       if (!this.sunk) {
         this.checkSlowmo();
-        // Zwischen den letzten beiden Physik-Schritten anzeigen: ein Bild fällt fast nie genau auf einen
-        // Schritt, sonst ruckelt der Ball auf schnellen Bildschirmen und in der Zeitlupe
+        // Zwischen den letzten beiden Takten anzeigen: ein Bild fällt fast nie genau auf einen
+        // Takt, sonst ruckelt der Ball auf schnellen Bildschirmen und in der Zeitlupe
         const p = this.ball.position;
-        this.ballMesh.position.set(this.prevPos.x, this.prevPos.y, this.prevPos.z).lerp(new THREE.Vector3(p.x, p.y, p.z), this.physAcc / PHYS_STEP);
+        this.ballMesh.position.set(this.prevPos.x, this.prevPos.y, this.prevPos.z).lerp(new THREE.Vector3(p.x, p.y, p.z), this.physAcc / TICK);
+        const q = this.ball.quaternion;
+        this.ballMesh.quaternion.copy(this.prevQuat).slerp(new THREE.Quaternion(q.x, q.y, q.z, q.w), this.physAcc / TICK);
       }
-    } else if (this.sunk) {
+    } else if (this.inCup) {
       this.sinkAnim = Math.min(1, this.sinkAnim + dt * slow * 3);
       this.ballMesh.position.lerp(new THREE.Vector3(this.cup.x, this.cup.y - CUP_DEPTH + BALL_R, this.cup.z), this.sinkAnim);
     }
@@ -1490,52 +1526,85 @@ export class Game {
       this.ballMesh.scale.set(1 + w, 1 - w, 1 + w);
     } else this.ballMesh.scale.setScalar(1);
 
+    this.ballHint.visible = !this.sunk;
     this.updateCamera(dt);
     this.updateTags();
     this.updateBackdrop(t);
     this.renderer.render(this.scene, this.camera);
   }
 
+  /** Noch nicht gerechnete Zeit, immer kleiner als ein Takt */
   private physAcc = 0;
-  /** Ballposition vor dem letzten Physik-Schritt */
+  /** Ball vor dem letzten Takt */
   private prevPos = new CANNON.Vec3();
+  private prevQuat = new THREE.Quaternion();
+
+  /** Angehalten seit (Uhrzeit), null = läuft */
+  private frozenAt: number | null = null;
+  /** So weit hängt die Spieluhr nach Pausen hinterher (nur allein, sonst gilt die gemeinsame Uhr) */
+  private clockOffset = 0;
 
   /** Uhr für bewegte Hindernisse (Tests können sie ersetzen) */
-  time = now;
+  time = () => (this.frozenAt ?? now()) - this.clockOffset;
 
-  /** Ein Physik-Schritt: Hindernisse bewegen, Welt rechnen, eigene Ball-Regeln anwenden */
+  /** Spiel ganz anhalten (Pause allein): Ball, Hindernisse und Effekte stehen still */
+  freeze(on: boolean) {
+    if (on === (this.frozenAt !== null)) return;
+    if (on) {
+      this.frozenAt = now();
+      sfx.setRoll(0, null);
+    } else {
+      this.clockOffset += now() - this.frozenAt!;
+      this.frozenAt = null;
+    }
+  }
+
+  /** Zeit weiterlaufen lassen: rechnet so viele feste Takte, wie in dt passen */
   simulate(dt: number, t = this.time()) {
+    this.physAcc += dt;
+    for (let n = 0; this.physAcc > TICK - 1e-6 && !this.sunk; n++) {
+      if (n >= MAX_TICKS) {
+        this.physAcc = 0;
+        break;
+      }
+      this.physAcc = Math.max(0, this.physAcc - TICK);
+      this.step(t - this.physAcc);
+    }
+  }
+
+  /** Ein Takt: Hindernisse bewegen, Welt rechnen, eigene Ball-Regeln anwenden */
+  private step(t: number) {
     updateMovers(this.movers, t);
-    const before = this.ball.velocity.clone();
+    const q = this.ball.quaternion;
+    this.prevPos.copy(this.ball.position);
+    this.prevQuat.set(q.x, q.y, q.z, q.w);
+    const touching = new Set<CANNON.Body>();
+    const start = this.ball.velocity.clone();
     // Eigene feste Teilschritte: cannon bricht sonst bei langsamen Rechnern Teilschritte ab
     // und die Physik läuft langsamer als die echte Zeit (der Ball wirkt dann träge).
-    this.physAcc += dt;
-    let n = 0;
-    while (this.physAcc >= PHYS_STEP && n < 16) {
-      this.prevPos.copy(this.ball.position);
+    for (let i = 0; i < STEPS_PER_TICK; i++) {
+      const before = this.ball.velocity.clone();
       this.world.step(PHYS_STEP);
-      this.physAcc -= PHYS_STEP;
-      n++;
-    }
-    if (n >= 16) this.physAcc = 0;
-    // Treffer durch bewegte Hindernisse (Abrissbirne, Mauer, Mühle): Klang beim ersten Kontakt
-    const touching = new Set<CANNON.Body>();
-    for (const c of this.world.contacts) {
-      const other = c.bi === this.ball ? c.bj : c.bj === this.ball ? c.bi : null;
-      if (other && this.moverBodies.has(other)) {
-        touching.add(other);
-        if (!this.moverContacts.has(other)) {
-          sfx.play('clang', 0.8);
-          this.ev.onStat?.('mover');
-        }
+      // Nach jedem Teilschritt prüfen: Eine Bande berührt der Ball oft nur für einen einzigen
+      this.applyBounce(before, false);
+      this.applyLanding(before);
+      for (const c of this.world.contacts) {
+        const other = c.bi === this.ball ? c.bj : c.bj === this.ball ? c.bi : null;
+        if (other && this.moverBodies.has(other)) touching.add(other);
       }
+    }
+    // Bewegte Hindernisse stoßen mehrere Teilschritte lang, ihr Schwung wird erst danach ausgewertet
+    this.applyBounce(start, true);
+    // Treffer durch bewegte Hindernisse (Abrissbirne, Mauer, Mühle): Klang beim ersten Kontakt
+    for (const other of touching) {
+      if (this.moverContacts.has(other)) continue;
+      sfx.play('clang', 0.8);
+      this.ev.onStat?.('mover');
     }
     this.moverContacts = touching;
     this.collideGhosts();
-    this.applyBounce(before);
-    this.applyLanding(before);
-    this.updateBall(dt);
-    this.updateCat(dt);
+    this.updateBall(TICK);
+    this.updateCat(TICK);
   }
 
   // ---------- Panzer ----------
@@ -1828,6 +1897,8 @@ export class Game {
       this.placeBall(this.lastRest.clone());
       this.strokes++;
       this.ev.onStroke(this.strokes);
+      this.sendBall();
+      this.checkMaxStrokes();
       return;
     }
 
@@ -1841,11 +1912,12 @@ export class Game {
       : dist < CUP_R - BALL_R * 0.3 && Math.abs(p.y - (this.cup.y + BALL_R)) < 0.2 && horiz < 5;
     if (inCup) {
       this.sunk = true;
+      this.inCup = true;
       this.slowmo.sunk();
       this.moving = false;
       this.aimArrow.visible = false;
       this.endShot(true);
-      this.ev.onSunk(this.strokes);
+      this.ev.onSunk(this.strokes, true);
       sfx.play('cup');
       this.fx.confetti(new THREE.Vector3(this.cup.x, this.cup.y + 0.1, this.cup.z));
       return;
@@ -2129,23 +2201,31 @@ export class Game {
           this.jellyNow = false;
           this.emitPowerups();
         }
-        const max = this.hole?.maxStrokes ?? MAX_STROKES;
-        if (this.strokes >= max) {
-          this.sunk = true;
-          this.ev.onSunk(max);
-        }
+        this.sendBall();
+        this.checkMaxStrokes();
       }
     }
 
     this.recordShot(dt);
 
-    const now = performance.now();
-    if (now - this.lastSend > 80) {
-      this.lastSend = now;
-      this.ev.onBallMove([+p.x.toFixed(3), +p.y.toFixed(3), +p.z.toFixed(3)]);
-    }
+    if (performance.now() - this.lastSend > 80) this.sendBall();
 
     this.updateArrow(p);
+  }
+
+  private sendBall() {
+    const p = this.ball.position;
+    this.lastSend = performance.now();
+    this.ev.onBallMove([+p.x.toFixed(3), +p.y.toFixed(3), +p.z.toFixed(3)]);
+  }
+
+  /** Alle Schläge verbraucht: Loch beenden, der Ball bleibt liegen */
+  private checkMaxStrokes() {
+    const max = this.hole?.maxStrokes ?? MAX_STROKES;
+    if (this.sunk || this.strokes < max) return;
+    this.sunk = true;
+    this.aimArrow.visible = false;
+    this.ev.onSunk(max, false);
   }
 
   private updateArrow(p: CANNON.Vec3) {
@@ -2164,8 +2244,9 @@ export class Game {
   /**
    * Abprall an Banden selbst berechnen: Die Physik-Engine schluckt bei so leichten Bällen
    * viel Energie. Hier wird die Geschwindigkeit sauber an der Bande gespiegelt.
+   * movers: nur bewegte Hindernisse (true) oder nur feste Banden (false).
    */
-  private applyBounce(before: CANNON.Vec3) {
+  private applyBounce(before: CANNON.Vec3, movers: boolean) {
     for (const c of this.world.contacts) {
       let other: CANNON.Body;
       let n: CANNON.Vec3; // zeigt von der Bande zum Ball
@@ -2176,7 +2257,7 @@ export class Game {
         other = c.bi;
         n = c.ni.clone();
       } else continue;
-      if (Math.abs(n.y) > 0.5 || !this.bouncy.has(other)) continue; // nur Banden, kein Boden
+      if (Math.abs(n.y) > 0.5 || !this.bouncy.has(other) || this.moverBodies.has(other) !== movers) continue; // nur Banden, kein Boden
       const surf = this.surfaceOf.get(other);
       if (!surf) continue;
       n.y = 0;
@@ -2195,7 +2276,7 @@ export class Game {
       if (this.shot) this.shot.walls++;
       this.ev.onStat?.('wall');
       const loud = Math.min(1, -vn / 6);
-      if (this.moverBodies.has(other)) sfx.play('clang', loud);
+      if (movers) sfx.play('clang', loud);
       else if (surf === SURFACES.bumper) sfx.play('bonk', loud);
       else sfx.play('wall', loud);
       return;
@@ -2275,8 +2356,21 @@ export class Game {
     // nach dem Bierfass schwankt die Kamera ein wenig
     if (this.mirror > 0) this.camera.rotateZ(Math.sin(performance.now() / 600) * 0.06);
     // Sonne (und Schatten) wandern mit, damit auch lange Bahnen Schatten haben
-    this.sun.position.set(target.x + 6, target.y + 12, target.z + 4);
-    this.sun.target.position.copy(target);
+    this.placeSun(target);
+  }
+
+  /** Licht folgt dem Ziel, aber nur in ganzen Schattenpixeln */
+  private placeSun(target: THREE.Vector3) {
+    const back = SUN_DIR.clone().normalize();
+    const right = new THREE.Vector3(0, 1, 0).cross(back).normalize();
+    const up = back.clone().cross(right);
+    const px = (SHADOW_HALF * 2) / SHADOW_SIZE;
+    const snap = (axis: THREE.Vector3) => {
+      const d = target.dot(axis);
+      return Math.round(d / px) * px - d;
+    };
+    this.sun.target.position.copy(target).addScaledVector(right, snap(right)).addScaledVector(up, snap(up));
+    this.sun.position.copy(this.sun.target.position).add(SUN_DIR);
   }
 
   private resize() {
