@@ -39,7 +39,7 @@ supabase?.auth.onAuthStateChange((_event, session) => {
   }
 });
 
-/** Gilt für neue Accounts, muss zu supabase/functions/signup/index.ts passen */
+/** Gilt für neue Passwörter, muss zu supabase/functions/_shared/common.ts passen */
 const MIN_PASSWORD = 8;
 const MESSAGES: Record<string, string> = {
   taken: 'Name ist schon vergeben',
@@ -47,6 +47,7 @@ const MESSAGES: Record<string, string> = {
   password: `Passwort: mindestens ${MIN_PASSWORD} Zeichen`,
   leaked: 'Dieses Passwort steht in bekannten Datenlecks, nimm ein anderes',
   similar: 'Passwort darf nicht der Name sein',
+  wrong: 'Aktuelles Passwort ist falsch',
   busy: 'Gerade zu viele Anmeldungen, versuch es später',
 };
 const OFFLINE = 'Keine Verbindung';
@@ -63,12 +64,37 @@ export async function signIn(name: string, password: string): Promise<string | n
 export async function signUp(name: string, password: string): Promise<string | null> {
   if (!supabase) return OFFLINE;
   if (password.length < MIN_PASSWORD) return MESSAGES.password;
-  const { error } = await supabase.functions.invoke('signup', { body: { name, password } });
-  if (error) {
-    const reason = await (error.context as Response | undefined)?.json?.().catch(() => null);
-    return MESSAGES[reason?.error] ?? OFFLINE;
-  }
-  return signIn(name, password);
+  return (await callFunction('signup', { name, password })) ?? signIn(name, password);
+}
+
+/** Fehlermeldung oder null */
+async function callFunction(name: string, body: Record<string, string>): Promise<string | null> {
+  const { error } = await supabase!.functions.invoke(name, { body });
+  if (!error) return null;
+  const reason = await (error.context as Response | undefined)?.json?.().catch(() => null);
+  return MESSAGES[reason?.error] ?? OFFLINE;
+}
+
+/** Meldet alle anderen Geräte ab */
+export async function changePassword(password: string, next: string): Promise<string | null> {
+  if (!supabase || !account) return OFFLINE;
+  if (next.length < MIN_PASSWORD) return MESSAGES.password;
+  const { name } = account;
+  const problem = await callFunction('account', { action: 'password', password, next });
+  if (problem) return problem;
+  // Supabase beendet dabei auch diese Anmeldung
+  return (await signIn(name, next)) && 'Passwort geändert, bitte neu anmelden';
+}
+
+/** Löscht Account und Spielstand, auch in diesem Browser */
+export async function deleteAccount(password: string): Promise<string | null> {
+  if (!supabase || !account) return OFFLINE;
+  const problem = await callFunction('account', { action: 'delete', password });
+  if (problem) return problem;
+  stopSync(true);
+  setAccount(null);
+  await supabase.auth.signOut({ scope: 'local' });
+  return null;
 }
 
 /** Erst hochladen, dann abmelden. false = keine Verbindung, bleibt angemeldet */
