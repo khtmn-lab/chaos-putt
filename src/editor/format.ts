@@ -258,7 +258,7 @@ export function holeToDef(h: EdHole, index: number, powerups: boolean): HoleDef 
   const t = Math.min(0.45, 1.3 / Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]));
   const start: Vec3 = [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, p0[2] + (p1[2] - p0[2]) * t];
 
-  h.items.forEach((it, i) => pieces.push(...itemPieces({ ...it, id: `ed${index}-${i}` })));
+  const items = h.items.map((it, i) => ({ ...it, id: `ed${index}-${i}` }));
 
   const len = trackLength(h);
   return {
@@ -268,6 +268,7 @@ export function holeToDef(h: EdHole, index: number, powerups: boolean): HoleDef 
     startYaw: Math.atan2(-dx, -dz),
     cup: [g.cup[0], y - 0.003, g.cup[2]],
     pieces,
+    fixtures: () => items.flatMap((it) => itemPieces(it)),
     timeLimit: Math.round(Math.min(300, Math.max(120, 60 + len * 2))),
     maxStrokes: len > 80 ? 15 : 10,
     powerups,

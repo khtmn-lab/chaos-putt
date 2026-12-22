@@ -149,6 +149,8 @@ export interface HoleDef {
   powerups?: boolean;
   /** Fest aufgestellte Gegenstände, liegen zu Beginn jedes Lochs wieder da */
   items?: PlacedItem[];
+  /** Fest eingebaute Gegenstände eigener Strecken: erst beim Aufbau erzeugt, damit sie das Design der Landschaft haben */
+  fixtures?: () => Piece[];
 }
 
 export interface CourseDef {
