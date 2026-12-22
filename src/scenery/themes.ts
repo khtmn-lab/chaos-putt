@@ -200,4 +200,10 @@ export function pickScenery(seed: number, index: number): SceneryPick {
   return { theme: order[index % order.length], seed: hash(seed, index) };
 }
 
+/** Feste Landschaft für Loch Nr. index einer Kampagne: sieht jedes Mal gleich aus */
+export function campaignScenery(themeId: string, index: number): SceneryPick {
+  const t = Math.max(0, THEMES.findIndex((x) => x.id === themeId));
+  return { theme: THEMES[t], seed: hash(9001, t, index) };
+}
+
 export const EDITOR_SCENERY: SceneryPick = { theme: THEMES[0], seed: 1, light: true };

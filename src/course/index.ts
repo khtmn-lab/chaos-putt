@@ -1,8 +1,10 @@
+import { getCampaign } from './campaign';
 import { CHAOS } from './chaos';
 import { CLASSIC } from './classic';
 import type { CourseDef } from './types';
 
 export * from './types';
+export { CAMPAIGNS, isCampaignId } from './campaign';
 
 /** Alle spielbaren Modi. Neuer Modus = neue Datei + hier eintragen. */
 export const COURSES: Record<string, CourseDef> = {
@@ -20,11 +22,11 @@ export function registerCourse(c: CourseDef) {
 }
 
 export function hasCourse(id: string | undefined): boolean {
-  return !!id && (id in COURSES || CUSTOM.has(id));
+  return !!id && (id in COURSES || CUSTOM.has(id) || !!getCampaign(id));
 }
 
 export const isCustomId = (id: string | undefined) => !!id && (id.startsWith('custom:') || id.startsWith('local:'));
 
 export function getCourse(id: string | undefined): CourseDef {
-  return COURSES[id ?? DEFAULT_COURSE] ?? CUSTOM.get(id ?? '') ?? CLASSIC;
+  return COURSES[id ?? DEFAULT_COURSE] ?? getCampaign(id) ?? CUSTOM.get(id ?? '') ?? CLASSIC;
 }

@@ -1512,6 +1512,8 @@ export class Game {
         // auf der Oberfläche (auch in der Halfpipe), nicht zu nah an den Rand
         const f = trackPointAt(track, d, (rnd(idx * 3 + 1) * 2 - 1) * 0.6);
         const pos = f.pos;
+        // nicht über einer Lücke schweben
+        if (track.piece.segments[locateOnTrack([track], pos)?.sample.seg ?? 0]?.gap) continue;
         const pk: Pickup = { idx, gen: 0, kind: this.kindFor(idx, 0), pos, up: f.up, model: new THREE.Group(), respawnAt: 0 };
         this.showPickup(pk);
         this.pickups.push(pk);

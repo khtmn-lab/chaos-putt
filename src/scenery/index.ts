@@ -9,7 +9,7 @@ import { prop, type PropKind } from './plants';
 import type { SceneryPick, Theme } from './themes';
 
 export { Backdrop } from './backdrop';
-export { EDITOR_SCENERY, pickScenery, THEMES, type SceneryPick } from './themes';
+export { campaignScenery, EDITOR_SCENERY, pickScenery, THEMES, type SceneryPick } from './themes';
 
 interface Spot {
   x: number;

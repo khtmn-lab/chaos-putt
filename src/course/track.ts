@@ -83,25 +83,27 @@ export function buildTrackMeshes(t: TrackPiece): TrackMeshes {
 
   // Boden in Läufe gleichen Untergrunds aufteilen; Läufe teilen sich die Grenz-Reihe → nahtlos
   const surfAt = (i: number) => t.segments[samples[i].seg]?.surface ?? 'grass';
+  const isGap = (i: number) => !!t.segments[samples[i].seg]?.gap;
   let start = 0;
   for (let i = 1; i <= samples.length; i++) {
-    if (i === samples.length || surfAt(i) !== surfAt(start)) {
+    if (i === samples.length || surfAt(i) !== surfAt(start) || isGap(i) !== isGap(start)) {
       const end = Math.min(i, samples.length - 1);
       const seg = t.segments[samples[start].seg];
-      out.floors.push(floorRun(samples, start, end, t.width, surfAt(start), seg?.color));
+      if (!seg?.gap) out.floors.push(floorRun(samples, start, end, t.width, surfAt(start), seg?.color));
       start = i;
     }
   }
 
   // Banden: zusammenhängende Läufe mit walls=true und (fast) flachem Profil
-  const hasWall = (i: number) => !!t.segments[samples[i].seg]?.walls && samples[i].pipe < 0.05;
+  const hasWall = (i: number) => !!t.segments[samples[i].seg]?.walls && !isGap(i) && samples[i].pipe < 0.05;
   const wallH = t.wallHeight ?? 0.45;
   let runStart = -1;
   for (let i = 0; i <= samples.length; i++) {
     const on = i < samples.length && hasWall(i);
     if (on && runStart < 0) runStart = i;
     if (!on && runStart >= 0) {
-      const end = i - 1;
+      // vor einer Lücke bis genau an die Kante bauen
+      const end = i < samples.length && isGap(i) ? i : i - 1;
       if (end > runStart) {
         out.walls.push(wallRun(samples, runStart, end, t.width / 2, wallH, 1));
         out.walls.push(wallRun(samples, runStart, end, t.width / 2, wallH, -1));

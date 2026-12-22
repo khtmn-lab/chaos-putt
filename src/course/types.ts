@@ -52,6 +52,10 @@ export interface TrackSegment {
   walls?: boolean;
   surface?: SurfaceId;
   color?: number;
+  /** Lücke: hier wird nichts gebaut (Sprung, oder eine Bodenplatte aus anderen Bauteilen liegt hier) */
+  gap?: boolean;
+  /** Brücke auf Pfosten statt Erdsockel: darunter kann eine andere Bahn durchführen */
+  bridge?: boolean;
 }
 
 /**
@@ -143,6 +147,8 @@ export interface HoleDef {
   maxStrokes?: number;
   /** Überraschungskisten auf der Strecke (Standard an) */
   powerups?: boolean;
+  /** Fest aufgestellte Gegenstände, liegen zu Beginn jedes Lochs wieder da */
+  items?: PlacedItem[];
 }
 
 export interface CourseDef {
@@ -152,6 +158,8 @@ export interface CourseDef {
   holes: HoleDef[];
   /** Party-Modus: dieselbe Bahn wird mehrmals gespielt, vor jeder weiteren Runde platziert jeder einen Gegenstand */
   party?: { rounds: number };
+  /** Kampagne: alle Löcher spielen fest in dieser Landschaft (id aus scenery/themes.ts) */
+  theme?: string;
   /** Selbst gebaut (Strecken-Editor) */
   custom?: boolean;
 }
