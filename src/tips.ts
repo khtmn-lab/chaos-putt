@@ -1,0 +1,81 @@
+// Tipps im Spiel: erscheinen nur in der passenden Situation und verschwinden, sobald man es ein paarmal gemacht hat.
+
+/** Situation, in der ein Tipp helfen kann */
+export type TipState = 'aim' | 'charge' | 'banana' | 'freecam' | 'watch' | 'build' | null;
+/** Was man schon kann (Anzahl der Male) */
+export type Skill = 'shot' | 'look' | 'charge' | 'board' | 'place';
+
+const ENOUGH: Record<Skill, number> = { shot: 3, look: 1, charge: 3, board: 1, place: 3 };
+/** So lange tut jemand nichts, bis der Tipp zum Schlagen wiederkommt (ms) */
+const STUCK = 20000;
+
+const isTouch = () => matchMedia('(pointer: coarse)').matches;
+
+export class Tips {
+  enabled = localStorage.getItem('cp-tips') !== 'off';
+  private done: Partial<Record<Skill, number>> = {};
+  private state: TipState = null;
+  private since = 0;
+
+  constructor(private el: HTMLElement) {
+    try {
+      this.done = JSON.parse(localStorage.getItem('cp-tips-done') ?? '{}');
+    } catch {
+      /* kaputter Eintrag: von vorn */
+    }
+  }
+
+  /** Einschalten zeigt alle Tipps wieder von vorn */
+  setEnabled(on: boolean) {
+    if (on && !this.enabled) {
+      this.done = {};
+      localStorage.removeItem('cp-tips-done');
+    }
+    this.enabled = on;
+    localStorage.setItem('cp-tips', on ? 'on' : 'off');
+  }
+
+  learn(skill: Skill) {
+    if (this.knows(skill)) return;
+    this.done[skill] = (this.done[skill] ?? 0) + 1;
+    localStorage.setItem('cp-tips-done', JSON.stringify(this.done));
+  }
+
+  update(state: TipState) {
+    if (state !== this.state) {
+      this.state = state;
+      this.since = performance.now();
+    }
+    const text = this.enabled ? this.text(state) : '';
+    this.el.hidden = !text;
+    if (text && this.el.textContent !== text) this.el.textContent = text;
+  }
+
+  private knows(skill: Skill) {
+    return (this.done[skill] ?? 0) >= ENOUGH[skill];
+  }
+
+  private text(state: TipState): string {
+    const touch = isTouch();
+    switch (state) {
+      case 'aim':
+        if (!this.knows('shot') || performance.now() - this.since > STUCK) return touch ? 'Ball antippen und nach unten ziehen' : 'Linke Maustaste halten und nach unten ziehen';
+        if (!this.knows('look')) return touch ? 'Wischen: umschauen' : 'Rechte Maustaste: umschauen';
+        return '';
+      case 'charge':
+        if (this.knows('charge')) return '';
+        return touch ? 'Loslassen: schlagen' : 'Loslassen: schlagen · Rechtsklick: abbrechen';
+      case 'banana':
+        return touch ? '' : 'F: Bananenschale ablegen';
+      case 'freecam':
+        return 'WASD: fliegen · C: beenden';
+      case 'watch':
+        return touch || this.knows('board') ? '' : 'Tab: Punkte';
+      case 'build':
+        if (this.knows('place')) return '';
+        return touch ? 'Tippen: abstellen' : 'Klick: abstellen · Q/E: drehen';
+      default:
+        return '';
+    }
+  }
+}
