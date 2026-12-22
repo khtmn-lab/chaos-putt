@@ -29,6 +29,8 @@ Fällt der Ball von der Bahn, kommt er zurück an die letzte Stelle (+1 Strafsch
 
 Unter **Spielen → Kampagnen** gibt es für jede der neun Landschaften 9 feste Löcher. Jede Kampagne bleibt in ihrer Landschaft. Der Fortschritt (bestes Ergebnis pro Loch, angefangene Runde) liegt im Browser. Mit Freunden: „Lobby erstellen“ → „Kampagne“.
 
+Für das Gesamtergebnis gibt es Medaillen: Bronze bis 9 über Par, Silber bei Par, Gold ab 4 unter Par (`LIMITS` in `src/medals.ts`). Bronze schaltet das Ball-Design der Landschaft frei, dazu kommen Silber (3 Silbermedaillen), Gold (3 Goldmedaillen) und Champion (alle 9 in Gold). Gespeichert wird davon nichts extra, alles folgt aus dem besten Gesamtergebnis.
+
 Code: `src/course/campaign/` (`kit.ts` Baukasten, eine Datei pro Landschaft), Auswahl in `src/campaign.ts`. Ein Loch wird wie ein Weg beschrieben:
 
 ```ts
