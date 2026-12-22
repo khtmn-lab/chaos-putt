@@ -91,7 +91,7 @@ Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast f
   - `campaign/` – die Kampagnen mit 9 Löchern pro Landschaft
   - `classic.ts`, `chaos.ts` – die Modi; `index.ts` – Liste aller Modi
 - `src/scenery/` – Landschaft um jede Bahn, wechselt von Bahn zu Bahn bzw. Runde zu Runde (alle Spieler sehen dieselbe):
-  - `themes.ts` – die Landschaften (Sommerwiese, Herbstwald, Winterwald, Tropeninsel, Wüstencanyon, Kirschblütengarten, Zauberwald) und ihre Rotation
+  - `themes.ts` – die Landschaften (Sommerwiese, Herbstwald, Winterwald, Tropeninsel, Wüstencanyon, Kirschblütengarten, Zauberwald, Vulkan, Korallenriff) und ihre Rotation
   - `index.ts` – Gelände und Verteilung von Wald, Unterholz, Deko, Teichen und Einzelstücken
   - `plants.ts`, `landmarks.ts` – Modelle (Bäume und Deko in großer Zahl bzw. Windmühle, Hütte, Leuchtturm ...)
   - `backdrop.ts` – Himmel, Horizont, Wolken und Wetter (Schnee, Laub, Blütenblätter, Glühwürmchen)

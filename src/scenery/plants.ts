@@ -302,10 +302,10 @@ function staghorn(dark: number, light: number, n: number, depth: number): Geo {
   for (let i = 0; i < n; i++) grow(Math.cos(i * 2.4) * 0.12, 0, Math.sin(i * 2.4) * 0.12, i * 2.4, i === 0 ? 0.12 : 0.62, 0.72, 0.12, depth);
   return join(p);
 }
-const tableCoral = (dark: number, light: number) =>
-  join([[0, 0, 0.95, 1.15], [0.5, 0.35, 0.55, 0.7], [-0.45, 0.4, 1.35, 0.62]].map(([x, z, h, r]) => [part(cyl(0.13, 0.22, h, x, -0.1, z, 6), dark), part(cyl(r, r * 0.3, 0.24, x, h - 0.12, z, 11), dark, light), part(cyl(r * 0.94, r, 0.05, x, h + 0.12, z, 11), light)]).flat());
-const tubeSponge = (dark: number, light: number, inner: number) =>
-  join([[0, 0, 1.5, 0], [0.3, 0.12, 1.05, -0.2], [-0.27, 0.12, 1.2, 0.18], [0.06, -0.3, 0.8, 0.05], [0.02, 0.34, 0.6, 0]].map(([x, z, h, t]) => [part(new THREE.CylinderGeometry(0.19, 0.13, h, 8).translate(0, h / 2 - 0.1, 0).rotateZ(t).translate(x, 0, z), dark, light), part(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 8).translate(0, h - 0.1, 0).rotateZ(t).translate(x, 0, z), inner)]).flat());
+const tableCoral = (dark: number, light: number, n = 11): Geo =>
+  join([[0, 0, 0.95, 1.15], [0.5, 0.35, 0.55, 0.7], [-0.45, 0.4, 1.35, 0.62]].map(([x, z, h, r]) => [part(cyl(0.13, 0.22, h, x, -0.1, z, 5), dark), part(cyl(r, r * 0.3, 0.24, x, h - 0.12, z, n), dark, light), part(cyl(r * 0.94, r, 0.05, x, h + 0.12, z, n), light)]).flat());
+const tubeSponge = (dark: number, light: number, inner: number, n = 8): Geo =>
+  join([[0, 0, 1.5, 0], [0.3, 0.12, 1.05, -0.2], [-0.27, 0.12, 1.2, 0.18], [0.06, -0.3, 0.8, 0.05], [0.02, 0.34, 0.6, 0]].map(([x, z, h, t]) => [part(new THREE.CylinderGeometry(0.19, 0.13, h, n).translate(0, h / 2 - 0.1, 0).rotateZ(t).translate(x, 0, z), dark, light), part(new THREE.CylinderGeometry(0.13, 0.13, 0.03, n).translate(0, h - 0.1, 0).rotateZ(t).translate(x, 0, z), inner)]).flat());
 /** Fächerkoralle: flaches Geäst mit Rand */
 const fanCoral = (dark: number, light: number) => {
   const p: Geo[] = [part(cyl(0.05, 0.09, 0.25, 0, -0.05, 0, 5), dark)];
@@ -316,6 +316,8 @@ const fanCoral = (dark: number, light: number) => {
   for (const r of [0.4, 0.62, 0.82]) p.push(part(new THREE.TorusGeometry(r, 0.014, 3, 12, 2.44).rotateZ(0.35).translate(0, 0.15, 0), light));
   return join(p);
 };
+/** Von weitem genügt eine Scheibe mit Zacken */
+const fanFar = (dark: number, light: number): Geo => part(new THREE.CircleGeometry(0.95, 9, 0.35, 2.44).translate(0, 0.1, 0), dark, light);
 const brainCoral = (dark: number, light: number): Geo =>
   join(part(blob(0.45, 0, 0.12, 0, 1, 0.05, 0.8), dark, light), [0, 1, 2, 3, 4].map((i) => part(new THREE.TorusGeometry(0.43 * Math.cos(-0.6 + i * 0.3), 0.024, 3, 8, Math.PI).scale(1, 0.84, 1).translate(0, 0.13, 0.45 * Math.sin(-0.6 + i * 0.3)), light)));
 const anemone = (body: number, dark: number, tip: number, n = 11): Geo =>
@@ -454,12 +456,12 @@ const DEFS = {
   mineCart: () => ({ variants: [mineCart], glow: cartGlow, shadow: true }),
 
   kelp: () => ({ variants: [kelp(4.6, 3, 0x3a7a3f, 0xa8c24a), kelp(3.4, 3, 0x2f7a5a, 0x7fc77a), kelp(5.6, 2, 0x5a7a2f, 0xc2c050)], far: [kelp(4.4, 1, 0x3a7a3f, 0xa8c24a)], sway: true, shadow: true }),
-  staghorn: () => ({ variants: [staghorn(0xe0566f, 0xffc0c4, 5, 2), staghorn(0xf08a30, 0xffe0a0, 4, 2), staghorn(0x7a5ad0, 0xd9c4ff, 5, 2)], far: [staghorn(0xe0566f, 0xffc0c4, 3, 1), staghorn(0xf08a30, 0xffe0a0, 3, 1), staghorn(0x7a5ad0, 0xd9c4ff, 3, 1)], shadow: true }),
-  tableCoral: () => ({ variants: [tableCoral(0x2f8f9a, 0x8fe0d4), tableCoral(0xb8487f, 0xf5a8c8), tableCoral(0xc98a35, 0xf5d488)], shadow: true }),
-  tubeSponge: () => ({ variants: [tubeSponge(0xd8a01f, 0xffdc55, 0x8a5a14), tubeSponge(0x8a3f9f, 0xd58ae0, 0x4a1f5a), tubeSponge(0xd8503f, 0xff9a7a, 0x7a241c)], shadow: true }),
-  fanCoral: () => ({ variants: [fanCoral(0x9a2f7a, 0xf07ac0), fanCoral(0xc9402f, 0xff9060), fanCoral(0x5a3fae, 0xa98cf0)], sway: true, shadow: true }),
+  staghorn: () => ({ variants: [staghorn(0xe0566f, 0xffc0c4, 5, 2), staghorn(0xf08a30, 0xffe0a0, 4, 2), staghorn(0x7a5ad0, 0xd9c4ff, 5, 2)], far: [staghorn(0xe0566f, 0xffc0c4, 2, 1), staghorn(0xf08a30, 0xffe0a0, 2, 1), staghorn(0x7a5ad0, 0xd9c4ff, 2, 1)], shadow: true }),
+  tableCoral: () => ({ variants: [tableCoral(0x2f8f9a, 0x8fe0d4), tableCoral(0xb8487f, 0xf5a8c8), tableCoral(0xc98a35, 0xf5d488)], far: [tableCoral(0x2f8f9a, 0x8fe0d4, 6), tableCoral(0xb8487f, 0xf5a8c8, 6), tableCoral(0xc98a35, 0xf5d488, 6)], shadow: true }),
+  tubeSponge: () => ({ variants: [tubeSponge(0xd8a01f, 0xffdc55, 0x8a5a14), tubeSponge(0x8a3f9f, 0xd58ae0, 0x4a1f5a), tubeSponge(0xd8503f, 0xff9a7a, 0x7a241c)], far: [tubeSponge(0xd8a01f, 0xffdc55, 0x8a5a14, 5), tubeSponge(0x8a3f9f, 0xd58ae0, 0x4a1f5a, 5)], shadow: true }),
+  fanCoral: () => ({ variants: [fanCoral(0x9a2f7a, 0xf07ac0), fanCoral(0xc9402f, 0xff9060), fanCoral(0x5a3fae, 0xa98cf0)], far: [fanFar(0x9a2f7a, 0xf07ac0), fanFar(0xc9402f, 0xff9060), fanFar(0x5a3fae, 0xa98cf0)], sway: true, shadow: true }),
   brainCoral: () => ({ variants: [brainCoral(0x4a9a6a, 0xb0e08a), brainCoral(0xc97a4a, 0xf8c99a), brainCoral(0xb85a8a, 0xf5b0d0)], far: [part(blob(0.45, 0, 0.12, 0, 1, 0.05, 0.8), 0x4a9a6a, 0xb0e08a), part(blob(0.45, 0, 0.12, 0, 1, 0.05, 0.8), 0xb85a8a, 0xf5b0d0)], shadow: true }),
-  anemone: () => ({ variants: [anemone(0xa03f5a, 0xe0607f, 0xffd0d8), anemone(0x3f6f9a, 0x4fb8c8, 0xd0fff0), anemone(0x9a6a2f, 0xf0a03f, 0xfff0a8)], far: [anemone(0xa03f5a, 0xe0607f, 0xffd0d8, 5), anemone(0x3f6f9a, 0x4fb8c8, 0xd0fff0, 5)], sway: true }),
+  anemone: () => ({ variants: [anemone(0xa03f5a, 0xe0607f, 0xffd0d8), anemone(0x3f6f9a, 0x4fb8c8, 0xd0fff0), anemone(0x9a6a2f, 0xf0a03f, 0xfff0a8)], far: [anemone(0xa03f5a, 0xe0607f, 0xffd0d8, 4), anemone(0x3f6f9a, 0x4fb8c8, 0xd0fff0, 4)], sway: true }),
   reefRock: () => ({ variants: rock(0x5f7f86, 0xa9c0b8, 0x8f7fae), shadow: true }),
   seaGrass: () => tufts(0x2f8a62, 0x9ad87a, 0.42),
   seaStars: () => ({ variants: [seaStar(0xe8503f, 0xffd0a8), seaStar(0xf0a030, 0xfff0c0), seaStar(0x8a5ad0, 0xe0d0ff)] }),

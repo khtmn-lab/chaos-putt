@@ -413,7 +413,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     put(choose(theme.trees, r), x, z, d, ((d < 9 ? 0.7 : 0.85) + r() * 0.5) * (theme.treeScale ?? 1), r);
   });
   // Unterholz
-  scatter(theme.underwater ? 2 : 2.3, 2, light ? 20 : 45, (x, z, d, r) => {
+  scatter(2.3, 2, light ? 20 : 45, (x, z, d, r) => {
     if (d < 1.6 || r() > 0.34 * thin * (1 - 0.6 * smooth(d, 14, 40)) || !isFree(x, z, 0.7) || !dry(heightAt(x, z, d))) return;
     put(choose(theme.under, r), x, z, d, 0.65 + r() * 0.65, r);
   });
