@@ -253,6 +253,9 @@ export class Game {
   private drag: 'none' | 'look' | 'charge' | 'edit' = 'none';
   private dragPointer = -1;
   paused = false;
+  /** Empfindlichkeit aus den Einstellungen (1 = normal) */
+  lookSpeed = 1;
+  aimSpeed = 1;
   private camDist = 3.2;
   private charging = false;
   private power = 0;
@@ -928,6 +931,24 @@ export class Game {
     return !!this.hole && !this.menuMode && !this.moving && !this.sunk && !this.freecam && !this.replay;
   }
 
+  /** Was der Spieler gerade tun kann (für die Tipps im Spiel) */
+  get situation(): 'aim' | 'charge' | 'banana' | 'freecam' | null {
+    if (this.paused || this.build || this.edit || this.menuMode || this.replay) return null;
+    if (this.freecam) return 'freecam';
+    if (this.drag === 'charge') return 'charge';
+    if (this.moving && !this.sunk && this.held === 'banana' && this.bananaReady) return 'banana';
+    return this.canShoot() ? 'aim' : null;
+  }
+
+  setShadows(on: boolean) {
+    this.sun.castShadow = on;
+  }
+
+  /** Anteil der vollen Bildschirmauflösung (1 = scharf) */
+  setResolution(scale: number) {
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * scale);
+  }
+
   /** Freecam an/aus */
   toggleFreecam() {
     if (this.build || this.edit || this.menuMode || !this.hole) return;
@@ -1021,11 +1042,11 @@ export class Game {
       const dx = e.clientX - this.pointerStart.x;
       const dy = e.clientY - this.pointerStart.y;
       if (this.drag === 'look') {
-        this.yaw = this.pointerStart.yaw - dx * 0.006 * this.mirrorSign;
-        this.pitch = Math.max(0.12, Math.min(1.35, this.pointerStart.pitch + dy * 0.005));
+        this.yaw = this.pointerStart.yaw - dx * 0.006 * this.lookSpeed * this.mirrorSign;
+        this.pitch = Math.max(0.12, Math.min(1.35, this.pointerStart.pitch + dy * 0.005 * this.lookSpeed));
       } else {
         // Nur die Schussrichtung dreht sich, die Kamera bleibt stehen
-        this.aimYaw = this.pointerStart.yaw - dx * 0.004 * this.mirrorSign;
+        this.aimYaw = this.pointerStart.yaw - dx * 0.004 * this.aimSpeed * this.mirrorSign;
         this.power = Math.max(0, Math.min(1, dy / 170));
         this.ev.onPower(this.power);
       }

@@ -4,7 +4,7 @@ import type { CourseDef } from './types';
 export const CLASSIC: CourseDef = {
   id: 'classic',
   name: 'Klassisch',
-  description: '5 kurze Bahnen, ideal zum Aufwärmen',
+  description: '5 kurze Bahnen',
   holes: [
     {
       name: 'Aufwärmen',
