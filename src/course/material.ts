@@ -2,7 +2,7 @@
 // Position im Modell, dadurch läuft es ohne Nähte über alle Teile und bleibt aus jeder Nähe scharf.
 import * as THREE from 'three';
 
-export const PATTERNS = ['none', 'stripes', 'wood', 'planks', 'dots', 'nordic', 'scales', 'speck', 'leaves', 'wedges'] as const;
+export const PATTERNS = ['none', 'stripes', 'wood', 'planks', 'dots', 'nordic', 'scales', 'speck', 'leaves', 'wedges', 'crackle', 'runes'] as const;
 export type Pattern = (typeof PATTERNS)[number];
 
 /** Beschreibung eines Materials. c = Grundfarbe, c2/c3 = Farben des Musters, s = Dichte des Musters */
@@ -14,7 +14,7 @@ export interface Mat {
   s?: number;
   rough?: number;
   metal?: number;
-  /** Leuchtfarbe des Musters (stars, runes) */
+  /** Leuchtfarbe des Musters (runes) */
   glow?: number;
   /** Ganze Fläche leuchtet leicht in der eigenen Farbe (0..1) */
   shine?: number;
@@ -75,6 +75,12 @@ vec4 ppat(vec3 p, vec3 n){
   return vec4(a, b, 0., 1.);
 #elif PAT == 9 // wedges
   float an = atan(p.z, p.x) / 6.2831853 * ps; return vec4(pst(an, .5), 0., 0., 1.);
+#elif PAT == 10 // crackle
+  float a = abs(pvn(P * 1.6) - .5), b = abs(pvn(P * 3.7 + 9.) - .5); float e = clamp(fwidth(P.x) + fwidth(P.y) + fwidth(P.z), 0., 1.);
+  return vec4((1. - smoothstep(.0, .035 + e * .2, a)) * .85 * (1. - e * .7) + pvn(P * .6) * .35 + (1. - smoothstep(0., .03 + e * .2, b)) * .3 * (1. - e), 0., 0., 1.);
+#elif PAT == 11 // runes
+  float a = abs(pvn(P * .8) - .5), e = clamp(fwidth(P.x) + fwidth(P.y) + fwidth(P.z), 0., 1.); float l = 1. - smoothstep(.006, .022 + e * .12, a);
+  return vec4(l, (1. - smoothstep(0., .16, a)) * .45, l, 1.);
 #else
   return vec4(0., 0., 0., 1.);
 #endif
