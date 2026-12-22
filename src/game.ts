@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
 import type { HoleDef, SurfaceId } from './course';
 import { buildHole, buildPieces, CUP_DEPTH, CUP_R, updateMovers, type BuiltHole, type BuiltTrack, type Mover, type SurfaceMaterials, type Zone } from './course/build';
@@ -6,8 +7,9 @@ import { ANYWHERE_ITEMS, isTerrain, itemPieces, KEEP_FREE, previewPieces, TERRAI
 import { Effects } from './effects';
 import { sfx } from './sound';
 import { ballMaterial, DEFAULT_SKIN } from './skins';
-import { hazardTexture, locateOnTrack, patchOverlay, trackPointAt } from './course/terrain';
-import { catModel, mysteryBoxModel, type PowerKind } from './course/models';
+import { edgeTexture, locateOnTrack, patchOverlay, trackPointAt } from './course/terrain';
+import type { ActiveEffect } from './hud-effects';
+import { catModel, mysteryBoxModel, setReflections, type PowerKind } from './course/models';
 import { TANK_R, TankField } from './tanks';
 import { buildScenery, createSky } from './scenery';
 import type { ItemType, PlacedItem, Vec3 } from './course/types';
@@ -47,7 +49,7 @@ export interface GameEvents {
   /** Eigener Ball hat einen Mitspieler getroffen: dieser bekommt dv als Rückstoß */
   onHit?: (id: string, dv: [number, number, number]) => void;
   /** Power-Up in der Hand und ob Katzi hinter einem her ist */
-  onPowerup?: (held: PowerKind | null, antis: string[]) => void;
+  onPowerup?: (effects: ActiveEffect[]) => void;
   /** Bananenschale ablegen (für alle als Gegenstand) */
   onDropBanana?: (pos: Vec3, normal: Vec3) => void;
   onFreecam?: (on: boolean) => void;
@@ -257,6 +259,11 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
+    // Spiegelungen nur für die Gegenstände (als scene.environment würde die Wiese ausbleichen)
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    setReflections(pmrem.fromScene(new RoomEnvironment(), 0.04).texture);
+    pmrem.dispose();
+
     this.scene.background = new THREE.Color(SKY_HORIZON);
     this.scene.fog = new THREE.Fog(SKY_HORIZON, FOG_NEAR, FOG_FAR);
     this.sky = createSky(SKY_HORIZON, SKY_TOP);
@@ -383,15 +390,15 @@ export class Game {
       overlay.renderOrder = i; // überlappende Stücke: neueres oben
       (overlay.material as THREE.Material).polygonOffsetUnits = -4 - i;
       built.group.add(overlay);
+      // Markierungsstreifen an beiden Enden
+      const tr = this.tracks[patch.track];
+      for (const [a, b] of [[patch.d0, patch.d0 + 0.3], [patch.d1 - 0.3, patch.d1]]) {
+        const edge = patchOverlay(tr, a, b, 'grass', 1, edgeTexture(item.type === 'tanks'));
+        edge.renderOrder = i;
+        (edge.material as THREE.Material).polygonOffsetUnits = -5 - i;
+        built.group.add(edge);
+      }
       if (item.type === 'tanks') {
-        // Warnstreifen an beiden Enden und die Panzer
-        const tr = this.tracks[patch.track];
-        for (const [a, b] of [[patch.d0, patch.d0 + 0.3], [patch.d1 - 0.3, patch.d1]]) {
-          const edge = patchOverlay(tr, a, b, 'grass', 1, hazardTexture());
-          edge.renderOrder = i;
-          (edge.material as THREE.Material).polygonOffsetUnits = -5 - i;
-          built.group.add(edge);
-        }
         const field = new TankField(tr, patch.d0, patch.d1, item.pos[0] * 13.1 + item.pos[2] * 7.7);
         field.onShot = () => sfx.play('pew', 0.7);
         this.tankFields.push(field);
@@ -1472,13 +1479,14 @@ export class Game {
   }
 
   private emitPowerups() {
-    const antis: string[] = [];
-    if (this.catOn) antis.push('Katzi');
-    if (this.shaky > 0) antis.push(`Zitterhand (${this.shaky})`);
-    if (this.jelly > 0 || this.jellyNow) antis.push(`Wackelpudding (${this.jelly})`);
-    if (this.fogShots > 0) antis.push(`Nebelbank (${this.fogShots})`);
-    if (this.lead > 0) antis.push(`Bleikugel (${this.lead})`);
-    this.ev.onPowerup?.(this.held, antis);
+    const active: ActiveEffect[] = [];
+    if (this.held) active.push({ kind: this.held });
+    if (this.catOn) active.push({ kind: 'cat' });
+    if (this.shaky > 0) active.push({ kind: 'shaky', shots: this.shaky });
+    if (this.jelly > 0 || this.jellyNow) active.push({ kind: 'jelly', shots: this.jelly });
+    if (this.fogShots > 0) active.push({ kind: 'fog', shots: this.fogShots });
+    if (this.lead > 0) active.push({ kind: 'lead', shots: this.lead });
+    this.ev.onPowerup?.(active);
   }
 
   /** Zitterhand: Zielrichtung wackelt beim Aufladen */
