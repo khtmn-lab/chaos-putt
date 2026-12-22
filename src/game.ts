@@ -165,6 +165,8 @@ export class Game {
   private tankFields: TankField[] = [];
   /** Zeit in der Luft (Förderband: Landung erkennen) */
   private airTime = 0;
+  /** Vom Wind gegen ein Hindernis gedrückt: Ort und wie lange er sich dort nicht mehr bewegt */
+  private pinned = { at: new THREE.Vector3(), time: 0 };
   // Power-Ups auf der Strecke
   private pickups: Pickup[] = [];
   private pickupGroup = new THREE.Group();
@@ -1201,6 +1203,7 @@ export class Game {
     this.emitPowerups();
     this.idle = 0;
     this.slowmo.arm();
+    this.pinned.time = 0;
     this.trap = null;
     this.lastRest.copy(this.ball.position);
     this.moving = true;
@@ -1874,6 +1877,12 @@ export class Game {
     const local = new THREE.Vector3();
     let zoneActive = false;
     const inNow = new Set<string | Zone>();
+    // Drückt der Wind den Ball an eine Bande, zählt er nach kurzer Zeit als liegend (sonst könnte man nie wieder schlagen)
+    if (this.pinned.at.distanceTo(local.set(p.x, p.y, p.z)) > 0.05) {
+      this.pinned.at.copy(local);
+      this.pinned.time = 0;
+    } else this.pinned.time += dt;
+    const isPinned = this.pinned.time > 0.8;
     const kick = () => {
       this.moving = true;
       this.slowTime = 0;
@@ -1895,7 +1904,7 @@ export class Game {
           const a = (z.strength ?? 16) * dt;
           v.x += z.dir.x * a;
           v.z += z.dir.z * a;
-          kick();
+          if (!isPinned) kick();
         }
         if (entered) sfx.play('whoosh');
         continue;
@@ -2093,7 +2102,7 @@ export class Game {
     }
 
     if (this.moving) {
-      this.slowTime = speed < (gentle ? 0.15 : STOP_SPEED) ? this.slowTime + dt : 0;
+      this.slowTime = isPinned || speed < (gentle ? 0.15 : STOP_SPEED) ? this.slowTime + dt : 0;
       if (this.slowTime > 0.35) {
         v.setZero();
         this.ball.angularVelocity.setZero();

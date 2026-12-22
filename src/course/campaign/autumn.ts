@@ -2,7 +2,7 @@ import { go, green, hole, left, right, roomLeft, thing } from './kit';
 
 /** Herbstwald: Wellen, tiefer Boden, Tore und Wind. */
 export const AUTUMN = () => [
-  hole('Waldweg', 2, 4, [go(6), left(60, 6), right(120, 6), left(60, 6), go(3), green()]),
+  hole('Waldweg', 3, 4, [go(6), left(60, 6), right(120, 6), left(60, 6), go(3), green()]),
   hole('Laubhaufen', 3, 4.4, [
     go(6),
     go(3, { surface: 'sand' }),
@@ -21,7 +21,7 @@ export const AUTUMN = () => [
     go(4),
     green(),
   ]),
-  hole('Scheunentore', 3, 4.4, [
+  hole('Scheunentore', 4, 4.4, [
     go(16, { on: [thing('gate', 6, 0, { size: 2, speed: 0.22 }), thing('gate', 11, 0, { size: 2.2, speed: 0.3 })] }),
     left(90, 4.5),
     go(6, { on: [thing('gate', 3, 0, { size: 1.8, speed: 0.36 })] }),
@@ -48,7 +48,7 @@ export const AUTUMN = () => [
     go(3),
     green(),
   ]),
-  hole('Erntekreis', 3, 4, [go(6), roomLeft(9, 9, 6.4, { on: [thing('mill', 4.5, 0, { size: 7.6, speed: 0.75 }), thing('pin', 1.5, -3.6), thing('pin', 1.5, 3.6), thing('pin', 7.5, 3.6), thing('pin', 7.5, -3.6)] }), go(4), right(90, 4), go(2), green()]),
+  hole('Erntekreis', 4, 4, [go(6), roomLeft(9, 9, 6.4, { on: [thing('mill', 4.5, 0, { size: 7.6, speed: 0.75 }), thing('pin', 1.5, -3.6), thing('pin', 1.5, 3.6), thing('pin', 7.5, 3.6), thing('pin', 7.5, -3.6)] }), go(4), right(90, 4), go(2), green()]),
   hole(
     'Herbststurm',
     5,

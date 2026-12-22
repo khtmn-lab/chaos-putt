@@ -2,7 +2,7 @@ import { gap, go, green, hole, left, right, room, roomRight, thing } from './kit
 
 /** Sommerwiese: der sanfte Einstieg. Mühlen, Hügel, Bumper und ein erster Sprung. */
 export const MEADOW = () => [
-  hole('Erster Abschlag', 2, 4, [go(8), left(45, 5), right(45, 5), go(4), green()]),
+  hole('Erster Abschlag', 3, 4, [go(8), left(45, 5), right(45, 5), go(4), green()]),
   hole('Bienenstock', 3, 4, [
     go(6),
     room(8.5, 8, {
@@ -12,18 +12,18 @@ export const MEADOW = () => [
     green(),
   ]),
   hole('Die Windmühlen', 3, 4, [go(9, { on: [thing('mill', 5.5)] }), right(90, 4), go(9, { on: [thing('mill', 4.5, 0, { speed: -1.7 })] }), green()]),
-  hole('Hügelkuppe', 3, 4, [go(5), go(6, { up: 1.2 }), go(3), go(6, { up: -1.2 }), go(2), left(90, 4), go(4), green(6, 6, [4, -1.2])]),
-  hole('Heuballen', 3, 5, [
+  hole('Hügelkuppe', 4, 4, [go(5), go(6, { up: 1.2 }), go(3), go(6, { up: -1.2 }), go(2), left(90, 4), go(4), green(6, 6, [4, -1.2])]),
+  hole('Heuballen', 4, 5, [
     go(20, { on: [thing('block', 5, -1.4), thing('block', 8.5, 1.4), thing('block', 12, -1.4), thing('block', 15.5, 1.4)] }),
     right(90, 4.5),
     go(3),
     green(),
   ]),
-  hole('Bachsprung', 3, 4, [go(9), go(3.5, { up: 0.9 }), gap(3.2, -0.7), go(9), left(90, 4), go(3), green()]),
-  hole('Schneckenhaus', 4, 3.6, [go(4), left(180, 10), left(180, 7.6), left(90, 3.5), go(1.2), green(4.6, 4.6, [2.6, 0])]),
+  hole('Bachsprung', 4, 4, [go(9), go(3.5, { up: 0.9 }), gap(3.2, -0.7), go(9), left(90, 4), go(3), green()]),
+  hole('Schneckenhaus', 5, 3.6, [go(4), left(180, 10), left(180, 7.6), left(90, 3.5), go(1.2), green(4.6, 4.6, [2.6, 0])]),
   hole(
     'Bergab-Slalom',
-    3,
+    4,
     4.4,
     [
       go(5),

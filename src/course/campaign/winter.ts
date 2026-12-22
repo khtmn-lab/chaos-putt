@@ -2,10 +2,10 @@ import { gap, go, green, hole, left, right, room, roomRight, thing } from './kit
 
 /** Winterwald: Eis, Bobbahnen und eine Sprungschanze. */
 export const WINTER = () => [
-  hole('Glatteis', 2, 4, [go(5), go(6, { surface: 'ice' }), go(4), left(90, 4.5), go(4), green()]),
+  hole('Glatteis', 3, 4, [go(5), go(6, { surface: 'ice' }), go(4), left(90, 4.5), go(4), green()]),
   hole(
     'Bobbahn',
-    3,
+    4,
     4,
     [
       go(4),
@@ -24,7 +24,7 @@ export const WINTER = () => [
     go(4),
     green(),
   ]),
-  hole('Eiszapfen', 3, 4.6, [
+  hole('Eiszapfen', 4, 4.6, [
     go(4),
     go(12, { surface: 'ice', on: [thing('pin', 2.5, -1.2), thing('pin', 4.5, 1), thing('pin', 6.5, -0.6), thing('pin', 8.5, 1.4), thing('pin', 10, -1.4)] }),
     go(3),
@@ -37,7 +37,7 @@ export const WINTER = () => [
   hole('Eiskugeln', 4, 5, [go(14, { on: [thing('wrecker', 8)] }), left(180, 7), go(10, { on: [thing('wrecker', 5)] }), green(6, 6, [4, 1.2])]),
   hole(
     'Skisprung',
-    3,
+    4,
     4.4,
     [go(4), go(9, { up: -2.2, surface: 'ice' }), go(3), go(3, { up: 0.7 }), gap(5, -1.4), go(12), right(90, 5), go(3), green()],
     { y: 3 },
@@ -57,7 +57,7 @@ export const WINTER = () => [
   ]),
   hole(
     'Doppelbob',
-    4,
+    5,
     4,
     [
       go(4),

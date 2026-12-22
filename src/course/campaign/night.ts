@@ -11,7 +11,7 @@ export const NIGHT = () => [
     go(4),
     green(),
   ]),
-  hole('Mondsichel', 3, 4.6, [go(5), go(3, { pipe: true }), left(180, 9, { pipe: true }), go(3, { pipe: true }), go(4), green(6, 6)]),
+  hole('Mondsichel', 4, 4.6, [go(5), go(3, { pipe: true }), left(180, 9, { pipe: true }), go(3, { pipe: true }), go(4), green(6, 6)]),
   hole('Hexentanz', 4, 4, [
     go(5),
     room(7, 7, { on: [thing('mill', 3.5, 0, { size: 5.6, speed: 1.1 })] }),
@@ -22,9 +22,9 @@ export const NIGHT = () => [
     go(2),
     green(),
   ]),
-  hole('Sternschnuppe', 3, 4.8, [go(8, { on: [thing('launchpad', 6.8)] }), gap(5.5, 0), go(11, { on: [thing('launchpad', 9.6)] }), gap(5.5, 0), go(9), green(7, 7)]),
-  hole('Nebelpfad', 4, 3.4, [go(5), left(60, 6, { walls: false }), right(120, 6, { walls: false }), left(120, 6, { walls: false }), right(60, 6, { walls: false }), go(4), green()]),
-  hole('Kristallhöhle', 4, 4, [
+  hole('Sternschnuppe', 4, 4.8, [go(8, { on: [thing('launchpad', 6.8)] }), gap(5.5, 0), go(11, { on: [thing('launchpad', 9.6)] }), gap(5.5, 0), go(9), green(7, 7)]),
+  hole('Nebelpfad', 5, 3.4, [go(5), left(60, 6, { walls: false }), right(120, 6, { walls: false }), left(120, 6, { walls: false }), right(60, 6, { walls: false }), go(4), green()]),
+  hole('Kristallhöhle', 5, 4, [
     go(5),
     room(12, 9, { inner: [[3, -4.5, 3, 1.4], [6, -1.4, 6, 4.5], [9, -4.5, 9, 1.4]], on: [thing('pin', 4.5, 3.6), thing('pin', 7.5, -3.6)] }),
     go(4),
@@ -32,7 +32,7 @@ export const NIGHT = () => [
   ]),
   hole(
     'Der Strudel',
-    4,
+    5,
     3.8,
     [
       go(5, { bridge: true }),

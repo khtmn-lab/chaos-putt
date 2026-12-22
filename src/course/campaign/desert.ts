@@ -3,13 +3,13 @@ import { gap, go, green, hole, left, right, roomLeft, roomRight, thing } from '.
 /** Wüstencanyon: Sand, Öl, Panzer und Abrissbirnen. */
 export const DESERT = () => [
   hole('Erste Düne', 2, 4.4, [go(6), go(4, { up: 0.8 }), go(4, { up: -0.8 }), go(3, { surface: 'sand' }), go(4), green()]),
-  hole('Kakteenallee', 3, 4.6, [
+  hole('Kakteenallee', 4, 4.6, [
     go(16, { on: [thing('post', 4, 0, { size: 0.35 }), thing('post', 6.5, -1.3), thing('post', 6.5, 1.3), thing('post', 9, 0, { size: 0.35 }), thing('post', 11.5, -1.3), thing('post', 11.5, 1.3)] }),
     left(90, 4.6),
     go(4),
     green(),
   ]),
-  hole('Der Canyon', 3, 4.4, [go(5), go(4, { pipe: true }), right(90, 7, { pipe: true }), left(90, 7, { pipe: true }), go(4, { pipe: true }), go(4), green()]),
+  hole('Der Canyon', 4, 4.4, [go(5), go(4, { pipe: true }), right(90, 7, { pipe: true }), left(90, 7, { pipe: true }), go(4, { pipe: true }), go(4), green()]),
   hole('Treibsand', 3, 4.6, [
     go(6),
     go(4, { surface: 'sand', on: [thing('booster', 2, -1.4)] }),
@@ -19,7 +19,7 @@ export const DESERT = () => [
     go(5),
     green(6, 6, [4, -1.4]),
   ]),
-  hole('Ölquelle', 3, 4.6, [go(6), go(4, { surface: 'oil' }), left(90, 7), go(3), go(3, { surface: 'oil' }), left(90, 7), go(4), green(6, 6)]),
+  hole('Ölquelle', 4, 4.6, [go(6), go(4, { surface: 'oil' }), left(90, 7), go(3), go(3, { surface: 'oil' }), left(90, 7), go(4), green(6, 6)]),
   hole('Minenfeld', 3, 4, [
     go(5),
     roomRight(10, 8, 7.6, {

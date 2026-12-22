@@ -2,8 +2,8 @@ import { go, green, hole, left, right, room, roomLeft, roomRight, thing } from '
 
 /** Kirschblütengarten: schmale Wege, Tore, Brücken und ein Turm. Hier zählt Genauigkeit. */
 export const SAKURA = () => [
-  hole('Kiesweg', 2, 3.4, [go(6), right(45, 6), left(90, 6), right(45, 6), go(3), green(5, 5)]),
-  hole('Torii', 3, 4, [
+  hole('Kiesweg', 3, 3.4, [go(6), right(45, 6), left(90, 6), right(45, 6), go(3), green(5, 5)]),
+  hole('Torii', 5, 4, [
     go(17, { on: [thing('bar', 5, -1.3, { size: 1.4 }), thing('bar', 5, 1.3, { size: 1.4 }), thing('bar', 9.5, -0.6, { size: 2.8 }), thing('bar', 14, 0.6, { size: 2.8 })] }),
     left(90, 4),
     go(3),
@@ -29,7 +29,7 @@ export const SAKURA = () => [
     go(2),
     green(),
   ]),
-  hole('Der Fächer', 3, 4, [go(16, { on: [thing('fan', 12, 0, { yaw: 180 }), thing('bar', 6, 1.1, { size: 1.6 })] }), left(90, 4.4), go(3), green()]),
+  hole('Der Fächer', 4, 4, [go(17, { on: [thing('fan', 7, -4.4, { yaw: -90 }), thing('bar', 10.5, 0.7, { size: 2.6 }), thing('bar', 14, -0.9, { size: 2.2 })] }), left(90, 4.4), go(3), green()]),
   hole('Pagode', 4, 3.6, [
     go(9, { on: [thing('booster', 7)] }),
     go(5, { up: 0.6 }),
