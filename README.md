@@ -85,6 +85,22 @@ Das Supabase-Projekt `chaos-putt` ist eingerichtet, URL und Publishable Key steh
 
 Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast für Ballpositionen und Punkte), dafür braucht es keine Tabellen.
 
+## Backups
+
+Jede Nacht um 3:17 Uhr UTC sichert die Datenbank Accounts, Spielstände, Freundschaften, Strecken und Runden (Migration `20261222230000_backups.sql`, geplant mit `pg_cron`). Aufbewahrt werden 14 Tage lang alle Stände, danach 8 Wochen lang die vom Montag. Die Sicherungen enthalten auch Passwort-Hashes. Sie liegen im Schema `private` derselben Datenbank, sind also über die API nicht erreichbar und gehören nie in dieses öffentliche Repo. Geht das ganze Supabase-Projekt verloren, sind sie mit weg.
+
+Bedienung im SQL-Editor von Supabase:
+
+```sql
+select * from private.backups order by id desc;           -- vorhandene Sicherungen
+select private.make_backup();                             -- sofort sichern
+select * from private.restore_backup(12);                 -- alles Fehlende aus Sicherung 12 zurückholen
+select * from private.restore_backup(12, false, 'Name');  -- nur einen Account
+select * from private.restore_backup(12, true);           -- auch vorhandene Spielstände und Strecken zurücksetzen
+```
+
+Vor jeder Wiederherstellung wird der aktuelle Stand gesichert, gelöscht wird dabei nichts. Neue Tabellen mit Spieldaten müssen in `make_backup` und `restore_backup` ergänzt werden.
+
 ## Sicherheit
 
 - `src/validate.ts` prüft jede Nachricht anderer Spieler, bevor das Spiel sie benutzt. Neue Nachrichten in `net.ts` brauchen dort eine eigene Prüfung.
