@@ -4,10 +4,10 @@ import * as CANNON from 'cannon-es';
 import { SURFACES, type Surface } from './surfaces';
 import { buildTrackMeshes, K, profile, type TrackSample } from './track';
 import type { BoxPiece, HoleDef, MoverPiece, Piece, SurfaceId, TrackPiece, ZonePiece } from './types';
-import { bumperModel, spinnerArm, spinnerBase } from './models';
+import { bumperModel, fuse, spinnerArm, spinnerBase } from './models';
 import { MAP } from './theme';
 import { design } from './designs';
-import { flagMaterial, decorate, floorMaterial, railsAlong, wallMaterials } from './trim';
+import { decorate, flagMaterial, flushDecor, floorMaterial, railsAlong, wallMaterials } from './trim';
 
 /** Höhe des Geländes rund um die Bahnen (nur Grafik, der Ball fällt bei y < -1 ins Aus) */
 export const GROUND_Y = -1.5;
@@ -117,6 +117,7 @@ export function buildHole(def: HoleDef, mats: SurfaceMaterials): BuiltHole {
   }
   if (!cupFloor) console.warn(`[${def.name}] Kein flacher Boden unter dem Loch gefunden: Loch wird nur aufgemalt.`);
 
+  out.group.add(flushDecor());
   buildFlag(def, out, !!cupFloor);
   return out;
 }
@@ -165,8 +166,9 @@ function buildPiece(piece: Piece, out: BuiltHole, addBody: (b: CANNON.Body, s: S
       const len = Math.max(w, d), up = new THREE.Vector3(0, 1, 0).applyQuaternion(mesh.quaternion);
       const base = mesh.position.clone().addScaledVector(up, -h / 2);
       const inward = dir.clone().cross(up);
-      const path = Array.from({ length: Math.ceil(len / 0.35) + 1 }, (_, i, ) => i / Math.ceil(len / 0.35)).map((f) => ({ p: base.clone().addScaledVector(dir, (f - 0.5) * len), up, out: inward, dist: 50 + (f - 0.5) * len }));
-      out.group.add(railsAlong(path, h), decorate(path, h));
+      const path = Array.from({ length: Math.ceil(len / 0.35) + 1 }, (_, i) => i / Math.ceil(len / 0.35)).map((f) => ({ p: base.clone().addScaledVector(dir, (f - 0.5) * len), up, out: inward, dist: 50 + (f - 0.5) * len }));
+      out.group.add(railsAlong(path, h));
+      decorate(path, h);
       return;
     }
     const side = piece.role === 'floor' && surface === 'grass' && !piece.color ? floorMaterial(false) : lambert(piece.color ?? SURFACES[surface].color);
@@ -390,7 +392,7 @@ function buildFlag(def: HoleDef, out: BuiltHole, realCup: boolean) {
     seg.castShadow = true;
     flagGroup.add(seg);
   }
-  const knob = design().hero(0.075);
+  const knob = fuse(design().hero(0.075));
   knob.position.set(cx, y0 + poleH + 0.05, cz);
   flagGroup.add(knob);
   const W = 0.5, H = 0.32;
@@ -462,7 +464,8 @@ function buildTrack(piece: TrackPiece, out: BuiltHole, addBody: (b: CANNON.Body,
     out.group.add(mesh);
     const path = meshes.samples.slice(w.from, w.to + 1).map((s) => ({ p: s.center.clone().addScaledVector(s.right, w.side * (piece.width / 2 + 0.1)), up: s.up, out: s.right.clone().multiplyScalar(w.side), dist: s.dist }));
     const h = piece.wallHeight ?? 0.45;
-    out.group.add(railsAlong(path, h), decorate(path, h));
+    out.group.add(railsAlong(path, h));
+      decorate(path, h);
   }
 }
 

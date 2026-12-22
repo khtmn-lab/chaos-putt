@@ -64,7 +64,9 @@ Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast f
   - `build.ts` – baut aus der Beschreibung Physik und Grafik, inklusive echtem Loch im Boden
   - `track.ts` – durchgehende, glatte Strecken (Catmull-Rom-Kurve, flach oder Halfpipe, weich überblendet)
   - `items.ts` – Gegenstände für den Party-Modus: Physik-Bauteile pro Gegenstand
-  - `models.ts` – 3D-Modelle der Gegenstände im Clubhaus-Design (weißer Lack, Eiche, Messing, Clubgrün) mit kleinen Animationen
+  - `models.ts` – 3D-Modelle der Gegenstände mit kleinen Animationen, Farben und Materialien kommen aus dem Design
+  - `designs.ts` – ein Design je Landschaft für Gegenstände und Strecke (Schlüssel = id der Landschaft)
+  - `material.ts` / `trim.ts` – Muster im Shader bzw. Belag, Banden und Schmuck der Bahn
   - `terrain.ts` – Eis/Sand-Belag über ein Stück der Strecke
   - `classic.ts`, `chaos.ts` – die Modi; `index.ts` – Liste aller Modi
 - `src/scenery/` – Landschaft um jede Bahn, wechselt von Bahn zu Bahn bzw. Runde zu Runde (alle Spieler sehen dieselbe):
@@ -104,6 +106,6 @@ Lange Strecken baut man am besten mit einem `track`-Bauteil (siehe `chaos.ts`): 
 
 Neuen Untergrund anlegen: Eintrag in `surfaces.ts` ergänzen. Neuen Modus anlegen: Datei in `src/course/` und in `index.ts` eintragen, er erscheint dann automatisch in der Modus-Auswahl.
 
-Neue Landschaft anlegen: Eintrag in `src/scenery/themes.ts` ergänzen, sie kommt automatisch in die Rotation.
+Neue Landschaft anlegen: Eintrag in `src/scenery/themes.ts` ergänzen, sie kommt automatisch in die Rotation. Dazu ein Design in `src/course/designs.ts` mit derselben id (ohne Eintrag gilt Clubhaus).
 
 Zum Testen einzelner Bahnen: `?debug` an die URL hängen und in der Browser-Konsole `cp.loadHole(3)` aufrufen.

@@ -37,14 +37,13 @@ export function railsAlong(path: PathPoint[], h: number) {
   const N = 12;
   for (const r of design().rails ?? []) {
     const pos: number[] = [], pp: number[] = [], idx: number[] = [];
-    const turn = r.m.p === 'rope' ? 1 / 0.55 : 1;
     path.forEach((s, i) => {
       const c = s.p.clone().addScaledVector(s.up, h * r.y).addScaledVector(s.out, r.off ?? 0);
       for (let k = 0; k <= N; k++) {
         const a = (k / N) * Math.PI * 2;
         const v = c.clone().addScaledVector(s.out, Math.cos(a) * r.r).addScaledVector(s.up, Math.sin(a) * r.r);
         pos.push(v.x, v.y, v.z);
-        pp.push(s.dist, ((k / N) * turn) / (r.m.s ?? 1), 0);
+        pp.push(s.dist, k / N / (r.m.s ?? 1), 0);
       }
       if (i) for (let k = 0; k < N; k++) {
         const a = (i - 1) * (N + 1) + k, b = a + 1, c2 = a + N + 1, d = c2 + 1;
@@ -78,9 +77,31 @@ export function railsAlong(path: PathPoint[], h: number) {
   return g;
 }
 
+/** Schmuck der ganzen Bahn: je Modell ein gemeinsames Netz, egal auf wie vielen Banden es steht */
+let batch = new Map<string, { model: THREE.Object3D; mats: THREE.Matrix4[] }>();
+
+/** Gesammelten Schmuck zeichnen (am Ende von buildHole aufrufen) */
+export function flushDecor() {
+  const g = new THREE.Group();
+  for (const { model, mats } of batch.values()) {
+    const parts = model.children as THREE.Mesh[];
+    // nur das größte Teil wirft Schatten
+    const main = parts.reduce((a, b) => (b.geometry.attributes.position.count > a.geometry.attributes.position.count ? b : a));
+    for (const c of parts) {
+      const inst = new THREE.InstancedMesh(c.geometry, c.material, mats.length);
+      mats.forEach((m, i) => inst.setMatrixAt(i, m));
+      inst.castShadow = c === main;
+      inst.receiveShadow = true;
+      inst.computeBoundingSphere();
+      g.add(inst);
+    }
+  }
+  batch = new Map();
+  return g;
+}
+
 /** Schmuck auf den Banden. every = Abstand in m; length-Teile (Girlanden) reichen von Pfosten zu Pfosten */
 export function decorate(path: PathPoint[], h: number) {
-  const g = new THREE.Group();
   const total = path[path.length - 1].dist - path[0].dist;
   const at = (d: number) => {
     let i = 1;
@@ -88,21 +109,23 @@ export function decorate(path: PathPoint[], h: number) {
     const a = path[i - 1], b = path[i], f = THREE.MathUtils.clamp((d - (a.dist - path[0].dist)) / Math.max(1e-6, b.dist - a.dist), 0, 1);
     return { p: a.p.clone().lerp(b.p, f), up: a.up, out: a.out };
   };
-  for (const o of design().ornaments ?? []) {
+  (design().ornaments ?? []).forEach((o, oi) => {
     const n = Math.max(1, Math.round((total - 0.3) / o.every));
     const step = (total - 0.3) / n;
     const count = o.span ? n : n + 1;
-    if (o.span && total < o.every * 0.5) continue;
-    const models = o.make.map((f) => fuse(f()));
-    models.forEach((model, mi) => {
-      const mats: THREE.Matrix4[] = [];
+    if (o.span && total < o.every * 0.5) return;
+    o.make.forEach((make, mi) => {
+      const key = `${oi}/${mi}`;
+      let b = batch.get(key);
+      if (!b) batch.set(key, (b = { model: fuse(make()), mats: [] }));
+      const mats = b.mats;
       for (let i = 0; i < count; i++) {
-        if (i % models.length !== mi) continue;
+        if (i % o.make.length !== mi) continue;
         const d = 0.15 + (i + (o.shift ?? 0)) * step;
         if (d > total) continue;
-        const a = at(d), b = at(Math.min(total, d + step));
+        const a = at(d), e = at(Math.min(total, d + step));
         const y = a.up.clone(), base = a.p.clone().addScaledVector(y, h);
-        let x = o.span ? b.p.clone().addScaledVector(b.up, h).sub(base) : new THREE.Vector3().crossVectors(y, a.out);
+        let x = o.span ? e.p.clone().addScaledVector(e.up, h).sub(base) : new THREE.Vector3().crossVectors(y, a.out);
         const sx = o.span ? x.length() / o.every : 1;
         x.normalize();
         const z = new THREE.Vector3().crossVectors(x, y).normalize();
@@ -113,15 +136,6 @@ export function decorate(path: PathPoint[], h: number) {
         if (o.vary) m.multiply(new THREE.Matrix4().makeRotationY((i * 2.4) % 6.28));
         mats.push(m);
       }
-      for (const c of model.children as THREE.Mesh[]) {
-        const inst = new THREE.InstancedMesh(c.geometry, c.material, mats.length);
-        mats.forEach((m, i) => inst.setMatrixAt(i, m));
-        inst.castShadow = c.castShadow;
-        inst.receiveShadow = true;
-        inst.computeBoundingSphere();
-        g.add(inst);
-      }
     });
-  }
-  return g;
+  });
 }

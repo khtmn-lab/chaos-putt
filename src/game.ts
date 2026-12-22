@@ -1,4 +1,3 @@
-import "./course/designs";
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
@@ -10,6 +9,7 @@ import { sfx } from './sound';
 import { ballMaterial, DEFAULT_SKIN } from './skins';
 import { edgeTexture, locateOnTrack, patchOverlay, trackPointAt } from './course/terrain';
 import type { ActiveEffect } from './hud-effects';
+import { setDesign } from './course/designs';
 import { catModel, mysteryBoxModel, setReflections, type PowerKind } from './course/models';
 import { TANK_R, TankField } from './tanks';
 import { Backdrop, buildScenery, EDITOR_SCENERY, pickScenery, type Scenery, type SceneryPick } from './scenery';
@@ -586,7 +586,11 @@ export class Game {
     built.group.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.isMesh) {
-        m.material = (m.material as THREE.Material).clone();
+        const src = m.material as THREE.Material;
+        m.material = src.clone();
+        // clone() lässt eigene Shader (Muster der Designs) weg
+        m.material.onBeforeCompile = src.onBeforeCompile;
+        m.material.customProgramCacheKey = src.customProgramCacheKey;
         const mat = m.material as THREE.Material & { opacity: number };
         Object.assign(mat, { transparent: true, opacity: Math.min(mat.opacity, 0.7), depthWrite: false });
         m.castShadow = false;
@@ -710,13 +714,19 @@ export class Game {
     this.pitch = 0.5;
     // Gleiche Strecke wie eben (Chaos-Modus): aufgestellte Gegenstände stehen lassen
     if (this.hole !== def) this.clearItems();
+    // Neue Landschaft = neues Design: aufgestellte Gegenstände darin neu bauen (unten, sobald die Strecke steht)
+    const rebuild = setDesign((this.edit ? EDITOR_SCENERY : this.look).theme.id) ? [...this.placed.values()].map((p) => p.item) : [];
+    if (rebuild.length) this.clearItems();
     this.hole = def;
     for (const b of this.holeBodies) this.world.removeBody(b);
     this.holeBodies = [];
     this.movers = [];
     // Netze der alten Bahn im Grafikspeicher freigeben (die Landschaft räumt showScenery auf)
     if (this.scenery) this.holeGroup.remove(this.scenery.built.group);
-    this.holeGroup.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    this.holeGroup.traverse((o) => {
+      (o as THREE.Mesh).geometry?.dispose();
+      if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
+    });
     this.holeGroup.clear();
 
     const built = buildHole(def, this.surfaceMats);
@@ -728,7 +738,8 @@ export class Game {
     this.baseZones = built.zones;
     this.placeable = built.placeable;
     this.tracks = built.tracks;
-    this.indexItems();
+    if (rebuild.length) this.setItems(rebuild);
+    else this.indexItems();
     this.realCup = built.realCup;
     this.holeGroup.add(built.group);
     this.showScenery(def, built);

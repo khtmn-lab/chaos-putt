@@ -1,6 +1,7 @@
 // Untergründe (Eis, Sand) als Belag über ein Stück der Strecke in voller Breite.
 import * as THREE from 'three';
 import type { BuiltTrack } from './build';
+import { design } from './designs';
 import { K, profile, type TrackSample } from './track';
 import type { SurfaceId } from './types';
 
@@ -249,8 +250,10 @@ export function locateOnTrack(tracks: BuiltTrack[], pos: THREE.Vector3): { track
 
 /** Markierungsstreifen an den Enden aller Untergründe: Clubgrün/Weiß, bei Gefahr (Panzer) Rot/Weiß */
 export function edgeTexture(danger: boolean) {
-  return noiseTex(danger ? 'edge-red' : 'edge-green', '#f8f5ee', (g) => {
-    g.fillStyle = danger ? '#d2433f' : '#1d6b44';
+  const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+  const d = design(), color = danger ? '#d2433f' : hex(d.accent.c), base = hex(d.sign);
+  return noiseTex(`edge${color}${base}`, base, (g) => {
+    g.fillStyle = color;
     for (let x = -256; x < 512; x += 64) {
       g.beginPath();
       g.moveTo(x, 0);

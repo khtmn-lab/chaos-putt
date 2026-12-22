@@ -1,7 +1,7 @@
 // 3D-Modelle der Gegenstände (nur Grafik). Physik steht in items.ts.
 //
-// Einheitlicher Stil "Clubhaus": weißer Lack, Eiche, Messing und Clubgrün. Alles steht auf dem gleichen
-// Eichensockel mit Messing (basePlate). Rot kommt nur als kleiner Warn-Akzent vor (Mine, Bombe, Panzer).
+// Farben und Materialien kommen aus dem Design der Landschaft (designs.ts): white() = Körper, green() = Akzent,
+// brass() = Metall, oak()/walnut() = Holz, sign() = Pfeile, knob() = Erkennungszeichen. Rot nur als kleiner Warn-Akzent.
 // Lokales Koordinatensystem: y = oben, -z = vorne (Pfeil-/Schubrichtung), Ursprung = Aufstellpunkt.
 // Animationen: userData.update = (t: Sekunden) => void
 import * as THREE from 'three';
@@ -86,8 +86,26 @@ let D: Design;
 /** Design für alle ab jetzt gebauten Modelle (setzt designs.ts) */
 export function useDesign(d: Design) {
   D = d;
-  beltTex = null;
-  badgeMat = null;
+}
+const flatMats = new Map<string, THREE.MeshStandardMaterial>();
+/** Gemeinsames Material für einfarbige Teile mit ähnlichem Glanz, Farbe steckt in den Ecken (weniger Zeichenaufrufe) */
+function flatClass(d: Mat) {
+  const metal = (d.metal ?? 0) >= 0.5, r = d.rough ?? 0.5;
+  const rough = metal ? 0.27 : r < 0.36 ? 0.28 : r < 0.65 ? 0.5 : 0.85;
+  const shine = d.shine ? Math.max(0.2, Math.round(d.shine * 4) / 4) : 0;
+  const key = `${metal}/${rough}/${shine}`;
+  let m = flatMats.get(key);
+  if (!m) {
+    m = own(0xffffff, { vertexColors: true, roughness: rough, metalness: metal ? 0.9 : 0 });
+    if (shine) {
+      m.onBeforeCompile = (s) => {
+        s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * ${shine.toFixed(2)};`);
+      };
+      m.customProgramCacheKey = () => `shine${shine}`;
+    }
+    flatMats.set(key, m);
+  }
+  return m;
 }
 /** Material aus einer Beschreibung (gecacht) */
 export function pm(d: Mat): THREE.MeshStandardMaterial {
@@ -99,6 +117,8 @@ export function pm(d: Mat): THREE.MeshStandardMaterial {
       m.emissive.setHex(d.c);
       m.emissiveIntensity = d.shine;
     }
+    // einfarbig: fuse() darf es mit anderen einfarbigen Teilen zusammenlegen
+    if (!d.p && d.top === undefined) m.userData.flat = flatClass(d);
     matCache.set(key, applyPattern(m, d));
   }
   return m;
@@ -130,10 +150,10 @@ export function group(...parts: THREE.Object3D[]) {
 
 /** Abgerundeter Quader */
 export const rbox = (w: number, h: number, d: number, r = 0.04) => new RoundedBoxGeometry(w, h, d, 3, Math.max(0.002, Math.min(r, w / 2, h / 2, d / 2) - 0.001));
-export const cyl = (top: number, bottom: number, h: number, n = 40) => new THREE.CylinderGeometry(top, bottom, h, n);
-export const dome = (r: number, sy = 1) => new THREE.SphereGeometry(r, 32, 14, 0, Math.PI * 2, 0, H).scale(1, sy, 1);
+export const cyl = (top: number, bottom: number, h: number, n = Math.max(top, bottom) < 0.06 ? 10 : Math.max(top, bottom) < 0.25 ? 20 : 40) => new THREE.CylinderGeometry(top, bottom, h, n);
+export const dome = (r: number, sy = 1) => new THREE.SphereGeometry(r, r < 0.3 ? 18 : 32, r < 0.3 ? 8 : 14, 0, Math.PI * 2, 0, H).scale(1, sy, 1);
 /** Liegender Ring */
-export const hoop = (R: number, r: number) => new THREE.TorusGeometry(R, r, 10, 56).rotateX(H);
+export const hoop = (R: number, r: number) => new THREE.TorusGeometry(R, r, r < 0.03 ? 6 : 10, R < 0.12 ? 20 : R < 0.3 ? 32 : 56).rotateX(H);
 
 function animate<T extends THREE.Object3D>(obj: T, fn: Anim) {
   obj.userData.update = fn;
@@ -151,11 +171,18 @@ export function fuse(...parts: THREE.Object3D[]) {
   src.traverse((o) => {
     const me = o as THREE.Mesh;
     if (!me.isMesh) return;
-    const m = me.material as THREE.Material;
+    const own = me.material as THREE.MeshStandardMaterial;
+    const flat = own.userData.flat as THREE.MeshStandardMaterial | undefined;
+    const m = flat ?? own;
     const key = m.uuid + me.castShadow;
     if (!sets.has(key)) sets.set(key, { m, shadow: me.castShadow, geos: [] });
     const geo = me.geometry.index ? me.geometry.toNonIndexed() : me.geometry.clone();
     geo.clearGroups();
+    if (flat && !geo.attributes.color) {
+      const col = new Float32Array(geo.attributes.position.count * 3);
+      for (let i = 0; i < col.length; i += 3) own.color.toArray(col, i);
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
     sets.get(key)!.geos.push(geo.applyMatrix4(me.matrixWorld));
   });
   const out = new THREE.Group();
@@ -563,10 +590,12 @@ export function beerBarrelModel(radius: number, length: number) {
 // ---------- Förderband ----------
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
-let beltTex: THREE.CanvasTexture | null = null;
+const beltTex = new Map<Design, THREE.CanvasTexture>();
 /** Grünes Band mit weißen Pfeilen, läuft in Richtung -z (Textur wird verschoben) */
 function beltTexture() {
-  return (beltTex ??= canvasTex(64, 128, (g) => {
+  const known = beltTex.get(D);
+  if (known) return known;
+  const tex = canvasTex(64, 128, (g) => {
     g.fillStyle = hex(D.accent.c);
     g.fillRect(0, 0, 64, 128);
     g.fillStyle = 'rgba(0,0,0,0.18)';
@@ -581,7 +610,9 @@ function beltTexture() {
     g.lineTo(8, 64);
     g.closePath();
     g.fill();
-  }));
+  });
+  beltTex.set(D, tex);
+  return tex;
 }
 
 /** Förderband: flach, der Ball rollt darüber. Band läuft in Richtung -z. */
@@ -719,9 +750,10 @@ export function catModel() {
 export type PowerKind = 'power' | 'banana' | 'lob' | 'magnet' | 'turbo' | 'cat' | 'shaky' | 'jelly' | 'fog' | 'lead';
 
 /** Schrift der Überraschungskiste (gecacht) */
-let badgeMat: THREE.MeshStandardMaterial | null = null;
+const badgeMats = new Map<Design, THREE.MeshStandardMaterial>();
 function badge() {
-  if (badgeMat) return badgeMat;
+  const known = badgeMats.get(D);
+  if (known) return known;
   const map = canvasTex(256, 256, (g) => {
     g.font = '900 190px "Arial Black", system-ui, sans-serif';
     g.textAlign = 'center';
@@ -729,7 +761,9 @@ function badge() {
     g.fillStyle = hex(D.badge ?? D.accent.c);
     g.fillText('?', 128, 138);
   });
-  return (badgeMat = own(0xffffff, { map, transparent: true }));
+  const m = own(0xffffff, { map, transparent: true });
+  badgeMats.set(D, m);
+  return m;
 }
 
 /**
