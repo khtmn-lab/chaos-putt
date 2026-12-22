@@ -1,0 +1,21 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    # Neue Versionen erst nach einer Wartezeit, weil manipulierte Pakete meist schnell auffallen.
+    cooldown:
+      default-days: 7
+    groups:
+      pakete:
+        patterns: ['*']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
