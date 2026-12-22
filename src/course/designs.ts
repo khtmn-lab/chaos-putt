@@ -103,6 +103,49 @@ const chain = (len: number, n: number, sag: number, y: number, f: (i: number, x:
   const p = Array.from({ length: 13 }, (_, i) => { const t = i / 12; return new THREE.Vector3(t * len, y - sag * 4 * t * (1 - t), 0); });
   return group(M(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p), 18, 0.014, 6), rope, 0, 0, 0, false), ...Array.from({ length: n }, (_, i) => { const t = (i + 0.5) / n; return f(i, t * len, y - sag * 4 * t * (1 - t)); }));
 };
+// ---------- Vulkan ----------
+const basaltM: Mat = { c: 0x37343c, c2: 0x5d5862, p: 'speck', s: 1.2, rough: 0.8 };
+const lavaM = (s: number, c = 0x2a262c): Mat => ({ c, c2: 0xffb02e, c3: 0xd63a0c, p: 'runes', s, glow: 0xff5a10, rough: 0.7 });
+const hot: Mat = { c: 0xff7a1c, shine: 0.75, rough: 0.5 };
+const lavaBall = (r: number) => {
+  // glühender Kern, darüber schwarze Schollen
+  const g = group(M(S(r * 0.93), { c: 0xff6414, shine: 0.85 }));
+  const n = 26;
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (2 * (i + 0.5)) / n, q = Math.sqrt(1 - y * y), a = i * 2.39996;
+    const slab = M(new THREE.CylinderGeometry(r * 0.27, r * 0.33, r * 0.16, 6), { c: [0x2d2930, 0x3b363e, 0x242026][i % 3], rough: 0.75 });
+    slab.position.set(Math.cos(a) * q, y, Math.sin(a) * q).multiplyScalar(r * 0.94);
+    slab.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.cos(a) * q, y, Math.sin(a) * q));
+    slab.rotateY(i);
+    g.add(slab);
+  }
+  return g;
+};
+const flameBowl = () => group(M(cyl(0.12, 0.06, 0.13, 10), basaltM, 0, 0.1, 0), ...[[0, 0, 0.27, 0.065], [0.05, 0.02, 0.18, 0.045], [-0.05, -0.02, 0.16, 0.04]].map(([x, z, h, w], i) => M(new THREE.ConeGeometry(w, h, 8), { c: i ? 0xff6a14 : 0xffb63c, shine: 0.9 }, x, 0.16 + h / 2, z, false)));
+const hexPosts = () => group(...[[-0.13, 0.32], [0, 0.46], [0.13, 0.26]].map(([x, h]) => M(new THREE.CylinderGeometry(0.078, 0.082, h, 6), { c: 0x45414a, rough: 0.8 }, x, h / 2 - 0.12, 0)), M(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 6), hot, 0, 0.345, 0, false));
+
+// ---------- Korallenriff ----------
+const nacre: Mat = { c: 0xfdf3ee, c2: 0xf3c6dc, c3: 0xb8ecec, p: 'speck', s: 0.45, rough: 0.14, metal: 0.12 };
+const pearlM: Mat = { c: 0xfff4f0, rough: 0.1, metal: 0.2, shine: 0.18 };
+/** Kammmuschel, aufrecht, Rippen nach oben */
+const scallop = (r: number, c: number, c2: number) => {
+  const g = group();
+  for (let i = -3; i <= 3; i++) {
+    const a = i * 0.36, L = r * (1 - Math.abs(i) * 0.045);
+    g.add(at(M(new THREE.CylinderGeometry(r * 0.2, r * 0.05, L * 1.5, 8).scale(1, 1, 0.55), { c: i % 2 ? c2 : c, rough: 0.35 }), Math.sin(a) * L * 0.75, Math.cos(a) * L * 0.75, 0, 0, 0, -a));
+    g.add(at(M(S(r * 0.2, 9, 6).scale(1, 0.8, 0.55), { c: i % 2 ? c2 : c, rough: 0.35 }), Math.sin(a) * L * 1.5, Math.cos(a) * L * 1.5, 0, 0, 0, -a));
+  }
+  g.add(M(rbox(r * 0.55, r * 0.2, r * 0.22, 0.01), { c: c2, rough: 0.4 }, 0, r * 0.08, 0));
+  return g;
+};
+const pearlHero = (r: number) => {
+  const g = group(M(S(r), nacre));
+  // Kranz aus Muscheln, die die Perle halten
+  ring(6, (a, i) => { const s = scallop(r * 0.4, i % 2 ? 0xffa9b8 : 0x8fdcd6, i % 2 ? 0xffd3d6 : 0xd0f6ee); s.position.set(Math.sin(a) * r * 0.72, -r * 0.72, Math.cos(a) * r * 0.72); s.rotation.set(0.42, 0, 0); const h = group(s); s.position.set(0, -r * 0.72, r * 0.8); h.rotation.y = a; g.add(h); return g; });
+  ring(8, (a) => { g.add(M(S(r * 0.09, 8, 6), gold, Math.cos(a) * r * 0.3, r * 0.98, Math.sin(a) * r * 0.3)); return g; });
+  g.add(M(S(r * 0.2, 12, 9), { c: 0xffc4d2, rough: 0.12, metal: 0.2 }, 0, r * 1.1, 0));
+  return g;
+};
 const EARTH: [number, number] = [0x9c6b46, 0x5b3b2a];
 
 /** Von Knut ausgesucht (22.12.2026): ein Design je Landschaft, Schlüssel = Theme.id */
@@ -163,6 +206,26 @@ export const DESIGNS: Record<string, Design> = {
     floor: { c: 0x2f8f6a }, wall: { c: 0x5a4034, c2: 0x2b1c15, p: 'planks', s: 2.6 }, wallTop: { c: 0x3f8a5a, c2: 0x57a870, p: 'speck', s: 0.7 },
     ornaments: [{ every: 1.8, vary: true, make: [() => group(at(shroom(0.15), 0, 0.2, 0), M(cyl(0.05, 0.07, 0.2, 10), { c: 0xe6efe0, shine: 0.2 }, 0, 0.05, 0), at(shroom(0.09, { c: 0x8a5af0, shine: 0.5 }), 0.24, 0.1, 0.02)), () => group(at(shroom(0.12, { c: 0x8a5af0, shine: 0.5 }), 0, 0.15, 0), at(shroom(0.08), -0.2, 0.09, 0))] }],
     pole: [0xe6efe0, 0x159c98], flag: { c: 0x159c98, c2: 0xc8fff0, p: 'dots', s: 9, shine: 0.4 }, earth: [0x4a3a3a, 0x231b24],
+  },
+  volcano: {
+    name: 'Lavaglut',
+    body: lavaM(3.4), accent: { c: 0xe8541a, rough: 0.4, shine: 0.3 }, metal: { c: 0xff9a2e, rough: 0.35, shine: 0.45 }, base: { c: 0x423d47, c2: 0x6a646f, p: 'speck', s: 1.2, rough: 0.8 }, dark: { c: 0x2b282f, rough: 0.7 },
+    sign: 0xffc24a, signGlow: 0.6, badge: 0x2a262c, lamp: 0xff8a2a, hero: lavaBall,
+    floor: { c: 0x625c68, c2: 0x4c4752, p: 'crackle', s: 0.45 }, wall: lavaM(1.7), wallTop: { c: 0x37343c },
+    rails: [{ m: { c: 0xff7a1c, shine: 0.7 }, r: 0.035, y: 1, off: 0 }],
+    ornaments: [{ every: 2.3, make: [hexPosts, flameBowl] }],
+    pole: [0x37343c, 0xff8a2a], flag: { c: 0xff6a1a, c2: 0xffc24a, p: 'stripes', s: 5, shine: 0.35 }, earth: [0x3a3239, 0x1c171c],
+  },
+  reef: {
+    name: 'Perlmutt',
+    body: nacre, accent: { c: 0x4fc4be, c2: 0x9ff0e2, p: 'scales', s: 5, rough: 0.25 }, metal: gold, base: { c: 0xf6dcc8, c2: 0xe3bfa6, p: 'speck', s: 1, rough: 0.6 }, dark: { c: 0x2f8f94, rough: 0.35 },
+    sign: 0xfff4f0, badge: 0x2f8f94, lamp: 0xfff0c8, hero: pearlHero,
+    floor: { c: 0x58c4b0, c2: 0x67cdb9, p: 'scales', s: 0.8 }, wall: { c: 0xfff0ec, c2: 0xf5b3c6, p: 'scales', s: 2.2 }, wallTop: { c: 0xffd9d9 },
+    ornaments: [
+      { every: 1.9, make: [() => scallop(0.17, 0xff9fb2, 0xffd3d6), () => scallop(0.17, 0x7fd6d0, 0xcff6ee)] },
+      { every: 1.9, shift: 0.5, make: [() => group(M(S(0.095, 14, 10), pearlM, 0, 0.09, 0), M(hoop(0.07, 0.02), gold, 0, 0.02, 0))] },
+    ],
+    pole: [0xfff4f0, 0x4fc4be], flag: { c: 0xffb3c4, c2: 0xffffff, p: 'scales', s: 8 }, earth: [0xd9bfa4, 0x8f7a70],
   },
 };
 

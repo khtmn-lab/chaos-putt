@@ -26,6 +26,13 @@ function ridge(t: Theme, rand: () => number, layer: number): THREE.Mesh {
   const horizon = new THREE.Color(t.sky.horizon);
   const color = new THREE.Color(t.ridge.color).lerp(horizon, layer ? 0.15 : 0.5);
   const cap = new THREE.Color(t.ridge.cap ?? t.ridge.color).lerp(horizon, layer ? 0.1 : 0.4);
+  const cones = Array.from({ length: 5 }, (_, i) => ({ a: ((i + rand() * 0.7) / 5) * Math.PI * 2, h: 32 + rand() * 26, w: 0.26 + rand() * 0.1 }));
+  const volcanic = t.ridge.kind === 'volcanoes';
+  const toCone = (a: number, c: number) => Math.abs(Math.atan2(Math.sin(a - c - layer), Math.cos(a - c - layer)));
+  /** Glut leuchtet nur am Kraterrand */
+  const inCrater = (a: number) => cones.some((c) => toCone(a, c.a) < c.w * 0.14);
+  /** Ab dieser Höhe Schnee */
+  const capFrom = 26;
   const height = (a: number) => {
     const w = (f: number, p: number) => Math.sin(a * f + p);
     if (t.ridge.kind === 'peaks') {
@@ -37,13 +44,22 @@ function ridge(t: Theme, rand: () => number, layer: number): THREE.Mesh {
       const step = (x: number) => THREE.MathUtils.smoothstep(s, x, x + 0.12);
       return 6 + (step(0.1) * 20 + step(0.75) * 16) * (layer ? 0.7 : 1.1) + w(31, ph[2]);
     }
+    if (t.ridge.kind === 'volcanoes') {
+      let h = 10 + w(9, ph[0]) * 3 + w(23, ph[1]) * 1.5;
+      for (const c of cones) {
+        const d = toCone(a, c.a) / c.w;
+        // Kegel mit abgeschnittener Spitze
+        if (d < 1) h = Math.max(h, 8 + Math.min(1, (1 - Math.max(0, d - 0.12)) ** 2.1) * c.h * (layer ? 0.75 : 1.15));
+      }
+      return h;
+    }
     return 14 + (w(3, ph[0]) * 7 + w(7, ph[1]) * 4 + w(17, ph[2]) * 1.2) * (layer ? 0.8 : 1.4) + (layer ? 0 : 9);
   };
   const pos: number[] = [], col: number[] = [], idx: number[] = [];
   for (let i = 0; i <= N; i++) {
     const a = (i / N) * Math.PI * 2, h = height(a);
     // drei Reihen: Fuß (Himmelsfarbe), Hang, Kamm
-    for (const [y, c] of [[-14, horizon], [h * (t.ridge.cap ? 0.62 : 0.5), color], [h, t.ridge.cap && h > 26 ? cap : color]] as [number, THREE.Color][]) {
+    for (const [y, c] of [[-14, horizon], [h * (volcanic ? 0.8 : t.ridge.cap ? 0.62 : 0.5), color], [h, t.ridge.cap && (volcanic ? inCrater(a) : h > capFrom) ? cap : color]] as [number, THREE.Color][]) {
       pos.push(Math.cos(a) * r, y, Math.sin(a) * r);
       col.push(c.r, c.g, c.b);
     }
@@ -54,6 +70,26 @@ function ridge(t: Theme, rand: () => number, layer: number): THREE.Mesh {
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
   return new THREE.Mesh(g, skyMat({ vertexColors: true, side: THREE.DoubleSide }));
+}
+
+/** Schräge Lichtstrahlen von der Wasseroberfläche, nach unten auslaufend */
+function rays(rand: () => number): THREE.Mesh {
+  const pos: number[] = [], col: number[] = [];
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2 + rand() * 0.2, w = 0.04 + rand() * 0.08, lean = 0.22, k = 0.05 + rand() * 0.1;
+    const p = (b: number, y: number, r: number) => [Math.cos(b) * r, y, Math.sin(b) * r];
+    // Streifen nebeneinander, zur Mitte hin am hellsten
+    const top = (f: number) => p(a + f * w, 300, 170), foot = (f: number) => p(a + lean + f * w * 1.6, 0, 330);
+    for (let j = -4; j < 4; j++) {
+      const f = j / 4, n = (j + 1) / 4, [l, r] = [f, n].map((x) => k * (1 - x * x) ** 2);
+      pos.push(...top(f), ...foot(f), ...foot(n), ...top(f), ...foot(n), ...top(n));
+      for (const v of [l, 0, 0, l, 0, r]) col.push(v * 0.7, v, v);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return new THREE.Mesh(g, skyMat({ vertexColors: true, side: THREE.DoubleSide, transparent: true, blending: THREE.AdditiveBlending }));
 }
 
 /** Kleine Zeichenfläche als Textur */
@@ -84,13 +120,31 @@ const leafDot = () =>
     c.fill();
   });
 
+const bubbleDot = () =>
+  dot((c) => {
+    c.fillStyle = 'rgba(255,255,255,.18)';
+    c.strokeStyle = 'rgba(255,255,255,.95)';
+    c.lineWidth = 5;
+    c.beginPath();
+    c.arc(32, 32, 26, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+    c.beginPath();
+    c.arc(32, 32, 16, 3.5, 4.5);
+    c.stroke();
+  });
+
 const WEATHER = {
-  snow: { n: 700, size: 0.09, fall: 0.9, drift: 0.35, colors: [0xffffff], leaf: false, opacity: 0.95 },
-  leaves: { n: 130, size: 0.17, fall: 0.55, drift: 0.8, colors: [0xd9722b, 0xf0b93c, 0xb84426], leaf: true, opacity: 1 },
-  petals: { n: 260, size: 0.1, fall: 0.4, drift: 0.7, colors: [0xffc4d6, 0xffe3ec, 0xf59dbb], leaf: true, opacity: 0.95 },
-  fireflies: { n: 150, size: 0.16, fall: 0, drift: 0.5, colors: [0xd9ff8a, 0xfff2a0, 0x9ffff0], leaf: false, opacity: 0.95 },
-  dust: { n: 160, size: 0.06, fall: 0.05, drift: 1.4, colors: [0xffe9c8], leaf: false, opacity: 0.55 },
+  snow: { n: 700, size: 0.09, fall: 0.9, drift: 0.35, colors: [0xffffff], map: 'soft', opacity: 0.95 },
+  leaves: { n: 130, size: 0.17, fall: 0.55, drift: 0.8, colors: [0xd9722b, 0xf0b93c, 0xb84426], map: 'leaf', opacity: 1 },
+  petals: { n: 260, size: 0.1, fall: 0.4, drift: 0.7, colors: [0xffc4d6, 0xffe3ec, 0xf59dbb], map: 'leaf', opacity: 0.95 },
+  fireflies: { n: 150, size: 0.16, fall: 0, drift: 0.5, colors: [0xd9ff8a, 0xfff2a0, 0x9ffff0], map: 'soft', opacity: 0.95 },
+  dust: { n: 160, size: 0.06, fall: 0.05, drift: 1.4, colors: [0xffe9c8], map: 'soft', opacity: 0.55 },
+  // fall < 0: steigt auf
+  embers: { n: 260, size: 0.09, fall: -0.55, drift: 0.6, colors: [0xff7a24, 0xffb545, 0xff4a1a], map: 'soft', opacity: 1 },
+  bubbles: { n: 190, size: 0.13, fall: -0.7, drift: 0.16, colors: [0xffffff, 0xd6f7ff], map: 'bubble', opacity: 0.85 },
 } as const;
+const DOTS = { soft: softDot, leaf: leafDot, bubble: bubbleDot };
 /** Halbe Kantenlänge des Wetter-Würfels um die Kamera */
 const W = 13;
 
@@ -102,7 +156,7 @@ export class Backdrop {
   private points: THREE.Points | null = null;
   private base = new Float32Array(0);
   private kind: Theme['weather'];
-  private textures: { soft?: THREE.Texture; leaf?: THREE.Texture } = {};
+  private textures: Partial<Record<keyof typeof DOTS, THREE.Texture>> = {};
 
   set({ theme: t, seed, light }: SceneryPick) {
     const rand = mulberry(seed ^ 0x77aa);
@@ -143,6 +197,8 @@ export class Backdrop {
     }
     if (t.ridge.kind !== 'none') for (const layer of [0, 1]) add(ridge(t, rand, layer));
 
+    if (t.underwater) add(rays(rand));
+
     this.clouds = null;
     if (t.clouds !== undefined) {
       const clouds = (this.clouds = new THREE.Group());
@@ -179,10 +235,10 @@ export class Backdrop {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(w.n * 3), 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-      const map = w.leaf ? (this.textures.leaf ??= leafDot()) : (this.textures.soft ??= softDot());
+      const map = (this.textures[w.map] ??= DOTS[w.map]());
       this.points = new THREE.Points(
         g,
-        new THREE.PointsMaterial({ size: w.size, map, vertexColors: true, transparent: true, opacity: w.opacity, depthWrite: false, fog: false, blending: this.kind === 'fireflies' ? THREE.AdditiveBlending : THREE.NormalBlending }),
+        new THREE.PointsMaterial({ size: w.size, map, vertexColors: true, transparent: true, opacity: w.opacity, depthWrite: false, fog: false, blending: this.kind === 'fireflies' || this.kind === 'embers' ? THREE.AdditiveBlending : THREE.NormalBlending }),
       );
       this.points.frustumCulled = false;
       this.points.renderOrder = 50;
@@ -204,7 +260,7 @@ export class Backdrop {
     for (let i = 0; i < w.n; i++) {
       const k = i * 3, s = 0.7 + (i % 7) * 0.1;
       const x = b[k] + tt * w.drift * 0.6 * (this.kind === 'fireflies' ? 0 : 1) + Math.sin(tt * s + i) * w.drift;
-      const y = b[k + 1] - tt * w.fall * s + (w.fall < 0.1 ? Math.sin(tt * 0.6 * s + i * 2) * 0.5 : 0);
+      const y = b[k + 1] - tt * w.fall * s + (Math.abs(w.fall) < 0.1 ? Math.sin(tt * 0.6 * s + i * 2) * 0.5 : 0);
       const z = b[k + 2] + Math.cos(tt * s * 0.8 + i * 1.7) * w.drift;
       p.setXYZ(i, wrap(x, cam.x), this.kind === 'fireflies' ? -1.2 + ((b[k + 1] + W) / (2 * W)) * 3.5 + Math.sin(tt * s + i) * 0.3 : wrap(y, cam.y), wrap(z, cam.z));
     }

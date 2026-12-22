@@ -20,6 +20,7 @@ export interface Theme {
   /** Anteil der Rasterzellen mit Baum im dichten Wald bzw. auf Lichtungen */
   forest: [dense: number, sparse: number];
   trees: Mix;
+  treeScale?: number;
   under: Mix;
   grass: PropKind;
   /** Kleines in Grüppchen nah an der Bahn */
@@ -27,10 +28,15 @@ export interface Theme {
   /** Möbel und Figuren am Bahnrand */
   wayside: PropKind[];
   landmarks: LandmarkKind[];
-  pond?: { water: number; rim: PropKind; lilies?: number };
+  /** glow = leuchtet selbst (Lava) */
+  pond?: { water: number; rim: PropKind; lilies?: number; glow?: boolean };
+  /** Schwärme, die neben der Bahn kreisen */
+  swimmers?: { kind: PropKind; groups: number; size: number; height: [min: number, max: number]; speed: number }[];
+  /** Unter Wasser: Lichtstrahlen von oben und Lichtnetz auf dem Boden */
+  underwater?: boolean;
   clouds?: number;
-  ridge: { kind: 'hills' | 'peaks' | 'mesas' | 'none'; color: number; cap?: number };
-  weather?: 'snow' | 'leaves' | 'petals' | 'fireflies' | 'dust';
+  ridge: { kind: 'hills' | 'peaks' | 'mesas' | 'volcanoes' | 'none'; color: number; cap?: number };
+  weather?: 'snow' | 'leaves' | 'petals' | 'fireflies' | 'dust' | 'embers' | 'bubbles';
 }
 
 export const THEMES: Theme[] = [
@@ -175,6 +181,53 @@ export const THEMES: Theme[] = [
     pond: { water: 0x3f8fb8, rim: 'nightRock', lilies: 0x3f8a80 },
     ridge: { kind: 'peaks', color: 0x31477a, cap: 0x5f7cb0 },
     weather: 'fireflies',
+  },
+  {
+    id: 'volcano',
+    name: 'Vulkan',
+    sky: { horizon: 0xe0704a, top: 0x2e1a35, orb: { color: 0xffc27a, size: 24 } },
+    fog: [38, 150],
+    hemi: { sky: 0xffc9ad, ground: 0x6a3a38, intensity: 1.25 },
+    sun: { color: 0xffc090, intensity: 2.1 },
+    ground: [0x3b3740, 0x4b444c, 0x2c2932],
+    shape: 'hills',
+    forest: [0.5, 0.14],
+    trees: [['basalt', 5], ['charTree', 4], ['emberTree', 1.6]],
+    under: [['blackRock', 3], ['lavaRock', 2.4], ['emberBush', 2.4], ['obsidian', 1.2]],
+    grass: 'ashGrass',
+    patches: ['fireLily', 'ashGrass', 'fireLily'],
+    wayside: ['brazier', 'brazier', 'lavaRock', 'obsidian', 'mineCart', 'skull'],
+    landmarks: ['volcano', 'dragon', 'lavaGate'],
+    pond: { water: 0xff7a1e, rim: 'blackRock', glow: true },
+    clouds: 0x5a3a42,
+    ridge: { kind: 'volcanoes', color: 0x4a2a35, cap: 0xffa040 },
+    weather: 'embers',
+  },
+  {
+    id: 'reef',
+    name: 'Korallenriff',
+    sky: { horizon: 0x6fcfe0, top: 0x1c78c4 },
+    fog: [20, 105],
+    hemi: { sky: 0xd8fbff, ground: 0x6fa5a8, intensity: 1.35 },
+    sun: { color: 0xf0ffff, intensity: 1.9 },
+    ground: [0xdccf9f, 0xe8deb4, 0xc3bd95],
+    shape: 'dunes',
+    forest: [0.72, 0.24],
+    trees: [['kelp', 5], ['staghorn', 3.2], ['tableCoral', 2.2], ['tubeSponge', 1.6]],
+    treeScale: 1.35,
+    under: [['fanCoral', 2.4], ['brainCoral', 2], ['anemone', 2.4], ['reefRock', 1.8]],
+    grass: 'seaGrass',
+    patches: ['starfish', 'seaStars', 'starfish', 'anemone'],
+    wayside: ['chest', 'clam', 'clam', 'amphora', 'anchor', 'tubeSponge'],
+    landmarks: ['shipwreck', 'coralArch', 'sunkenTemple'],
+    swimmers: [
+      { kind: 'fish', groups: 12, size: 12, height: [1.2, 3.8], speed: 1.3 },
+      { kind: 'jelly', groups: 6, size: 3, height: [2.6, 6], speed: 0.12 },
+      { kind: 'turtle', groups: 2, size: 1, height: [3.5, 5], speed: 0.8 },
+    ],
+    underwater: true,
+    ridge: { kind: 'hills', color: 0x3f9dbd },
+    weather: 'bubbles',
   },
 ];
 

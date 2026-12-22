@@ -5,7 +5,9 @@ import { DESERT } from './desert';
 import { ISLAND } from './island';
 import { MEADOW } from './meadow';
 import { NIGHT } from './night';
+import { REEF } from './reef';
 import { SAKURA } from './sakura';
+import { VOLCANO } from './volcano';
 import { WINTER } from './winter';
 
 const PREFIX = 'campaign:';
@@ -33,6 +35,8 @@ export const CAMPAIGNS: CourseDef[] = [
   campaign('desert', 'Wüstencanyon', DESERT),
   campaign('sakura', 'Kirschblütengarten', SAKURA),
   campaign('night', 'Zauberwald', NIGHT),
+  campaign('volcano', 'Vulkan', VOLCANO),
+  campaign('reef', 'Korallenriff', REEF),
 ];
 
 export const isCampaignId = (id: string | undefined) => !!id && id.startsWith(PREFIX);
