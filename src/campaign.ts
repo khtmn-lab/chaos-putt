@@ -1,8 +1,9 @@
-// Kampagnen-Auswahl und gespeicherter Fortschritt (nur in diesem Browser).
+// Kampagnen-Auswahl und gespeicherter Fortschritt (im Browser, mit Account zusätzlich online).
 import './campaign.css';
 import { CAMPAIGNS, type CourseDef } from './course';
 import { campaignMedal, campaignPar, medalIcon, medalLimit, MEDAL_NAMES } from './medals';
 import { THEMES } from './scenery';
+import { progressChanged } from './account/sync';
 
 const KEY = 'cp-campaigns';
 
@@ -50,6 +51,7 @@ export function saveCampaignHole(id: string, hole: number, played: number[], sol
   } catch {
     // Speicher voll oder gesperrt: dann eben ohne Fortschritt
   }
+  progressChanged();
 }
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
