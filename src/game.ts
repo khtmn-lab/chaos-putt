@@ -33,6 +33,8 @@ const TICK = 1 / 60;
 const STEPS_PER_TICK = Math.round(TICK / PHYS_STEP);
 /** So viele Takte höchstens pro Bild nachholen */
 const MAX_TICKS = 4;
+/** Eine Mühle schlägt den Ball mit so viel mal dem Tempo ihres Flügels an der Trefferstelle weg */
+const MILL_PUNCH = 4;
 /** Schatten rasten auf ganzen Schattenpixeln ein, sonst flimmern ihre Kanten, wenn der Ball rollt */
 const SHADOW_HALF = 14;
 const SHADOW_SIZE = 2048;
@@ -120,6 +122,8 @@ interface Ghost {
   lastAt: number;
   /** Zusammenstoßen erst, wenn sich die Bälle einmal getrennt haben (kein Glitch beim gemeinsamen Start) */
   armed: boolean;
+  /** Wartet noch am Start (steht nur zur Ansicht neben dem Abschlag) */
+  waiting: boolean;
   /** Farbe und Skin, mit denen das Material gebaut wurde */
   look: string;
   color: string;
@@ -220,6 +224,7 @@ export class Game {
   } | null = null;
   private moverContacts = new Set<CANNON.Body>();
   private moverBodies = new Set<CANNON.Body>();
+  private millBodies = new Set<CANNON.Body>();
   private surfaceOf = new Map<CANNON.Body, Surface>();
   private bouncy = new Set<CANNON.Body>();
   private realCup = false;
@@ -496,6 +501,7 @@ export class Game {
       i++;
     }
     this.moverBodies = new Set(this.movers.map((m) => m.body));
+    this.millBodies = new Set(this.movers.filter((m) => m.piece.motion === 'spin').map((m) => m.body));
     this.collectAnims();
   }
 
@@ -897,7 +903,7 @@ export class Game {
       const mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 20, 14), ballMaterial(color, skin, 0.9));
       mesh.castShadow = true;
       this.scene.add(mesh);
-      g = { mesh, target: new THREE.Vector3(), vel: new THREE.Vector3(), lastAt: 0, hitAt: 0, armed: false, look: `${color}|${skin}`, color, name: '' };
+      g = { mesh, target: new THREE.Vector3(), vel: new THREE.Vector3(), lastAt: 0, hitAt: 0, armed: false, waiting: false, look: `${color}|${skin}`, color, name: '' };
       this.ghosts.set(id, g);
     } else if (pos && g.look !== `${color}|${skin}`) {
       g.look = `${color}|${skin}`;
@@ -910,8 +916,11 @@ export class Game {
       g.mesh.visible = false;
       return;
     }
+    // liegt noch auf dem Startpunkt: weiter neben dem Abschlag zeigen
+    if (g.waiting && this.hole && Math.hypot(pos[0] - this.hole.start[0], pos[2] - this.hole.start[2]) < 0.15) return;
     const now = performance.now();
-    if (!g.mesh.visible) {
+    if (!g.mesh.visible || g.waiting) {
+      g.waiting = false;
       g.mesh.position.set(...pos);
       g.vel.set(0, 0, 0);
       g.armed = false;
@@ -930,6 +939,22 @@ export class Game {
   }
 
   /**
+   * Zu Beginn eines Lochs (nach loadHole): Mitspieler warten nebeneinander am Abschlag, bis ihr erster Schlag
+   * eintrifft. Ihr Ball liegt in Wirklichkeit auf demselben Startpunkt wie der eigene.
+   */
+  lineUp(others: { id: string; color: string; skin?: string; name: string }[]) {
+    if (!this.hole) return;
+    const [x, y, z] = this.hole.start;
+    const right = { x: Math.cos(this.yaw), z: -Math.sin(this.yaw) };
+    others.forEach((p, i) => {
+      // abwechselnd rechts und links: 0.3, -0.3, 0.6, -0.6 ...
+      const d = 0.3 * (Math.floor(i / 2) + 1) * (i % 2 ? -1 : 1);
+      this.setGhost(p.id, p.color, [x + right.x * d, y + BALL_R, z + right.z * d], p.skin, p.name);
+      this.ghosts.get(p.id)!.waiting = true;
+    });
+  }
+
+  /**
    * Zusammenstöße mit Mitspielern. Wer schneller ist, rechnet den Stoß aus: der eigene Ball gibt sein
    * Tempo ab, der getroffene Ball bekommt es per Nachricht (onHit). Erst scharf, wenn sich die Bälle
    * einmal getrennt haben (gemeinsamer Start), und ohne Physik-Körper, damit nichts auseinander drückt.
@@ -939,7 +964,7 @@ export class Game {
     const v = this.ball.velocity;
     const now = performance.now();
     for (const [id, g] of this.ghosts) {
-      if (!g.mesh.visible || !this.hole || this.sunk || this.menuMode) continue;
+      if (!g.mesh.visible || g.waiting || !this.hole || this.sunk || this.menuMode) continue;
       const p = g.mesh.position;
       const dx = me.x - p.x, dy = me.y - p.y, dz = me.z - p.z;
       const d = Math.hypot(dx, dy, dz);
@@ -2244,7 +2269,7 @@ export class Game {
   /**
    * Abprall an Banden selbst berechnen: Die Physik-Engine schluckt bei so leichten Bällen
    * viel Energie. Hier wird die Geschwindigkeit sauber an der Bande gespiegelt.
-   * movers: nur bewegte Hindernisse (true) oder nur feste Banden (false).
+   * movers: nur schwingende und fahrende Hindernisse (true) oder nur Banden und Mühlen (false).
    */
   private applyBounce(before: CANNON.Vec3, movers: boolean) {
     for (const c of this.world.contacts) {
@@ -2257,26 +2282,32 @@ export class Game {
         other = c.bi;
         n = c.ni.clone();
       } else continue;
-      if (Math.abs(n.y) > 0.5 || !this.bouncy.has(other) || this.moverBodies.has(other) !== movers) continue; // nur Banden, kein Boden
+      if (Math.abs(n.y) > 0.5 || !this.bouncy.has(other) || (this.moverBodies.has(other) && !this.millBodies.has(other)) !== movers) continue; // nur Banden, kein Boden
       const surf = this.surfaceOf.get(other);
       if (!surf) continue;
       n.y = 0;
       n.normalize();
-      const vn = before.dot(n);
+      const mill = this.millBodies.has(other);
+      // Tempo des Mühlenflügels an der Trefferstelle, positiv = auf den Ball zu
+      const wing = mill ? Math.max(0, other.getVelocityAtWorldPoint(this.ball.position, new CANNON.Vec3()).dot(n)) : 0;
+      const vn = before.dot(n) - wing;
       if (vn > -0.2) continue; // bewegt sich nicht auf die Bande zu
-      // v' = v - (1 + e) * (v·n) * n, Höhe bleibt wie von der Physik berechnet
+      // Tempo zur Bande hin umkehren und mit e dämpfen, Höhe bleibt wie von der Physik berechnet
       const e = surf.restitution;
       const vy = this.ball.velocity.y;
       // Harter Aufprall lässt den Ball etwas hochspringen
       const hop = -vn > 4 ? Math.min(1.6, (-vn - 4) * 0.25) : 0;
-      const v = this.ball.velocity.set(before.x - (1 + e) * vn * n.x, Math.max(vy, 0) + hop, before.z - (1 + e) * vn * n.z);
+      // so schnell verlässt der Ball die Bande; Mühlen legen immer gleich viel Schwung drauf
+      const out = wing - e * vn + Math.max(0, MILL_PUNCH - 1 - e) * wing;
+      const k = out - before.dot(n);
+      const v = this.ball.velocity.set(before.x + k * n.x, Math.max(vy, 0) + hop, before.z + k * n.z);
       // Drall passend zur neuen Richtung, sonst bremst der alte Drall den Ball am Boden ab
       this.ball.angularVelocity.set(v.z / BALL_R, 0, -v.x / BALL_R);
       this.bouncedNow = true;
       if (this.shot) this.shot.walls++;
       this.ev.onStat?.('wall');
       const loud = Math.min(1, -vn / 6);
-      if (movers) sfx.play('clang', loud);
+      if (movers || mill) sfx.play('clang', loud);
       else if (surf === SURFACES.bumper) sfx.play('bonk', loud);
       else sfx.play('wall', loud);
       return;
