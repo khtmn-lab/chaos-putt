@@ -228,6 +228,10 @@ body.building #tip { bottom: auto; top: 68px; }
 .skin:hover { background: var(--chip); }
 .skin.active { border-color: var(--accent-2); background: var(--chip); }
 .skin.active small { color: var(--ink); }
+.skin-ball { position: relative; }
+.skin.locked img { filter: grayscale(0.75) brightness(0.65); }
+.skin.locked small { opacity: 0.6; }
+.skin-ball .medal { position: absolute; right: -7px; bottom: -4px; width: 17px; height: 17px; }
 
 /* ---------- Wiederholung ---------- */
 #replay { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; background: var(--panel); backdrop-filter: blur(12px); border: 1px solid var(--line); border-top: 3px solid var(--accent-2); border-radius: 14px; padding: 10px 22px 8px; text-align: center; }

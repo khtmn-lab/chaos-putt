@@ -19,7 +19,8 @@ import { ProgressBar } from './progress';
 import { Settings } from './settings';
 import { Tips } from './tips';
 import { TrapScore } from './traps';
-import { DEFAULT_SKIN, getSkin, SKINS, skinPreview } from './skins';
+import { DEFAULT_SKIN, getSkin, SKINS, skinPreview, type SkinId } from './skins';
+import { isUnlocked, medalFor, medalIcon, medalLimit, UNLOCKS, unlockHint } from './medals';
 import {
   getDirectory,
   onlineAvailable,
@@ -43,7 +44,12 @@ type Screen = (typeof SCREENS)[number];
 
 const myId = crypto.randomUUID();
 let myColor = localStorage.getItem('cp-color') ?? COLORS[Math.floor(Math.random() * COLORS.length)];
-let mySkin = getSkin(localStorage.getItem('cp-skin') ?? DEFAULT_SKIN).id as string;
+/** Gewähltes Design, solange es (noch) freigeschaltet ist */
+function storedSkin(): SkinId {
+  const { id } = getSkin(localStorage.getItem('cp-skin'));
+  return isUnlocked(id) ? id : DEFAULT_SKIN;
+}
+let mySkin = storedSkin();
 const nameInput = $<HTMLInputElement>('name');
 nameInput.value = localStorage.getItem('cp-name') ?? '';
 const tips = new Tips($('tip'));
@@ -253,6 +259,38 @@ function showCampaigns() {
   renderCampaigns($('campaign-list'), playCampaign);
 }
 
+/** Designs, die zu Beginn der Runde schon frei waren */
+let openBefore = new Set<SkinId>();
+const openSkins = () => new Set(SKINS.map((s) => s.id).filter(isUnlocked));
+
+/** Medaillen dieser Runde und neu freigeschaltete Ball-Designs am Rundenende */
+function renderRewards(strokes: number[]) {
+  const box = $('rewards');
+  const complete = COURSE.every((_, i) => strokes[i] != null);
+  box.hidden = !isCampaignId(course.id) || !complete;
+  if (box.hidden) return;
+  const medal = medalFor(course, strokes.reduce((a, b) => a + b, 0));
+  const medals = ([1, 2, 3] as const).map(
+    (m) => `<span class="reward-medal${m <= medal ? ' won' : ''}">${medalIcon(m)}${medalLimit(course, m)}</span>`,
+  );
+  box.innerHTML = `<div class="reward-medals">${medals.join('')}</div>`;
+  box.querySelectorAll<HTMLElement>('.won .medal').forEach((el, i) => (el.style.animationDelay = `${0.2 + i * 0.25}s`));
+  for (const id of openSkins()) {
+    if (openBefore.has(id)) continue;
+    const b = document.createElement('button');
+    b.className = 'reward-ball';
+    b.innerHTML = `<img alt="" src="${skinPreview(id, myColor, 88)}">${getSkin(id).name}`;
+    b.setAttribute('aria-label', `${getSkin(id).name} benutzen`);
+    b.onclick = () => {
+      chooseSkin(id);
+      box.querySelectorAll('.reward-ball').forEach((x) => x.classList.toggle('active', x === b));
+    };
+    box.appendChild(b);
+  }
+  if (medal) sfx.play('sparkle');
+  refreshUnlocks();
+}
+
 function playCampaign(id: string, run: number[]) {
   soloMode = id;
   leaveRoom();
@@ -356,22 +394,36 @@ function renderSkins() {
   const box = $('skins');
   box.innerHTML = '';
   for (const skin of SKINS) {
+    const open = isUnlocked(skin.id);
     const b = document.createElement('button');
-    b.className = 'skin' + (skin.id === mySkin ? ' active' : '');
-    b.innerHTML = `<img alt="" src="${skinPreview(skin.id, myColor)}"><small>${skin.name}</small>`;
-    b.title = skin.name;
-    b.onclick = () => {
-      mySkin = skin.id;
-      localStorage.setItem('cp-skin', skin.id);
-      game.setBallColor(myColor, mySkin);
-      renderSkins();
-      renderChip();
-      void room?.updateMe({ skin: mySkin });
-    };
+    b.className = `skin${skin.id === mySkin ? ' active' : ''}${open ? '' : ' locked'}`;
+    b.innerHTML = `<span class="skin-ball"><img alt="" src="${skinPreview(skin.id, myColor)}">${open ? '' : medalIcon(UNLOCKS[skin.id]!.medal)}</span><small>${skin.name}</small>`;
+    b.title = open ? skin.name : unlockHint(skin.id);
+    b.onclick = () => (open ? chooseSkin(skin.id) : toast(unlockHint(skin.id), true));
     box.appendChild(b);
   }
 }
 renderSkins();
+
+function chooseSkin(id: SkinId) {
+  localStorage.setItem('cp-skin', id);
+  applySkin(id);
+}
+
+function applySkin(id: SkinId) {
+  mySkin = id;
+  game.setBallColor(myColor, id);
+  renderSkins();
+  renderChip();
+  void room?.updateMe({ skin: id });
+}
+
+/** Nach jeder Änderung am gespeicherten Fortschritt: Auswahl neu zeichnen, gesperrtes Design ablegen */
+function refreshUnlocks() {
+  applySkin(storedSkin());
+}
+// kommt, wenn der Fortschritt aus dem Account übernommen wurde
+window.addEventListener('cp-progress', refreshUnlocks);
 
 /** Eigener Ball auf der Startseite und groß auf „Mein Ball“ */
 function renderChip() {
@@ -778,6 +830,7 @@ async function startGame(ids: string[], seed = newSeed(), override?: CourseDef, 
   myStats = {};
   statsBy.clear();
   items = [];
+  openBefore = openSkins();
   game.setBallColor(myColor, mySkin);
   if (run.length) scores.set(myId, [...run]);
   beginHole(run.length);
@@ -793,6 +846,7 @@ function fillMissing(hole: number) {
       room?.sendScore({ id, hole, strokes: COURSE[hole]?.maxStrokes ?? MAX_STROKES });
     }
     setScore(id, hole, COURSE[hole]?.maxStrokes ?? MAX_STROKES);
+    if (id === myId && isCampaignId(course.id)) saveCampaignHole(course.id, hole, scores.get(myId)!, !room);
   }
 }
 
@@ -1107,6 +1161,7 @@ function finish() {
   if (room) saveRound(room.code, myName(), mine, traps.bonus(myId));
   show('end');
   renderBoard();
+  renderRewards(mine);
   statsBy.set(myId, myStats);
   room?.sendStats(myId, myStats);
   room?.sendTrap({ id: myId, caught: traps.of(myId) });
