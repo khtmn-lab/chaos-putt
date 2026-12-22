@@ -1,6 +1,7 @@
 // Kampagnen-Auswahl und gespeicherter Fortschritt (im Browser, mit Account zusätzlich online).
 import './campaign.css';
 import { CAMPAIGNS, type CourseDef } from './course';
+import { campaignMedal, campaignPar, medalIcon, medalLimit, MEDAL_NAMES } from './medals';
 import { THEMES } from './scenery';
 import { progressChanged } from './account/sync';
 
@@ -58,16 +59,21 @@ const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 function card(c: CourseDef): string {
   const t = THEMES.find((x) => x.id === c.theme)!;
   const p = campaignProgress(c.id);
-  const par = c.holes.reduce((a, h) => a + h.par, 0);
+  const par = campaignPar(c);
+  const medal = campaignMedal(c.id);
+  // Nächste Medaille mit der Schlagzahl, die dafür reicht
+  const next = medal < 3 ? ((medal + 1) as 1 | 2 | 3) : null;
+  const goal = next ? `<span class="campaign-goal">${medalIcon(next, `${MEDAL_NAMES[next]} ab`)}${medalLimit(c, next)}</span>` : '';
   const dots = c.holes.map((h, i) => `<i class="${p.best[i] == null ? '' : p.best[i]! <= h.par ? 'gold' : 'done'}"></i>`).join('');
   const hills = t.ridge.kind === 'none' ? 0x2fb3c4 : t.ridge.color;
   const colors = `--top:${hex(t.sky.top)};--horizon:${hex(t.sky.horizon)};--far:${hex(hills)};--near:${hex(t.ground[0])}`;
   return `<li class="campaign-card">
     <button class="campaign-play" data-id="${c.id}" style="${colors}">
       <span class="campaign-name">${c.name}</span>
-      <span class="campaign-state">${p.run ? `Weiter: Loch ${p.run.length + 1}` : p.total ? `${p.total} / Par ${par}` : `Par ${par}`}</span>
+      <span class="campaign-row"><span class="campaign-state">${p.run ? `Weiter: Loch ${p.run.length + 1}` : p.total ? `${p.total} / Par ${par}` : `Par ${par}`}</span>${goal}</span>
       <span class="campaign-dots" role="img" aria-label="${p.best.filter((b) => b != null).length} von 9 Löchern gespielt">${dots}</span>
     </button>
+    ${medal ? `<span class="campaign-medal">${medalIcon(medal)}</span>` : ''}
     ${p.run ? `<button class="campaign-restart" data-restart="${c.id}" aria-label="${c.name} neu starten">Neu</button>` : ''}
   </li>`;
 }

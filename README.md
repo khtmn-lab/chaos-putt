@@ -27,7 +27,9 @@ Fällt der Ball von der Bahn, kommt er zurück an die letzte Stelle (+1 Strafsch
 
 ## Kampagnen
 
-Unter **Spielen → Kampagnen** gibt es für jede der neun Landschaften 9 feste Löcher. Jede Kampagne bleibt in ihrer Landschaft. Der Fortschritt (bestes Ergebnis pro Loch, angefangene Runde) liegt im Browser. Mit Freunden: „Lobby erstellen“ → „Kampagne“.
+Unter **Spielen → Kampagnen** gibt es für jede der neun Landschaften 9 feste Löcher. Jede Kampagne bleibt in ihrer Landschaft. Der Fortschritt (bestes Ergebnis pro Loch, angefangene Runde) liegt im Browser und mit Account zusätzlich online. Mit Freunden: „Lobby erstellen“ → „Kampagne“.
+
+Für das Gesamtergebnis gibt es Medaillen: Bronze bis 9 über Par, Silber bei Par, Gold ab 4 unter Par (`LIMITS` in `src/medals.ts`). Bronze schaltet das Ball-Design der Landschaft frei, dazu kommen Silber (3 Silbermedaillen), Gold (3 Goldmedaillen) und Champion (alle 9 in Gold). Gespeichert wird davon nichts extra, alles folgt aus dem besten Gesamtergebnis.
 
 Code: `src/course/campaign/` (`kit.ts` Baukasten, eine Datei pro Landschaft), Auswahl in `src/campaign.ts`. Ein Loch wird wie ein Weg beschrieben:
 
@@ -44,6 +46,14 @@ hole('Bachsprung', 3, 4, [          // Name, Par, Breite
 ```
 
 Vor `room(...)` und `green(...)` muss die Bahn in eine der vier Himmelsrichtungen zeigen.
+
+## Accounts und Bestenliste
+
+Ein Account ist freiwillig: **Mein Ball → Anmelden**, nur Name und Passwort. Mit Account liegen Kampagnen-Fortschritt, Medaillen, Ball-Design und Farbe online und sind auf jedem Gerät da. Was vorher ohne Account gespielt wurde, wandert beim Anmelden mit. Gespielt wird immer aus dem localStorage, `src/account/sync.ts` gleicht ab (pro Loch zählt das bessere Ergebnis). Neue Spielstände dort unter `KEYS` eintragen und nach dem Speichern `progressChanged()` aufrufen.
+
+**Spielen → Bestenliste** zeigt pro Loch den Rekord und wer ihn hält, für alle Kampagnen und „Klassisch“. Freund wird, wer mit Account in derselben Runde spielt, oder über den Namen.
+
+Registrieren läuft über die Edge Function `supabase/functions/signup` (ohne JWT-Prüfung deployen), alles andere über Supabase Auth. Passwort vergessen: im Supabase-Dashboard unter Authentication ein neues setzen, der Name steht in der Tabelle `profiles`.
 
 ## Strecken-Editor
 

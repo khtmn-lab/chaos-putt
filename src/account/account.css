@@ -16,3 +16,4 @@
 .friend-list button { width: 32px; height: 32px; border-radius: 50%; font-size: 1.1rem; color: var(--muted); }
 .friend-list button:hover { color: var(--ink); background: var(--chip); }
 .friend-form { display: flex; gap: 10px; }
+#records .mode-select, #records-login, #campaign .sheet-head .btn { background: var(--panel); }
