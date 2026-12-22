@@ -13,6 +13,7 @@ import type { ItemType, PlacedItem } from './course/types';
 import { Game, MAX_STROKES, REPLAY_MAX, type ShotRecord, type StatKey } from './game';
 import { pickScenery } from './scenery';
 import { computeAwards } from './awards';
+import { ProgressBar } from './progress';
 import { DEFAULT_SKIN, getSkin, SKINS, skinPreview } from './skins';
 import {
   getDirectory,
@@ -76,6 +77,9 @@ function showMenuScene() {
 let participants: string[] = [];
 let myStrokes = 0;
 let myDone = false;
+/** Wann der eigene Ball fertig war: kurz am Loch bleiben, bevor die Kamera zu den anderen springt */
+let myDoneAt = 0;
+const CUP_PAUSE = 1500;
 let holeStartedAt = 0;
 let advancing = false;
 /** Aktuelle Schlagzahl der Mitspieler (für den Zuschauermodus) */
@@ -134,6 +138,7 @@ const game = new Game($('stage'), myColor, {
   },
   onFun: (text) => toast(text, true),
   onStat: addStat,
+  onSlowmo: (on) => document.body.classList.toggle('slowmo', on),
 });
 
 /** Gegenstand entfernen (Mine nach dem Auslösen) */
@@ -505,7 +510,7 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
       if (!p) return;
       liveStrokes.set(s.id, s.strokes);
       const done = scores.get(s.id)?.[s.hole] != null;
-      game.setGhost(s.id, p.color, inGame && s.hole === holeIndex && !done ? s.p : null, p.skin);
+      game.setGhost(s.id, p.color, inGame && s.hole === holeIndex && !done ? s.p : null, p.skin, p.name);
       if (spectating === s.id) renderSpectate();
     },
     onScore: (s) => setScore(s.id, s.hole, s.strokes),
@@ -840,6 +845,7 @@ function beginHole(i: number) {
 function holeDone(strokes: number, timeout = false) {
   if (myDone) return;
   myDone = true;
+  myDoneAt = performance.now();
   const par = COURSE[holeIndex].par;
   setScore(myId, holeIndex, strokes);
   room?.sendScore({ id: myId, hole: holeIndex, strokes });
@@ -869,7 +875,7 @@ function holeDone(strokes: number, timeout = false) {
     const next = stillPlaying()[0];
     if (next) setSpectate(next.id);
     updateWaiting();
-  }, 1500);
+  }, CUP_PAUSE + 20);
 }
 
 /** Wer hat das aktuelle Loch noch nicht beendet? */
@@ -878,7 +884,7 @@ function stillPlaying() {
 }
 
 function updateWaiting() {
-  if (!inGame || !myDone || !isMulti()) return;
+  if (!inGame || !myDone || !isMulti() || performance.now() - myDoneAt < CUP_PAUSE) return;
   const left = stillPlaying();
   const info = $('wait-info');
   info.hidden = left.length === 0;
@@ -964,6 +970,25 @@ function buildTick() {
     }
   }
 }
+
+// ---------- Fortschrittsleiste (lange Strecken) ----------
+
+const progress = new ProgressBar($('progress'));
+setInterval(() => {
+  const length = game.routeLength;
+  if (!inGame || phase !== 'play' || length === null || game.replaying) {
+    progress.hide();
+    return;
+  }
+  progress.update(
+    activePlayers().map((p) => {
+      const mine = p.id === myId;
+      const done = mine ? myDone : scores.get(p.id)?.[holeIndex] != null;
+      return { id: p.id, name: p.name, color: p.color, me: mine, left: done ? 0 : game.distanceLeft(mine ? undefined : p.id) };
+    }),
+    length,
+  );
+}, 100);
 
 // ---------- Zuschauermodus ----------
 

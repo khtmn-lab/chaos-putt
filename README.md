@@ -72,6 +72,7 @@ Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast f
   - `backdrop.ts` – Himmel, Horizont, Wolken und Wetter (Schnee, Laub, Blütenblätter, Glühwürmchen)
 - `src/hud-effects.ts` – Symbole für aktive Power-Ups und Anti-Ups
 - `src/game.ts` – Ball, Physik-Schleife, Steuerung, Kamera, Zuschauen.
+- `src/nametags.ts` – Namen über den Bällen; `src/progress.ts` – Fortschrittsleiste (Weg zum Loch aus `course/route.ts`); `src/slowmo.ts` – wann und wie die Zeitlupe am Loch läuft.
 - `src/net.ts` – Räume über Supabase Realtime, öffentliche Lobby-Liste, Runden speichern.
 - `src/main.ts` – Menüs, Lobby, Ablauf, Timer, Punkte.
 

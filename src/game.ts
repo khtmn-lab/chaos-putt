@@ -14,6 +14,9 @@ import { TANK_R, TankField } from './tanks';
 import { Backdrop, buildScenery, EDITOR_SCENERY, pickScenery, type Scenery, type SceneryPick } from './scenery';
 import type { ItemType, PlacedItem, Vec3 } from './course/types';
 import { SURFACES, type Surface } from './course/surfaces';
+import { longRoute, type Route } from './course/route';
+import { NameTags } from './nametags';
+import { SlowMo } from './slowmo';
 
 const BALL_R = 0.09;
 /** Gemeinsame Uhr für bewegte Hindernisse: gleiche Stellung auf allen Geräten */
@@ -51,6 +54,8 @@ export interface GameEvents {
   onFreecam?: (on: boolean) => void;
   /** Zähler für die Ehrungen am Spielende */
   onStat?: (key: StatKey, amount?: number) => void;
+  /** Zeitlupe am Loch beginnt oder endet */
+  onSlowmo?: (on: boolean) => void;
 }
 
 export type StatKey = 'oob' | 'wall' | 'bumpGiven' | 'bumpTaken' | 'powerup' | 'antiup' | 'mine' | 'beer' | 'mover' | 'tank' | 'air' | 'distance' | 'longest';
@@ -101,6 +106,8 @@ interface Ghost {
   armed: boolean;
   /** Farbe und Skin, mit denen das Material gebaut wurde */
   look: string;
+  color: string;
+  name: string;
 }
 
 export class Game {
@@ -213,6 +220,13 @@ export class Game {
   private ballMesh: THREE.Mesh;
   private aimArrow: THREE.Mesh;
   private ghosts = new Map<string, Ghost>();
+  private tags: NameTags;
+  private slowmo = new SlowMo((on) => {
+    if (on) sfx.play('suspense');
+    this.ev.onSlowmo?.(on);
+  });
+  /** Weg zum Loch auf langen Strecken (für die Fortschrittsleiste) */
+  private route: Route | null = null;
 
   private hole: HoleDef | null = null;
   private cup = new THREE.Vector3();
@@ -257,6 +271,7 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
+    this.tags = new NameTags(container);
 
     // Spiegelungen nur für die Gegenstände (als scene.environment würde die Wiese ausbleichen)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -592,6 +607,7 @@ export class Game {
 
   /** Loch beenden, ohne eingelocht zu haben (z.B. Zeit abgelaufen) */
   forceFinish() {
+    this.slowmo.stop();
     this.endShot(false);
     this.cancelCharge();
     this.sunk = true;
@@ -686,6 +702,9 @@ export class Game {
     this.stopReplay();
     this.shot = null;
     this.bestShot = null;
+    this.slowmo.reset();
+    this.tags.hide();
+    this.route = longRoute(def, built.tracks);
 
     // Ball auf den Start
     this.strokes = 0;
@@ -759,19 +778,21 @@ export class Game {
 
   // ---------- Mitspieler ----------
 
-  setGhost(id: string, color: string, pos: [number, number, number] | null, skin?: string) {
+  setGhost(id: string, color: string, pos: [number, number, number] | null, skin?: string, name?: string) {
     let g = this.ghosts.get(id);
     if (!g) {
       const mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 20, 14), ballMaterial(color, skin, 0.9));
       mesh.castShadow = true;
       this.scene.add(mesh);
-      g = { mesh, target: new THREE.Vector3(), vel: new THREE.Vector3(), lastAt: 0, hitAt: 0, armed: false, look: `${color}|${skin}` };
+      g = { mesh, target: new THREE.Vector3(), vel: new THREE.Vector3(), lastAt: 0, hitAt: 0, armed: false, look: `${color}|${skin}`, color, name: '' };
       this.ghosts.set(id, g);
     } else if (pos && g.look !== `${color}|${skin}`) {
       g.look = `${color}|${skin}`;
+      g.color = color;
       (g.mesh.material as THREE.Material).dispose();
       g.mesh.material = ballMaterial(color, skin, 0.9);
     }
+    if (name) g.name = name;
     if (!pos) {
       g.mesh.visible = false;
       return;
@@ -857,7 +878,48 @@ export class Game {
     if (g) {
       this.scene.remove(g.mesh);
       this.ghosts.delete(id);
+      this.tags.remove(id);
     }
+  }
+
+  // ---------- Fortschritt ----------
+
+  /** Länge des Wegs bis zum Loch, null auf kurzen Bahnen */
+  get routeLength(): number | null {
+    return this.route?.length ?? null;
+  }
+
+  /** Meter bis zum Loch für einen Mitspieler (ohne id: eigener Ball). Wer noch nicht geschlagen hat, steht am Start. */
+  distanceLeft(id?: string): number {
+    if (!this.route) return 0;
+    if (!id) return this.route.remaining(this.ballMesh.position);
+    const g = this.ghosts.get(id);
+    return g?.mesh.visible ? this.route.remaining(g.target) : this.route.length;
+  }
+
+  /** Namen über den Bällen der Mitspieler */
+  private updateTags() {
+    if (this.build || this.replay) return this.tags.hide();
+    const targets = [...this.ghosts].filter(([, g]) => g.mesh.visible && g.name).map(([id, g]) => ({ id, name: g.name, color: g.color, pos: g.mesh.position }));
+    const el = this.renderer.domElement;
+    this.tags.update(targets, this.camera, el.clientWidth, el.clientHeight, (this.scene.fog as THREE.Fog).far);
+  }
+
+  /** Rollt der eigene Ball gleich knapp ans Loch? Dann Zeitlupe */
+  private checkSlowmo() {
+    const p = this.ball.position;
+    const v = this.ball.velocity;
+    const dx = this.cup.x - p.x;
+    const dz = this.cup.z - p.z;
+    if (this.slowmo.active) {
+      // vorbei gerollt oder liegen geblieben
+      if (!this.moving || (dx * v.x + dz * v.z < 0 && Math.hypot(dx, dz) > 0.5)) this.slowmo.stop();
+      return;
+    }
+    if (!this.shot || !this.moving || this.airTime > 0 || Math.abs(p.y - this.cup.y) > 0.3) return;
+    // dazu kommt die Dämpfung der Physik, die mit dem Tempo wächst
+    const decel = (this.lastGround ?? SURFACES.grass).rollDecel + 0.2 * Math.hypot(v.x, v.z);
+    this.slowmo.tryStart({ dx, dz, vx: v.x, vz: v.z, decel, from: this.shot.from });
   }
 
   // ---------- Eingabe ----------
@@ -1049,6 +1111,7 @@ export class Game {
     if (held && held !== 'banana') this.held = null;
     this.emitPowerups();
     this.idle = 0;
+    this.slowmo.arm();
     this.lastRest.copy(this.ball.position);
     this.moving = true;
     this.slowTime = 0;
@@ -1267,7 +1330,9 @@ export class Game {
     }
 
     const t = this.time();
-    this.fx.update(dt);
+    // Zeitlupe betrifft nur den eigenen Ball und Effekte; Hindernisse laufen nach der gemeinsamen Uhr weiter
+    const slow = this.slowmo.update(dt);
+    this.fx.update(dt * slow);
     for (const a of this.anims) a(t);
     for (const a of this.holeAnims) a(t);
     this.updateTanks(t, dt);
@@ -1279,9 +1344,15 @@ export class Game {
       for (const g of this.ghosts.values()) g.mesh.visible = false;
       this.updateReplay(dt);
     } else if (this.hole && !this.sunk) {
-      this.simulate(dt, t);
+      this.simulate(dt * slow, t);
+      if (!this.sunk) {
+        this.checkSlowmo();
+        // zwischen zwei Physik-Schritten weiterrechnen, sonst ruckelt der Ball in der Zeitlupe
+        const v = this.ball.velocity;
+        if (slow < 1) this.ballMesh.position.addScaledVector(new THREE.Vector3(v.x, v.y, v.z), this.physAcc);
+      }
     } else if (this.sunk) {
-      this.sinkAnim = Math.min(1, this.sinkAnim + dt * 3);
+      this.sinkAnim = Math.min(1, this.sinkAnim + dt * slow * 3);
       this.ballMesh.position.lerp(new THREE.Vector3(this.cup.x, this.cup.y - CUP_DEPTH + BALL_R, this.cup.z), this.sinkAnim);
     }
 
@@ -1312,6 +1383,7 @@ export class Game {
     } else this.ballMesh.scale.setScalar(1);
 
     this.updateCamera(dt);
+    this.updateTags();
     this.updateBackdrop(t);
     this.renderer.render(this.scene, this.camera);
   }
@@ -1644,6 +1716,7 @@ export class Game {
       : dist < CUP_R - BALL_R * 0.3 && Math.abs(p.y - (this.cup.y + BALL_R)) < 0.2 && horiz < 5;
     if (inCup) {
       this.sunk = true;
+      this.slowmo.sunk();
       this.moving = false;
       this.aimArrow.visible = false;
       this.endShot(true);
@@ -2041,10 +2114,18 @@ export class Game {
   private updateCamera(dt: number) {
     const ghost = this.spectateId ? this.ghosts.get(this.spectateId) : undefined;
     const target = this.replay ? this.replay.mesh.position : this.build || this.edit ? this.buildTarget : this.freecam ? this.freecam : ghost && ghost.mesh.visible ? ghost.mesh.position : this.ballMesh.position;
+    // Zeitlupe: näher heran
+    const zoom = target === this.ballMesh.position ? this.slowmo.amount : 0;
+    const dist = this.camDist * (1 - 0.35 * zoom);
+    const fov = 60 - 14 * zoom;
+    if (this.camera.fov !== fov) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
     const desired = new THREE.Vector3(
-      target.x + Math.sin(this.yaw) * this.camDist * Math.cos(this.pitch),
-      target.y + this.camDist * Math.sin(this.pitch) + 0.3,
-      target.z + Math.cos(this.yaw) * this.camDist * Math.cos(this.pitch),
+      target.x + Math.sin(this.yaw) * dist * Math.cos(this.pitch),
+      target.y + dist * Math.sin(this.pitch) + 0.3,
+      target.z + Math.cos(this.yaw) * dist * Math.cos(this.pitch),
     );
     this.camera.position.lerp(desired, Math.min(1, dt * 8));
     this.camera.lookAt(target.x, target.y + 0.2, target.z);
