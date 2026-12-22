@@ -30,6 +30,11 @@ const DEFS: AwardDef[] = [
     detail: (v) => (v === 1 ? 'Ein Hole in One' : `${v} Holes in One`),
   },
   {
+    title: 'Fallensteller',
+    value: (s) => n(s, 'trap'),
+    detail: (v) => `${times(v)} jemanden von der Bahn geworfen`,
+  },
+  {
     title: 'Wasserratte',
     value: (s) => n(s, 'oob'),
     detail: (v) => `${times(v)} im Aus gelandet`,

@@ -1,6 +1,7 @@
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import type { PlacedItem } from './course/types';
 import type { ShotRecord } from './game';
+import type { TrapMsg } from './traps';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -75,6 +76,8 @@ type Handlers = {
   /** Host startet die Wiederholung des besten Schlags */
   onReplay?: (hole: number, id: string) => void;
   onStats?: (id: string, stats: Stats) => void;
+  /** Ein Spieler wurde vom Gegenstand eines anderen von der Bahn geworfen */
+  onTrap?: (m: TrapMsg) => void;
 };
 
 /** Ein Raum = ein Supabase-Realtime-Kanal mit Presence (wer ist da) und Broadcast (Bälle, Punkte). */
@@ -114,7 +117,8 @@ export class Room {
       .on('broadcast', { event: 'score' }, ({ payload }) => this.h.onScore(payload as ScoreMsg))
       .on('broadcast', { event: 'shot' }, ({ payload }) => this.h.onShot?.(payload as ShotMsg))
       .on('broadcast', { event: 'replay' }, ({ payload }) => this.h.onReplay?.(payload.hole, payload.id))
-      .on('broadcast', { event: 'stats' }, ({ payload }) => this.h.onStats?.(payload.id, payload.stats ?? {}));
+      .on('broadcast', { event: 'stats' }, ({ payload }) => this.h.onStats?.(payload.id, payload.stats ?? {}))
+      .on('broadcast', { event: 'trap' }, ({ payload }) => this.h.onTrap?.(payload as TrapMsg));
   }
 
   join(): Promise<void> {
@@ -187,6 +191,10 @@ export class Room {
 
   sendReplay(hole: number, id: string) {
     this.channel.send({ type: 'broadcast', event: 'replay', payload: { hole, id } });
+  }
+
+  sendTrap(m: TrapMsg) {
+    this.channel.send({ type: 'broadcast', event: 'trap', payload: m });
   }
 
   sendStats(id: string, stats: Stats) {
@@ -262,14 +270,14 @@ export function randomRoomCode(): string {
   return s;
 }
 
-/** Speichert das Endergebnis einer Runde (optional, nur wenn Supabase konfiguriert ist). */
-export async function saveRound(roomCode: string, playerName: string, strokes: number[]) {
+/** Speichert das Endergebnis einer Runde, bonus = abgezogene Fallen-Punkte (optional, nur wenn Supabase konfiguriert ist). */
+export async function saveRound(roomCode: string, playerName: string, strokes: number[], bonus = 0) {
   if (!supabase) return;
   const { error } = await supabase.from('rounds').insert({
     room_code: roomCode,
     player_name: playerName,
     strokes,
-    total: strokes.reduce((a, b) => a + b, 0),
+    total: strokes.reduce((a, b) => a + b, 0) - bonus,
   });
   if (error) console.warn('Runde konnte nicht gespeichert werden:', error.message);
 }

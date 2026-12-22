@@ -16,6 +16,7 @@ import { computeAwards } from './awards';
 import { ProgressBar } from './progress';
 import { Settings } from './settings';
 import { Tips } from './tips';
+import { TrapScore } from './traps';
 import { DEFAULT_SKIN, getSkin, SKINS, skinPreview } from './skins';
 import {
   getDirectory,
@@ -51,6 +52,10 @@ let holeIndex = 0;
 let players: PlayerInfo[] = [];
 /** scores[playerId][hole] = Schläge */
 const scores = new Map<string, number[]>();
+/** Fallen-Punkte: abgezogene Schläge für Gegenstände, die andere erwischt haben */
+const traps = new TrapScore();
+/** Schläge insgesamt, abzüglich Fallen-Punkte */
+const totalOf = (id: string) => (scores.get(id) ?? []).reduce((a, b) => a + (b ?? 0), 0) - traps.bonus(id);
 /** Aktueller Modus/Kurs */
 let course: CourseDef = getCourse(DEFAULT_COURSE);
 let COURSE = course.holes;
@@ -143,6 +148,13 @@ const game = new Game($('stage'), myColor, {
   },
   onFun: (text) => toast(text, true),
   onStat: addStat,
+  onTrap: (item) => {
+    if (!inGame || item.owner === myId || !participants.includes(item.owner)) return;
+    room?.sendTrap({ id: myId, caught: traps.add(myId, item.owner), hit: { owner: item.owner, type: item.type } });
+    const owner = players.find((p) => p.id === item.owner);
+    if (owner) toast(`${ITEMS[item.type].name} von ${owner.name}!`, true);
+    renderBoard();
+  },
   onSlowmo: (on) => document.body.classList.toggle('slowmo', on),
 });
 
@@ -534,6 +546,16 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
     onReplay: (hole, id) => {
       if (inGame && hole === holeIndex) showReplay(id);
     },
+    onTrap: ({ id, caught, hit }) => {
+      traps.set(id, caught);
+      if (inGame && hit?.owner === myId) {
+        addStat('trap');
+        sfx.play('sparkle');
+        toast(`${players.find((p) => p.id === id)?.name ?? 'Jemand'} erwischt: −1 Schlag`, true);
+      }
+      renderBoard();
+      if (!inGame) renderAwards();
+    },
     onStats: (id, st) => {
       statsBy.set(id, st);
       if (!inGame) renderAwards();
@@ -722,6 +744,7 @@ async function startGame(ids: string[], seed = newSeed(), override?: CourseDef) 
   publishListing();
   show('hud');
   scores.clear();
+  traps.clear();
   liveStrokes.clear();
   myStats = {};
   statsBy.clear();
@@ -767,6 +790,7 @@ function beginBuild(round: number) {
   $('wait-info').hidden = true;
   game.setScenery(pickScenery(gameSeed, round));
   game.loadHole(COURSE[round]);
+  game.startBuildPhase();
   game.setItems(items);
   document.body.classList.add('building');
   $('hole-info').textContent = `Runde ${round + 1}/${COURSE.length}`;
@@ -1047,11 +1071,12 @@ function finish() {
   setSpectate(null);
   publishListing();
   const mine = scores.get(myId) ?? [];
-  if (room) saveRound(room.code, myName(), mine);
+  if (room) saveRound(room.code, myName(), mine, traps.bonus(myId));
   show('end');
   renderBoard();
   statsBy.set(myId, myStats);
   room?.sendStats(myId, myStats);
+  room?.sendTrap({ id: myId, caught: traps.of(myId) });
   renderAwards();
   $('again').hidden = !!room && !room.isHost;
 }
@@ -1125,7 +1150,7 @@ function renderAwards() {
   // Sieger zuerst: wenigste Schläge insgesamt (nur mit mehreren Spielern)
   const cards: { title: string; detail: string; winners: PlayerInfo[]; champion?: boolean }[] = [];
   if (list.length > 1) {
-    const totals = list.map((p) => ({ p, t: (scores.get(p.id) ?? []).reduce((a, b) => a + (b ?? 0), 0) }));
+    const totals = list.map((p) => ({ p, t: totalOf(p.id) }));
     const min = Math.min(...totals.map((x) => x.t));
     cards.push({ title: 'Turniersieger', detail: strokesText(min), winners: totals.filter((x) => x.t === min).map((x) => x.p), champion: true });
   }
@@ -1173,20 +1198,21 @@ function scoreName(diff: number) {
 }
 
 function renderBoard() {
-  const head = `<tr><th></th>${COURSE.map((_, i) => `<th>${i + 1}</th>`).join('')}<th>Gesamt</th></tr>`;
-  const par = `<tr class="par"><td>Par</td>${COURSE.map((h) => `<td>${h.par}</td>`).join('')}<td>${COURSE.reduce((a, h) => a + h.par, 0)}</td></tr>`;
+  // Spalte nur zeigen, wenn es Fallen-Punkte gibt
+  const anyTrap = players.some((p) => traps.bonus(p.id) > 0);
+  const head = `<tr><th></th>${COURSE.map((_, i) => `<th>${i + 1}</th>`).join('')}${anyTrap ? '<th>Fallen</th>' : ''}<th>Gesamt</th></tr>`;
+  const par = `<tr class="par"><td>Par</td>${COURSE.map((h) => `<td>${h.par}</td>`).join('')}${anyTrap ? '<td></td>' : ''}<td>${COURSE.reduce((a, h) => a + h.par, 0)}</td></tr>`;
   const rows = (inGame && participants.length ? players.filter((p) => participants.includes(p.id)) : players)
     .map((p) => {
       const s = scores.get(p.id) ?? [];
-      const total = s.reduce((a, b) => a + (b ?? 0), 0);
-      return { p, s, total, done: s.filter((x) => x != null).length };
+      return { p, s, total: totalOf(p.id), trap: traps.bonus(p.id), done: s.filter((x) => x != null).length };
     })
     .sort((a, b) => b.done - a.done || a.total - b.total)
     .map(
-      ({ p, s, total }) =>
+      ({ p, s, total, trap }) =>
         `<tr${p.id === myId ? ' class="me"' : ''}><td><span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}</td>${COURSE.map(
           (_, i) => `<td>${s[i] ?? (i === holeIndex && inGame ? '·' : '')}</td>`,
-        ).join('')}<td><b>${total}</b></td></tr>`,
+        ).join('')}${anyTrap ? `<td>${trap ? `−${trap}` : ''}</td>` : ''}<td><b>${total}</b></td></tr>`,
     )
     .join('');
   const html = `<table>${head}${par}${rows}</table>`;
