@@ -1001,6 +1001,7 @@ function beginHole(i: number) {
   if (!course.party) items = [...(h.items ?? [])];
   game.setScenery(course.theme ? campaignScenery(course.theme, i) : pickScenery(gameSeed, i));
   game.loadHole(h);
+  if (isMulti()) game.lineUp(activePlayers().filter((p) => p.id !== myId));
   game.setItems(items);
   game.setPowerups(gameSeed + i * 7919);
   $('hole-info').textContent = `${course.party ? 'Runde' : 'Loch'} ${i + 1}/${COURSE.length} · Par ${h.par}`;
