@@ -61,7 +61,7 @@ export class Editor {
     this.placing = null;
     this.undoStack = [];
     this.redoStack = [];
-    this.status = c.remoteId ? 'Online geteilt' : 'Nur auf diesem Gerät gespeichert';
+    this.status = c.remoteId ? 'Geteilt' : 'Gespeichert';
     this.resume(true);
   }
 
@@ -104,7 +104,7 @@ export class Editor {
 
   private changed(rebuild = true) {
     saveLocal(this.c);
-    this.status = this.c.remoteId ? 'Geändert, noch nicht online aktualisiert' : 'Nur auf diesem Gerät gespeichert';
+    this.status = this.c.remoteId ? 'Geändert' : 'Gespeichert';
     this.c.dirty = !!this.c.remoteId;
     if (rebuild) this.rebuild();
     this.render();
@@ -481,7 +481,7 @@ export class Editor {
       await publish(this.c);
       this.c.dirty = false;
       saveLocal(this.c);
-      this.status = 'Online geteilt. Freunde finden die Strecke unter „Strecken“.';
+      this.status = 'Geteilt';
       this.hooks.toast('Strecke geteilt');
     } catch (err) {
       this.status = `Hochladen fehlgeschlagen: ${(err as Error).message}`;
@@ -521,6 +521,8 @@ export class Editor {
 
   // ---------- Oberfläche ----------
 
+  private helpOpen = false;
+
   private render() {
     if (!this.active) return;
     const c = this.c;
@@ -533,27 +535,26 @@ export class Editor {
 
     let ctx = '';
     if (this.placing) {
-      ctx = `<div class="ed-ctx"><b>${esc(ITEMS[this.placing].name)} aufstellen</b>
-        <p>Linksklick auf die Strecke stellt ab, Q/E dreht. Esc beendet.</p>${btn('stop-place', 'Fertig')}</div>`;
+      ctx = `<div class="ed-ctx"><b>${esc(ITEMS[this.placing].name)} aufstellen</b>${btn('stop-place', 'Fertig')}</div>`;
     } else if (s?.kind === 'point') {
       const p = h.points[s.i];
-      const label = s.i === 0 ? 'Start' : s.i === h.points.length - 1 ? 'Letzter Punkt (danach kommt das Grün)' : `Punkt ${s.i + 1} von ${h.points.length}`;
+      const label = s.i === 0 ? 'Start' : s.i === h.points.length - 1 ? 'Ende' : `Punkt ${s.i + 1} von ${h.points.length}`;
       ctx = `<div class="ed-ctx"><b>${label}</b>
         <div class="ed-row"><span class="ed-key">Höhe</span><span class="ed-val">${p[1].toFixed(2)} m</span>${btn('down', 'Tiefer')}${btn('up', 'Höher')}</div>
-        <p>Ziehen verschiebt den Punkt. R/F ändert die Höhe.${s.i === 0 ? ' Klick ins Leere setzt einen neuen Startpunkt davor.' : ''}</p>
         ${btn('del-point', 'Punkt löschen', 'danger')}</div>`;
     } else if (seg && s?.kind === 'seg') {
       ctx = `<div class="ed-ctx"><b>Abschnitt ${s.i + 1} von ${h.segments.length}</b>
         <span class="ed-label">Form</span>${seg3('kind', [['flat', 'Flach'], ['pipe', 'Halfpipe']], seg.kind)}
         ${seg.kind === 'flat' ? `<span class="ed-label">Banden</span>${seg3('walls', [['1', 'Mit Banden'], ['0', 'Ohne']], seg.walls ? '1' : '0')}` : ''}
         <span class="ed-label">Untergrund</span>${seg3('surface', EDITOR_SURFACES.map((x) => [x.id, x.name]), seg.surface)}
-        <div class="ed-row">${btn('insert', 'Punkt in der Mitte einfügen')}${btn('apply-all', 'Für alle Abschnitte')}</div></div>`;
+        <div class="ed-row">${btn('insert', 'Punkt einfügen')}${btn('apply-all', 'Für alle')}</div></div>`;
     } else if (s?.kind === 'item') {
       const it = h.items[s.i];
       ctx = `<div class="ed-ctx"><b>${esc(ITEMS[it.type].name)}</b>
         <div class="ed-row">${btn('rot-l', 'Drehen (Q)')}${btn('rot-r', 'Drehen (E)')}</div>${btn('del-item', 'Entfernen', 'danger')}</div>`;
     } else {
-      ctx = `<div class="ed-ctx muted"><p><b>Klick ins Leere</b> hängt einen Punkt an die Strecke. <b>Punkt ziehen</b> verschiebt ihn. <b>Klick auf die Strecke</b> wählt einen Abschnitt (Halfpipe, Banden, Untergrund).</p><p>Start ist der grüne Punkt, das Grün mit dem Loch kommt automatisch ans Ende.</p></div>`;
+      // Kurze Hilfe nur, solange die Bahn noch kaum gebaut ist
+      ctx = h.points.length <= 3 ? '<div class="ed-ctx muted"><p>Klick ins Leere: Strecke verlängern</p></div>' : '';
     }
 
     this.root.innerHTML = `
@@ -579,7 +580,6 @@ export class Editor {
         <div class="ed-box">
           <span class="ed-label">Spielmodus</span>
           ${seg3('party', [['0', 'Normal'], ['3', 'Party 3'], ['5', 'Party 5'], ['9', 'Party 9']], String(c.party))}
-          <p class="ed-note">${c.party ? `Party: Bahn 1 wird ${c.party} Runden gespielt, vor jeder Runde stellt jeder einen Gegenstand auf.` : 'Alle Bahnen nacheinander.'}</p>
           <span class="ed-label">Überraschungskisten</span>
           ${seg3('powerups', [['1', 'An'], ['0', 'Aus']], c.powerups ? '1' : '0')}
         </div>
@@ -592,12 +592,28 @@ export class Editor {
           <p class="ed-note">${esc(this.status)}</p>
         </div>
       </div>
-      <div class="ed-help">WASD: Kamera bewegen &middot; Rechte Maustaste: drehen &middot; Mausrad: Zoom &middot; R/F: Höhe &middot; Entf: löschen &middot; Strg+Z: rückgängig</div>`;
+      <details class="ed-help" ${this.helpOpen ? 'open' : ''}>
+        <summary aria-label="Steuerung">?</summary>
+        <dl class="keys">
+          <dt>Klick ins Leere</dt><dd>Strecke verlängern</dd>
+          <dt>Punkt ziehen</dt><dd>Verschieben</dd>
+          <dt>Klick auf Strecke</dt><dd>Abschnitt ändern</dd>
+          <dt>R, F</dt><dd>Höhe</dd>
+          <dt>Q, E</dt><dd>Hindernis drehen</dd>
+          <dt>Entf</dt><dd>Löschen</dd>
+          <dt>Strg+Z</dt><dd>Rückgängig</dd>
+          <dt>WASD</dt><dd>Kamera bewegen</dd>
+          <dt>Rechte Maustaste</dt><dd>Kamera drehen</dd>
+          <dt>Mausrad</dt><dd>Zoom</dd>
+        </dl>
+      </details>`;
     this.bindUi();
   }
 
   private bindUi() {
     const r = this.root;
+    const help = r.querySelector('details')!;
+    help.ontoggle = () => (this.helpOpen = help.open);
     r.querySelectorAll<HTMLElement>('[data-act]').forEach((el) => (el.onclick = () => this.act(el.dataset.act!, el.dataset.v)));
     const name = r.querySelector<HTMLInputElement>('[data-field="name"]')!;
     name.onchange = () => {

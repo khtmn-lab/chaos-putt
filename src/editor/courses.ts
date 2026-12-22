@@ -93,7 +93,7 @@ export class CourseBrowser {
     const mineHtml = mine.length
       ? mine
           .map((c) => {
-            const state = c.remoteId ? (c.dirty ? 'online geteilt, Änderungen noch nicht hochgeladen' : 'online geteilt') : 'nur auf diesem Gerät';
+            const state = c.remoteId ? (c.dirty ? 'geteilt, geändert' : 'geteilt') : 'nicht geteilt';
             const del = this.confirmDelete === c.id;
             return `<li class="lobby-item course-item">
               <div class="info"><div class="title">${esc(c.name)}</div><div class="meta">${holesText(c.holes.length)}${c.party ? ` &middot; Party ${c.party} Runden` : ''} &middot; ${state}</div></div>
@@ -114,7 +114,7 @@ export class CourseBrowser {
           <div class="course-actions">
             <button class="btn btn-primary" data-act="solo" data-v="custom:${r.id}">Solo</button>
             <button class="btn" data-act="lobby" data-v="custom:${r.id}">Mit Freunden</button>
-            <button class="btn" data-act="copy" data-id="${r.id}">Kopie bearbeiten</button>
+            <button class="btn" data-act="copy" data-id="${r.id}">Kopieren</button>
           </div></li>`,
       )
       .join('');
@@ -123,17 +123,17 @@ export class CourseBrowser {
       <div class="sheet-head">
         <button class="back" data-act="back" aria-label="Zurück">&larr;</button>
         <h2>Strecken</h2>
-        <button class="btn btn-primary head-action" data-act="new">Neue Strecke bauen</button>
+        <button class="btn btn-primary head-action" data-act="new">Neue Strecke</button>
       </div>
       <div class="course-section">
         <span class="field-label">Meine Strecken</span>
-        ${mine.length ? `<ul class="lobby-list">${mineHtml}</ul>` : '<p class="note">Noch nichts gebaut. Mit „Neue Strecke bauen“ geht es los.</p>'}
+        ${mine.length ? `<ul class="lobby-list">${mineHtml}</ul>` : '<p class="note">Noch keine</p>'}
       </div>
       ${
         onlineAvailable
           ? `<div class="course-section">
-        <span class="field-label">Von anderen geteilt</span>
-        ${this.loading ? '<p class="note">Lade …</p>' : this.error ? '<p class="error">Geteilte Strecken konnten gerade nicht geladen werden.</p>' : others.length ? `<ul class="lobby-list">${othersHtml}</ul>` : '<p class="note">Noch keine geteilten Strecken.</p>'}
+        <span class="field-label">Von anderen</span>
+        ${this.loading ? '<p class="note">Lade …</p>' : this.error ? '<p class="error">Laden fehlgeschlagen</p>' : others.length ? `<ul class="lobby-list">${othersHtml}</ul>` : '<p class="note">Noch keine</p>'}
       </div>`
           : ''
       }`;

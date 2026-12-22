@@ -54,11 +54,13 @@ export interface GameEvents {
   onFreecam?: (on: boolean) => void;
   /** Zähler für die Ehrungen am Spielende */
   onStat?: (key: StatKey, amount?: number) => void;
+  /** Eigener Ball ist von der Bahn geflogen, nachdem dieser Gegenstand ihn im selben Schlag erwischt hat */
+  onTrap?: (item: PlacedItem) => void;
   /** Zeitlupe am Loch beginnt oder endet */
   onSlowmo?: (on: boolean) => void;
 }
 
-export type StatKey = 'oob' | 'wall' | 'bumpGiven' | 'bumpTaken' | 'powerup' | 'antiup' | 'mine' | 'beer' | 'mover' | 'tank' | 'air' | 'distance' | 'longest';
+export type StatKey = 'oob' | 'wall' | 'bumpGiven' | 'bumpTaken' | 'powerup' | 'antiup' | 'mine' | 'beer' | 'mover' | 'tank' | 'trap' | 'air' | 'distance' | 'longest';
 
 /** Aufgezeichneter Schlag für die Wiederholung (Positionen als flache Liste x,y,z,...) */
 export interface ShotRecord {
@@ -110,6 +112,23 @@ interface Ghost {
   name: string;
 }
 
+/** Aufgestellter Gegenstand mit allem, was für ihn gebaut wurde */
+interface Placed {
+  item: PlacedItem;
+  /** Inhalt des Gegenstands: ändert er sich, wird neu gebaut */
+  key: string;
+  built: BuiltHole;
+  patch: { track: number; d0: number; d1: number; surface: Surface; item: PlacedItem } | null;
+  field: TankField | null;
+  /** Belag-Netze, deren Reihenfolge von der Liste abhängt (neuere oben) */
+  overlays: { mesh: THREE.Mesh; units: number }[];
+}
+
+/** Netze im Grafikspeicher freigeben (Materialien sind geteilt und bleiben) */
+function freeGeometry(o: THREE.Object3D) {
+  o.traverse((c) => (c as THREE.Mesh).geometry?.dispose());
+}
+
 export class Game {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
@@ -121,7 +140,7 @@ export class Game {
   private movers: Mover[] = [];
   private tracks: BuiltTrack[] = [];
   /** Eis/Sand-Stücke auf Strecken (spätere liegen oben) */
-  private patches: { track: number; d0: number; d1: number; surface: Surface }[] = [];
+  private patches: NonNullable<Placed['patch']>[] = [];
   /** Animierte Teile der Gegenstände */
   private anims: ((t: number) => void)[] = [];
   /** Animationen der Bahn selbst (Fahne) */
@@ -191,7 +210,11 @@ export class Game {
   private zones: Zone[] = [];
   private placeable: THREE.Object3D[] = [];
   /** Platzierte Gegenstände (eigene Körper, damit sie getrennt neu gebaut werden können) */
-  private itemsBuilt: BuiltHole | null = null;
+  private placed = new Map<string, Placed>();
+  private itemOfBody = new Map<CANNON.Body, PlacedItem>();
+  private itemOfZone = new Map<Zone, PlacedItem>();
+  /** Letzter Gegenstand, der den Ball im laufenden Schlag erwischt hat */
+  private trap: PlacedItem | null = null;
   private itemsGroup = new THREE.Group();
   private baseZones: Zone[] = [];
   private baseSurfaces = new Map<CANNON.Body, Surface>();
@@ -253,13 +276,18 @@ export class Game {
   private drag: 'none' | 'look' | 'charge' | 'edit' = 'none';
   private dragPointer = -1;
   paused = false;
+  /** Empfindlichkeit aus den Einstellungen (1 = normal) */
+  lookSpeed = 1;
+  aimSpeed = 1;
   private camDist = 3.2;
   private charging = false;
   private power = 0;
   private pointerStart = { x: 0, y: 0, yaw: 0, pitch: 0 };
   private keys = new Set<string>();
   private lastSend = 0;
-  private clock = new THREE.Clock();
+  private lastTick = performance.now();
+  /** Bau-Phase: der Ball liegt still, nichts darf ihn treffen oder bewegen */
+  private buildPhase = false;
 
   constructor(
     private container: HTMLElement,
@@ -320,6 +348,7 @@ export class Game {
     this.world.addBody(this.ball);
     // Bandenklang bei jedem Aufprall (auch wenn er in einem frühen Teilschritt passiert)
     this.ball.addEventListener('collide', (e: { body: CANNON.Body; contact: CANNON.ContactEquation }) => {
+      this.trap = this.itemOfBody.get(e.body) ?? this.trap;
       if (!this.bouncy.has(e.body) || this.moverBodies.has(e.body)) return;
       const hit = Math.abs(e.contact.getImpactVelocityAlongNormal());
       if (hit < 0.4) return;
@@ -341,7 +370,7 @@ export class Game {
     this.bindInput();
     window.addEventListener('resize', () => this.resize());
     this.resize();
-    this.renderer.setAnimationLoop(() => this.tick());
+    this.renderer.setAnimationLoop((t) => this.tick(t));
   }
 
 
@@ -349,19 +378,17 @@ export class Game {
 
   // ---------- Gegenstände ----------
 
-  private clearItems() {
-    if (this.itemsBuilt) for (const b of this.itemsBuilt.bodies) this.world.removeBody(b);
-    this.itemsBuilt = null;
-    this.itemsGroup.clear();
-    this.surfaceOf = new Map(this.baseSurfaces);
-    this.bouncy = new Set(this.baseBouncy);
-    this.movers = [...this.baseMovers];
-    this.zones = [...this.baseZones];
-    this.patches = [];
-    this.tankFields = [];
-    this.moverBodies = new Set(this.movers.map((m) => m.body));
+  private removePlaced(id: string) {
+    const p = this.placed.get(id);
+    if (!p) return;
+    this.placed.delete(id);
+    for (const b of p.built.bodies) this.world.removeBody(b);
+    this.itemsGroup.remove(p.built.group);
+    freeGeometry(p.built.group);
+  }
 
-    this.anims = [];
+  private clearItems() {
+    for (const id of [...this.placed.keys()]) this.removePlaced(id);
   }
 
   /**
@@ -381,42 +408,70 @@ export class Game {
   }
 
   /** Alle platzierten Gegenstände neu aufbauen */
+  /** Gegenstände auf den Stand der Liste bringen: nur Neues bauen, nur Fehlendes entfernen (sonst ruckelt es) */
   setItems(items: PlacedItem[]) {
-    this.clearItems();
-    const built = buildPieces(items.flatMap((i) => itemPieces(i)), this.surfaceMats);
+    const keys = new Map(items.map((i) => [i.id, JSON.stringify(i)]));
+    for (const [id, p] of [...this.placed]) if (keys.get(id) !== p.key) this.removePlaced(id);
+    const next = new Map<string, Placed>();
+    for (const item of items) next.set(item.id, this.placed.get(item.id) ?? this.buildItem(item, keys.get(item.id)!));
+    this.placed = next;
+    this.indexItems();
+  }
+
+  private buildItem(item: PlacedItem, key: string): Placed {
+    const built = buildPieces(itemPieces(item), this.surfaceMats);
     for (const b of built.bodies) this.world.addBody(b);
-    this.itemsBuilt = built;
     this.itemsGroup.add(built.group);
-    for (const [b, s] of built.surfaceOf) this.surfaceOf.set(b, s);
-    for (const b of built.bouncy) this.bouncy.add(b);
-    this.movers.push(...built.movers);
-    for (const m of built.movers) this.moverBodies.add(m.body);
-    this.zones.push(...built.zones);
-    // Eis/Sand: Stück der Strecke in voller Breite, spätere liegen oben
-    items.forEach((item, i) => {
-      const surface = TERRAIN_ITEMS[item.type];
-      const patch = surface ? this.patchAt(item.pos) : null;
-      if (!surface || !patch) return;
-      this.patches.push({ ...patch, surface: SURFACES[surface] });
-      const overlay = patchOverlay(this.tracks[patch.track], patch.d0, patch.d1, surface);
-      overlay.renderOrder = i; // überlappende Stücke: neueres oben
-      (overlay.material as THREE.Material).polygonOffsetUnits = -4 - i;
-      built.group.add(overlay);
-      // Markierungsstreifen an beiden Enden
-      const tr = this.tracks[patch.track];
-      for (const [a, b] of [[patch.d0, patch.d0 + 0.3], [patch.d1 - 0.3, patch.d1]]) {
-        const edge = patchOverlay(tr, a, b, 'grass', 1, edgeTexture(item.type === 'tanks'));
-        edge.renderOrder = i;
-        (edge.material as THREE.Material).polygonOffsetUnits = -5 - i;
-        built.group.add(edge);
+    const out: Placed = { item, key, built, patch: null, field: null, overlays: [] };
+    // Eis/Sand: Stück der Strecke in voller Breite
+    const surface = TERRAIN_ITEMS[item.type];
+    const patch = surface ? this.patchAt(item.pos) : null;
+    if (!surface || !patch) return out;
+    out.patch = { ...patch, surface: SURFACES[surface], item };
+    const tr = this.tracks[patch.track];
+    const add = (mesh: THREE.Mesh, units: number) => {
+      out.overlays.push({ mesh, units });
+      built.group.add(mesh);
+    };
+    add(patchOverlay(tr, patch.d0, patch.d1, surface), -4);
+    // Markierungsstreifen an beiden Enden
+    for (const [a, b] of [[patch.d0, patch.d0 + 0.3], [patch.d1 - 0.3, patch.d1]]) add(patchOverlay(tr, a, b, 'grass', 1, edgeTexture(item.type === 'tanks')), -5);
+    if (item.type === 'tanks') {
+      const field = (out.field = new TankField(tr, patch.d0, patch.d1, item.pos[0] * 13.1 + item.pos[2] * 7.7));
+      field.onShot = () => sfx.play('pew', 0.7);
+      built.group.add(field.group);
+    }
+    return out;
+  }
+
+  /** Nachschlagelisten aus Bahn und aufgestellten Gegenständen zusammensetzen */
+  private indexItems() {
+    this.surfaceOf = new Map(this.baseSurfaces);
+    this.bouncy = new Set(this.baseBouncy);
+    this.movers = [...this.baseMovers];
+    this.zones = [...this.baseZones];
+    this.patches = [];
+    this.tankFields = [];
+    this.itemOfBody.clear();
+    this.itemOfZone.clear();
+    let i = 0;
+    for (const { item, built, patch, field, overlays } of this.placed.values()) {
+      for (const [b, s] of built.surfaceOf) this.surfaceOf.set(b, s);
+      for (const b of built.bouncy) this.bouncy.add(b);
+      for (const b of built.bodies) this.itemOfBody.set(b, item);
+      for (const z of built.zones) this.itemOfZone.set(z, item);
+      this.movers.push(...built.movers);
+      this.zones.push(...built.zones);
+      if (patch) this.patches.push(patch);
+      if (field) this.tankFields.push(field);
+      // überlappende Stücke: neueres oben
+      for (const o of overlays) {
+        o.mesh.renderOrder = i;
+        (o.mesh.material as THREE.Material).polygonOffsetUnits = o.units - i;
       }
-      if (item.type === 'tanks') {
-        const field = new TankField(tr, patch.d0, patch.d1, item.pos[0] * 13.1 + item.pos[2] * 7.7);
-        field.onShot = () => sfx.play('pew', 0.7);
-        this.tankFields.push(field);
-        built.group.add(field.group);
-      }
-    });
+      i++;
+    }
+    this.moverBodies = new Set(this.movers.map((m) => m.body));
     this.collectAnims();
   }
 
@@ -434,7 +489,8 @@ export class Game {
   startBuild(type: ItemType | null, onPlace: (p: { pos: Vec3; normal: Vec3; yaw: number }) => void = () => {}) {
     if (this.build) {
       this.scene.remove(this.build.preview);
-      if (this.build.patchPreview) this.scene.remove(this.build.patchPreview);
+      freeGeometry(this.build.preview);
+      this.setPatchPreview(null);
     }
     this.build = null;
     this.setFogFar(this.edit ? 260 : 0);
@@ -569,7 +625,10 @@ export class Game {
     const b = this.build;
     const key = patch ? `${patch.track}:${patch.d0.toFixed(1)}` : null;
     if (!b || b.patchKey === key) return;
-    if (b.patchPreview) this.scene.remove(b.patchPreview);
+    if (b.patchPreview) {
+      this.scene.remove(b.patchPreview);
+      freeGeometry(b.patchPreview);
+    }
     b.patchPreview = null;
     b.patchKey = key;
     const surface = TERRAIN_ITEMS[b.type];
@@ -645,8 +704,11 @@ export class Game {
 
   loadHole(def: HoleDef) {
     this.menuMode = false;
+    this.buildPhase = false;
     this.camDist = 3.2;
     this.pitch = 0.5;
+    // Gleiche Strecke wie eben (Chaos-Modus): aufgestellte Gegenstände stehen lassen
+    if (this.hole !== def) this.clearItems();
     this.hole = def;
     for (const b of this.holeBodies) this.world.removeBody(b);
     this.holeBodies = [];
@@ -665,7 +727,7 @@ export class Game {
     this.baseZones = built.zones;
     this.placeable = built.placeable;
     this.tracks = built.tracks;
-    this.clearItems();
+    this.indexItems();
     this.realCup = built.realCup;
     this.holeGroup.add(built.group);
     this.showScenery(def, built);
@@ -721,6 +783,12 @@ export class Game {
     for (const g of this.ghosts.values()) g.mesh.visible = false;
   }
 
+  /** Bau-Phase (nach loadHole): Ball ruht, Panzer schießen nicht, niemand kann schlagen. Endet mit loadHole. */
+  startBuildPhase() {
+    this.buildPhase = true;
+    this.aimArrow.visible = false;
+  }
+
   // ---------- Landschaft ----------
 
   /** Landschaft für die nächsten Bahnen festlegen (vor loadHole aufrufen) */
@@ -773,6 +841,9 @@ export class Game {
     this.ball.velocity.setZero();
     this.ball.angularVelocity.setZero();
     this.lastRest.copy(p);
+    this.prevPos.copy(p);
+    this.ballMesh.position.set(p.x, p.y, p.z);
+    this.trap = null;
     this.moving = false;
   }
 
@@ -858,7 +929,7 @@ export class Game {
 
   /** Von einem Mitspieler getroffen: Rückstoß übernehmen */
   receiveHit(dv: [number, number, number]) {
-    if (!this.hole || this.sunk) return;
+    if (!this.hole || this.sunk || this.buildPhase) return;
     const v = this.ball.velocity;
     v.x += dv[0];
     v.y += Math.max(0, dv[1]);
@@ -925,7 +996,25 @@ export class Game {
   // ---------- Eingabe ----------
 
   private canShoot() {
-    return !!this.hole && !this.menuMode && !this.moving && !this.sunk && !this.freecam && !this.replay;
+    return !!this.hole && !this.menuMode && !this.moving && !this.sunk && !this.freecam && !this.replay && !this.buildPhase;
+  }
+
+  /** Was der Spieler gerade tun kann (für die Tipps im Spiel) */
+  get situation(): 'aim' | 'charge' | 'banana' | 'freecam' | null {
+    if (this.paused || this.build || this.edit || this.menuMode || this.replay) return null;
+    if (this.freecam) return 'freecam';
+    if (this.drag === 'charge') return 'charge';
+    if (this.moving && !this.sunk && this.held === 'banana' && this.bananaReady) return 'banana';
+    return this.canShoot() ? 'aim' : null;
+  }
+
+  setShadows(on: boolean) {
+    this.sun.castShadow = on;
+  }
+
+  /** Anteil der vollen Bildschirmauflösung (1 = scharf) */
+  setResolution(scale: number) {
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * scale);
   }
 
   /** Freecam an/aus */
@@ -1021,11 +1110,11 @@ export class Game {
       const dx = e.clientX - this.pointerStart.x;
       const dy = e.clientY - this.pointerStart.y;
       if (this.drag === 'look') {
-        this.yaw = this.pointerStart.yaw - dx * 0.006 * this.mirrorSign;
-        this.pitch = Math.max(0.12, Math.min(1.35, this.pointerStart.pitch + dy * 0.005));
+        this.yaw = this.pointerStart.yaw - dx * 0.006 * this.lookSpeed * this.mirrorSign;
+        this.pitch = Math.max(0.12, Math.min(1.35, this.pointerStart.pitch + dy * 0.005 * this.lookSpeed));
       } else {
         // Nur die Schussrichtung dreht sich, die Kamera bleibt stehen
-        this.aimYaw = this.pointerStart.yaw - dx * 0.004 * this.mirrorSign;
+        this.aimYaw = this.pointerStart.yaw - dx * 0.004 * this.aimSpeed * this.mirrorSign;
         this.power = Math.max(0, Math.min(1, dy / 170));
         this.ev.onPower(this.power);
       }
@@ -1112,6 +1201,7 @@ export class Game {
     this.emitPowerups();
     this.idle = 0;
     this.slowmo.arm();
+    this.trap = null;
     this.lastRest.copy(this.ball.position);
     this.moving = true;
     this.slowTime = 0;
@@ -1285,8 +1375,10 @@ export class Game {
 
   // ---------- Spielschleife ----------
 
-  private tick() {
-    const dt = Math.min(this.clock.getDelta(), 0.05);
+  /** time = Zeitstempel des Bildes: gleichmäßiger als die Uhrzeit beim Aufruf */
+  private tick(time = performance.now()) {
+    const dt = THREE.MathUtils.clamp((time - this.lastTick) / 1000, 0, 0.05);
+    this.lastTick = time;
 
     if ((this.build || this.freecam || this.edit) && !this.paused) {
       // Kamera frei über die Strecke bewegen (Bau-Phase, Editor und Freecam)
@@ -1337,19 +1429,20 @@ export class Game {
     for (const a of this.holeAnims) a(t);
     this.updateTanks(t, dt);
     this.updatePickups(t);
-    if (!this.hole || this.sunk) updateMovers(this.movers, t);
+    if (!this.hole || this.sunk || this.buildPhase) updateMovers(this.movers, t);
     if (this.replay) {
       this.ballMesh.visible = false;
       this.aimArrow.visible = false;
       for (const g of this.ghosts.values()) g.mesh.visible = false;
       this.updateReplay(dt);
-    } else if (this.hole && !this.sunk) {
+    } else if (this.hole && !this.sunk && !this.buildPhase) {
       this.simulate(dt * slow, t);
       if (!this.sunk) {
         this.checkSlowmo();
-        // zwischen zwei Physik-Schritten weiterrechnen, sonst ruckelt der Ball in der Zeitlupe
-        const v = this.ball.velocity;
-        if (slow < 1) this.ballMesh.position.addScaledVector(new THREE.Vector3(v.x, v.y, v.z), this.physAcc);
+        // Zwischen den letzten beiden Physik-Schritten anzeigen: ein Bild fällt fast nie genau auf einen
+        // Schritt, sonst ruckelt der Ball auf schnellen Bildschirmen und in der Zeitlupe
+        const p = this.ball.position;
+        this.ballMesh.position.set(this.prevPos.x, this.prevPos.y, this.prevPos.z).lerp(new THREE.Vector3(p.x, p.y, p.z), this.physAcc / PHYS_STEP);
       }
     } else if (this.sunk) {
       this.sinkAnim = Math.min(1, this.sinkAnim + dt * slow * 3);
@@ -1389,6 +1482,8 @@ export class Game {
   }
 
   private physAcc = 0;
+  /** Ballposition vor dem letzten Physik-Schritt */
+  private prevPos = new CANNON.Vec3();
 
   /** Uhr für bewegte Hindernisse (Tests können sie ersetzen) */
   time = now;
@@ -1402,6 +1497,7 @@ export class Game {
     this.physAcc += dt;
     let n = 0;
     while (this.physAcc >= PHYS_STEP && n < 16) {
+      this.prevPos.copy(this.ball.position);
       this.world.step(PHYS_STEP);
       this.physAcc -= PHYS_STEP;
       n++;
@@ -1433,10 +1529,11 @@ export class Game {
   updateTanks(t: number, dt: number) {
     if (!this.tankFields.length) return;
     const p = this.ball.position;
-    const ball = this.hole && !this.sunk && !this.menuMode && !this.build ? new THREE.Vector3(p.x, p.y, p.z) : null;
+    const ball = this.hole && !this.sunk && !this.menuMode && !this.buildPhase ? new THREE.Vector3(p.x, p.y, p.z) : null;
     for (const f of this.tankFields) {
       const hit = f.update(t, dt, ball);
       if (hit && ball) {
+        this.trap = this.itemOfField(f) ?? this.trap;
         const v = this.ball.velocity;
         v.x += hit.x * 5;
         v.z += hit.z * 5;
@@ -1452,6 +1549,10 @@ export class Game {
     }
   }
 
+  private itemOfField(f: TankField): PlacedItem | undefined {
+    for (const p of this.placed.values()) if (p.field === f) return p.item;
+  }
+
   /** Panzer sind feste Hindernisse (sie fahren aber herum) */
   private collideTanks() {
     const p = this.ball.position;
@@ -1464,6 +1565,7 @@ export class Game {
         d.addScaledVector(tank.up, -h);
         const dist = d.length();
         if (dist >= TANK_R + BALL_R || dist < 1e-4) continue;
+        this.trap = this.itemOfField(f) ?? this.trap;
         const n = d.divideScalar(dist);
         const vn = v.x * n.x + v.y * n.y + v.z * n.z;
         if (vn < 0) {
@@ -1493,6 +1595,7 @@ export class Game {
 
   /** Power-Ups zufällig (aber auf allen Geräten gleich) auf den Strecken verteilen. null = keine. */
   setPowerups(seed: number | null) {
+    freeGeometry(this.pickupGroup);
     this.pickupGroup.clear();
     this.pickups = [];
     if (seed === null || !this.tracks.length || this.hole?.powerups === false) return;
@@ -1523,6 +1626,7 @@ export class Game {
 
   private showPickup(pk: Pickup) {
     this.pickupGroup.remove(pk.model);
+    freeGeometry(pk.model);
     pk.model = mysteryBoxModel();
     pk.model.position.copy(pk.pos);
     pk.model.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pk.up);
@@ -1680,7 +1784,10 @@ export class Game {
   }
 
   private removeCat() {
-    if (this.cat) this.scene.remove(this.cat.model);
+    if (this.cat) {
+      this.scene.remove(this.cat.model);
+      freeGeometry(this.cat.model);
+    }
     this.cat = null;
   }
 
@@ -1702,6 +1809,7 @@ export class Game {
       if (this.shot) this.shot.oob = true;
       this.endShot(false);
       this.ev.onStat?.('oob');
+      if (this.trap) this.ev.onTrap?.(this.trap);
       this.placeBall(this.lastRest.clone());
       this.strokes++;
       this.ev.onStroke(this.strokes);
@@ -1776,7 +1884,11 @@ export class Game {
       const key = z.tag ?? z;
       const entered = !this.zonesIn.has(key);
       inNow.add(key);
+      const caught = () => {
+        this.trap = this.itemOfZone.get(z) ?? this.trap;
+      };
       if (z.effect === 'wind') {
+        caught();
         // wie ein Booster vom Ventilator weg, wirkt auch in der Luft: kann Bälle von der Strecke pusten
         const along = v.x * z.dir.x + v.z * z.dir.z;
         if (along < 8.8) {
@@ -1792,6 +1904,7 @@ export class Game {
         const d = Math.hypot(local.x, local.z);
         if (d > z.halfW || d < 0.4) continue;
         zoneActive = true;
+        caught();
         if (entered) sfx.play('magnet', 0.7);
         const a = ((z.strength ?? 6) * (1 - d / z.halfW) * dt) / d;
         v.x -= (p.x - z.center.x) * a;
@@ -1800,6 +1913,7 @@ export class Game {
         continue;
       }
       if (z.effect === 'beer') {
+        caught();
         if (entered) {
           this.mirror = 3;
           this.ev.onMirror?.(this.mirror);
@@ -1812,6 +1926,7 @@ export class Game {
       if (z.effect === 'mine') {
         if (z.tag && !this.usedTags.has(z.tag)) {
           this.usedTags.add(z.tag);
+          caught();
           // ab in die Stratosphäre
           v.set((Math.random() - 0.5) * 1.5, 34, (Math.random() - 0.5) * 1.5);
           kick();
@@ -1826,6 +1941,7 @@ export class Game {
         continue;
       }
       if (!ground) continue;
+      caught();
       if (z.effect === 'conveyor') {
         const along = v.x * z.dir.x + v.z * z.dir.z;
         if (entered) sfx.play('belt');
@@ -1984,6 +2100,7 @@ export class Game {
         this.moving = false;
         this.reversals = 0;
         this.lastDir = null;
+        this.trap = null;
         this.lastRest.copy(p);
         this.endShot(false);
         this.shotFx = null;
@@ -2102,7 +2219,10 @@ export class Game {
         const loc = locateOnTrack(this.tracks, new THREE.Vector3(this.ball.position.x, this.ball.position.y, this.ball.position.z));
         if (loc)
           for (const p of this.patches)
-            if (p.track === loc.track && loc.sample.dist >= p.d0 && loc.sample.dist <= p.d1) s = p.surface;
+            if (p.track === loc.track && loc.sample.dist >= p.d0 && loc.sample.dist <= p.d1) {
+              s = p.surface;
+              this.trap = p.item;
+            }
       }
       if (s && (!best || s.rollDecel > best.rollDecel)) {
         best = s;
