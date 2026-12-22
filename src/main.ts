@@ -1,3 +1,4 @@
+import { THEMES } from './scenery/themes';
 import { renderEffects, type ActiveEffect } from './hud-effects';
 import { sfx } from './sound';
 import { music } from './music';
@@ -1301,6 +1302,7 @@ if (!linkCode || !onlineAvailable) {
 // Entwickler-Hilfe: ?debug in der URL → in der Konsole cp.loadHole(2) usw.
 if (params.has('debug')) Object.assign(window, { cp: {
       loadHole: beginHole,
+      THEMES,
       pickScenery,
       getCourse,
       music,
