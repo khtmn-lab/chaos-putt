@@ -1,0 +1,203 @@
+// Die Landschaften. Neue Landschaft = neuer Eintrag hier, sie kommt dann automatisch in die Rotation.
+import { hash, mulberry } from './geo';
+import type { LandmarkKind } from './landmarks';
+import type { PropKind } from './plants';
+
+/** [Art, Gewicht] */
+type Mix = [PropKind, number][];
+
+export interface Theme {
+  id: string;
+  name: string;
+  sky: { horizon: number; top: number; stars?: boolean; orb?: { color: number; size: number } };
+  fog: [near: number, far: number];
+  hemi: { sky: number; ground: number; intensity: number };
+  sun: { color: number; intensity: number };
+  /** Drei Töne des Bodens, werden fleckig gemischt */
+  ground: [number, number, number];
+  /** hills = Hügel, dunes = sanfte Dünen, island = ringsum Meer */
+  shape: 'hills' | 'dunes' | 'island';
+  /** Anteil der Rasterzellen mit Baum im dichten Wald bzw. auf Lichtungen */
+  forest: [dense: number, sparse: number];
+  trees: Mix;
+  under: Mix;
+  grass: PropKind;
+  /** Kleines in Grüppchen nah an der Bahn */
+  patches: PropKind[];
+  /** Möbel und Figuren am Bahnrand */
+  wayside: PropKind[];
+  landmarks: LandmarkKind[];
+  pond?: { water: number; rim: PropKind; lilies?: number };
+  clouds?: number;
+  ridge: { kind: 'hills' | 'peaks' | 'mesas' | 'none'; color: number; cap?: number };
+  weather?: 'snow' | 'leaves' | 'petals' | 'fireflies' | 'dust';
+}
+
+export const THEMES: Theme[] = [
+  {
+    id: 'meadow',
+    name: 'Sommerwiese',
+    sky: { horizon: 0xd6eefc, top: 0x4fa8ef },
+    fog: [50, 160],
+    hemi: { sky: 0xffffff, ground: 0x4a7a44, intensity: 1.25 },
+    sun: { color: 0xffffff, intensity: 2.2 },
+    ground: [0x6f9f52, 0x7cab5a, 0x628f49],
+    shape: 'hills',
+    forest: [0.8, 0.14],
+    trees: [['oak', 5], ['pine', 3], ['birch', 2]],
+    under: [['bush', 5], ['rock', 1.2], ['fern', 1.5]],
+    grass: 'grass',
+    patches: ['flowers', 'flowers', 'mushroom'],
+    wayside: ['bench', 'fence', 'fence', 'lamp', 'sign', 'beehive', 'bale'],
+    landmarks: ['windmill', 'barn'],
+    pond: { water: 0x4fa3c0, rim: 'rock', lilies: 0x5da84f },
+    clouds: 0xffffff,
+    ridge: { kind: 'hills', color: 0x86b88c },
+  },
+  {
+    id: 'autumn',
+    name: 'Herbstwald',
+    sky: { horizon: 0xf8e6cc, top: 0x7fb2d9, orb: { color: 0xfff0c8, size: 16 } },
+    fog: [40, 145],
+    hemi: { sky: 0xfff3e0, ground: 0x7a5a34, intensity: 1.2 },
+    sun: { color: 0xffe0b0, intensity: 2.3 },
+    ground: [0x9a8a48, 0xb09a50, 0x857a42],
+    shape: 'hills',
+    forest: [0.88, 0.2],
+    trees: [['autumnOak', 7], ['autumnBirch', 3], ['autumnPine', 1.6]],
+    under: [['autumnBush', 4], ['mossRock', 1.5], ['mushroom', 1]],
+    grass: 'autumnGrass',
+    patches: ['leaves', 'leaves', 'leaves', 'mushroom'],
+    wayside: ['pumpkins', 'pumpkins', 'bale', 'logs', 'bench', 'lamp', 'sign'],
+    landmarks: ['barn', 'windmill'],
+    pond: { water: 0x5f93a0, rim: 'mossRock', lilies: 0xc99a3a },
+    clouds: 0xfff4e4,
+    ridge: { kind: 'hills', color: 0xc79a68 },
+    weather: 'leaves',
+  },
+  {
+    id: 'winter',
+    name: 'Winterwald',
+    sky: { horizon: 0xe6f0f7, top: 0x86b4dc },
+    fog: [35, 135],
+    hemi: { sky: 0xeaf4ff, ground: 0x9db4c8, intensity: 1.15 },
+    sun: { color: 0xfff4e6, intensity: 1.9 },
+    ground: [0xe4edf3, 0xf1f6f9, 0xd3e1eb],
+    shape: 'hills',
+    forest: [0.84, 0.22],
+    trees: [['snowPine', 8], ['bareTree', 1.5]],
+    under: [['snowBush', 4], ['snowRock', 1.6]],
+    grass: 'frostGrass',
+    patches: ['frostGrass'],
+    wayside: ['snowman', 'snowman', 'presents', 'lamp', 'lamp', 'snowBench', 'fence'],
+    landmarks: ['cabin', 'xmasTree'],
+    pond: { water: 0xb5dbea, rim: 'snowRock' },
+    clouds: 0xf4f8fb,
+    ridge: { kind: 'peaks', color: 0x9fb8cf, cap: 0xf8fbfd },
+    weather: 'snow',
+  },
+  {
+    id: 'island',
+    name: 'Tropeninsel',
+    sky: { horizon: 0xcdf1f7, top: 0x2f9be6, orb: { color: 0xfffbe2, size: 14 } },
+    fog: [70, 230],
+    hemi: { sky: 0xffffff, ground: 0xc9b27a, intensity: 1.3 },
+    sun: { color: 0xfff6e0, intensity: 2.4 },
+    ground: [0xe6d2a0, 0xeedcae, 0xd9c48e],
+    shape: 'island',
+    forest: [0.5, 0.18],
+    trees: [['palm', 1]],
+    under: [['fern', 4], ['beachRock', 1.5], ['beachGrass', 2]],
+    grass: 'beachGrass',
+    patches: ['hibiscus', 'starfish', 'starfish'],
+    wayside: ['umbrella', 'umbrella', 'surfboards', 'torch', 'torch'],
+    landmarks: ['beachHut', 'lighthouse'],
+    clouds: 0xffffff,
+    ridge: { kind: 'none', color: 0 },
+  },
+  {
+    id: 'desert',
+    name: 'Wüstencanyon',
+    sky: { horizon: 0xfbe3c4, top: 0x5aa6d8, orb: { color: 0xfff3cc, size: 15 } },
+    fog: [60, 190],
+    hemi: { sky: 0xfff4e4, ground: 0xb97a4a, intensity: 1.2 },
+    sun: { color: 0xffe8c4, intensity: 2.4 },
+    ground: [0xd9a368, 0xe3b27a, 0xc98f58],
+    shape: 'dunes',
+    forest: [0.34, 0.1],
+    trees: [['cactus', 6], ['deadTree', 1]],
+    under: [['dryBush', 3], ['barrel', 1.6], ['redRock', 3]],
+    grass: 'desertGrass',
+    patches: ['desertGrass'],
+    wayside: ['skull', 'wheel', 'sign', 'torch', 'barrel'],
+    landmarks: ['mesa', 'windpump', 'mesa'],
+    pond: { water: 0x3fa7a8, rim: 'palm' },
+    ridge: { kind: 'mesas', color: 0xd48f62 },
+    weather: 'dust',
+  },
+  {
+    id: 'sakura',
+    name: 'Kirschblütengarten',
+    sky: { horizon: 0xfdeaf0, top: 0x8cbfe8 },
+    fog: [42, 150],
+    hemi: { sky: 0xfff6fa, ground: 0x6b8a55, intensity: 1.25 },
+    sun: { color: 0xfff0e8, intensity: 2.1 },
+    ground: [0x7fae62, 0x92bd70, 0x70a058],
+    shape: 'hills',
+    forest: [0.74, 0.18],
+    trees: [['cherry', 7], ['bamboo', 2.5], ['pine', 1]],
+    under: [['azalea', 5], ['mossRock', 2]],
+    grass: 'zenGrass',
+    patches: ['tulips', 'tulips'],
+    wayside: ['stoneLantern', 'stoneLantern', 'redLantern', 'redLantern', 'bench'],
+    landmarks: ['torii', 'pagoda', 'torii'],
+    pond: { water: 0x5fb0b5, rim: 'mossRock', lilies: 0x6fb45c },
+    clouds: 0xfffafc,
+    ridge: { kind: 'peaks', color: 0xb4c3dd, cap: 0xfdfbff },
+    weather: 'petals',
+  },
+  {
+    id: 'night',
+    name: 'Zauberwald',
+    sky: { horizon: 0x3d5a8c, top: 0x131c44, stars: true, orb: { color: 0xf3f1dc, size: 20 } },
+    fog: [30, 130],
+    hemi: { sky: 0xa9c4ff, ground: 0x3c4f7c, intensity: 1.35 },
+    sun: { color: 0xcfdcff, intensity: 1.5 },
+    ground: [0x3b6672, 0x457580, 0x335a6b],
+    shape: 'hills',
+    forest: [0.85, 0.16],
+    trees: [['nightPine', 6], ['nightOak', 4]],
+    under: [['nightBush', 4], ['nightRock', 1.5], ['glowshroom', 2], ['crystal', 1]],
+    grass: 'nightGrass',
+    patches: ['glowshroom'],
+    wayside: ['lamp', 'lamp', 'crystal', 'glowshroom', 'stoneLantern'],
+    landmarks: ['stoneCircle', 'treehouse'],
+    pond: { water: 0x3f8fb8, rim: 'nightRock', lilies: 0x3f8a80 },
+    ridge: { kind: 'peaks', color: 0x31477a, cap: 0x5f7cb0 },
+    weather: 'fireflies',
+  },
+];
+
+/** Welche Landschaft mit welcher Verteilung gebaut wird */
+export interface SceneryPick {
+  theme: Theme;
+  seed: number;
+  /** Strecken-Editor: weniger Pflanzen, damit das Ziehen flüssig bleibt */
+  light?: boolean;
+}
+
+/**
+ * Landschaft für Bahn/Runde Nr. index einer Partie: gemischte Reihenfolge ohne Wiederholung,
+ * erst nach allen Landschaften geht es von vorn los. Gleicher seed = gleiche Landschaft bei allen Spielern.
+ */
+export function pickScenery(seed: number, index: number): SceneryPick {
+  const rand = mulberry(hash(seed, 4711));
+  const order = [...THEMES];
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return { theme: order[index % order.length], seed: hash(seed, index) };
+}
+
+export const EDITOR_SCENERY: SceneryPick = { theme: THEMES[0], seed: 1, light: true };

@@ -11,15 +11,11 @@ import { edgeTexture, locateOnTrack, patchOverlay, trackPointAt } from './course
 import type { ActiveEffect } from './hud-effects';
 import { catModel, mysteryBoxModel, setReflections, type PowerKind } from './course/models';
 import { TANK_R, TankField } from './tanks';
-import { buildScenery, createSky } from './scenery';
+import { Backdrop, buildScenery, EDITOR_SCENERY, pickScenery, type Scenery, type SceneryPick } from './scenery';
 import type { ItemType, PlacedItem, Vec3 } from './course/types';
 import { SURFACES, type Surface } from './course/surfaces';
 
 const BALL_R = 0.09;
-const SKY_HORIZON = 0xd6eefc;
-const SKY_TOP = 0x4fa8ef;
-const FOG_NEAR = 45;
-const FOG_FAR = 150;
 /** Gemeinsame Uhr für bewegte Hindernisse: gleiche Stellung auf allen Geräten */
 const now = () => Date.now() / 1000;
 const MAX_SPEED = 14;
@@ -126,7 +122,10 @@ export class Game {
   private trailAt = 0;
   /** Freie Kamera (Taste C): Blickpunkt frei bewegen, Schlagen solange aus */
   private freecam: THREE.Vector3 | null = null;
-  private sky: THREE.Mesh;
+  private backdrop = new Backdrop();
+  private look: SceneryPick = pickScenery(1, 0);
+  private scenery: { key: string; def: HoleDef; built: Scenery } | null = null;
+  private hemi = new THREE.HemisphereLight();
   private terrain: THREE.Object3D | null = null;
   private fx = new Effects();
   /** gespiegelte Steuerung für so viele Schläge */
@@ -264,12 +263,10 @@ export class Game {
     setReflections(pmrem.fromScene(new RoomEnvironment(), 0.04).texture);
     pmrem.dispose();
 
-    this.scene.background = new THREE.Color(SKY_HORIZON);
-    this.scene.fog = new THREE.Fog(SKY_HORIZON, FOG_NEAR, FOG_FAR);
-    this.sky = createSky(SKY_HORIZON, SKY_TOP);
-    this.scene.add(this.sky);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x4a7a44, 1.25));
-    const sun = (this.sun = new THREE.DirectionalLight(0xffffff, 2.2));
+    this.scene.background = new THREE.Color();
+    this.scene.fog = new THREE.Fog(0xffffff);
+    this.scene.add(this.backdrop.sky, this.backdrop.weather, this.hemi);
+    const sun = (this.sun = new THREE.DirectionalLight());
     sun.position.set(6, 12, 4);
     this.scene.add(sun.target);
     sun.castShadow = true;
@@ -425,7 +422,7 @@ export class Game {
       if (this.build.patchPreview) this.scene.remove(this.build.patchPreview);
     }
     this.build = null;
-    (this.scene.fog as THREE.Fog).far = this.edit ? 260 : FOG_FAR;
+    this.setFogFar(this.edit ? 260 : 0);
     this.collectAnims();
     if (!type) return;
     this.cancelCharge();
@@ -437,7 +434,7 @@ export class Game {
     this.buildTarget.copy(this.ballMesh.position);
     this.camDist = 14;
     this.pitch = 0.9;
-    (this.scene.fog as THREE.Fog).far = 200;
+    this.setFogFar(200);
   }
 
   // ---------- Strecken-Editor ----------
@@ -452,7 +449,7 @@ export class Game {
       this.camDist = 28;
       this.pitch = 1.0;
     }
-    (this.scene.fog as THREE.Fog).far = hooks ? 260 : FOG_FAR;
+    this.setFogFar(hooks ? 260 : 0);
   }
 
   get editing() {
@@ -638,6 +635,9 @@ export class Game {
     for (const b of this.holeBodies) this.world.removeBody(b);
     this.holeBodies = [];
     this.movers = [];
+    // Netze der alten Bahn im Grafikspeicher freigeben (die Landschaft räumt showScenery auf)
+    if (this.scenery) this.holeGroup.remove(this.scenery.built.group);
+    this.holeGroup.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     this.holeGroup.clear();
 
     const built = buildHole(def, this.surfaceMats);
@@ -652,9 +652,7 @@ export class Game {
     this.clearItems();
     this.realCup = built.realCup;
     this.holeGroup.add(built.group);
-    const scenery = buildScenery(def, built);
-    this.holeGroup.add(scenery);
-    this.terrain = scenery.getObjectByName('terrain') ?? null;
+    this.showScenery(def, built);
     this.holeAnims = [];
     built.group.traverse((o) => {
       if (typeof o.userData.update === 'function') this.holeAnims.push(o.userData.update);
@@ -702,6 +700,53 @@ export class Game {
     this.aimYaw = this.yaw;
     this.cancelCharge();
     for (const g of this.ghosts.values()) g.mesh.visible = false;
+  }
+
+  // ---------- Landschaft ----------
+
+  /** Landschaft für die nächsten Bahnen festlegen (vor loadHole aufrufen) */
+  setScenery(look: SceneryPick) {
+    this.look = look;
+  }
+
+  private showScenery(def: HoleDef, built: BuiltHole) {
+    const look = this.edit ? EDITOR_SCENERY : this.look;
+    const key = `${look.theme.id}|${look.seed}|${!!look.light}`;
+    // Bau-Phase und Runde danach nutzen dieselbe Landschaft: nicht neu bauen
+    const old = this.scenery;
+    if (!old || old.key !== key) this.applyLook(look);
+    if (!old || old.key !== key || old.def !== def) {
+      old?.built.dispose();
+      this.scenery = { key, def, built: buildScenery(def, built, look) };
+    }
+    this.holeGroup.add(this.scenery!.built.group);
+    this.terrain = this.scenery!.built.terrain;
+  }
+
+  private applyLook(look: SceneryPick) {
+    const t = look.theme;
+    this.backdrop.set(look);
+    (this.scene.background as THREE.Color).setHex(t.sky.horizon);
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.setHex(t.sky.horizon);
+    fog.near = t.fog[0];
+    if (!this.edit) fog.far = t.fog[1];
+    this.fogApplied = false;
+    this.hemi.color.setHex(t.hemi.sky);
+    this.hemi.groundColor.setHex(t.hemi.ground);
+    this.hemi.intensity = t.hemi.intensity;
+    this.sun.color.setHex(t.sun.color);
+    this.sun.intensity = t.sun.intensity;
+  }
+
+  /** Sichtweite, 0 = Standard der Landschaft */
+  private setFogFar(far: number) {
+    (this.scene.fog as THREE.Fog).far = far || this.look.theme.fog[1];
+  }
+
+  private updateBackdrop(t: number) {
+    this.scenery?.built.update(t);
+    this.backdrop.update(t, this.camera.position, !this.fogApplied);
   }
 
   private placeBall(p: CANNON.Vec3) {
@@ -1204,7 +1249,7 @@ export class Game {
       const c = this.menuCenter;
       this.camera.position.set(c.x + Math.sin(this.menuAngle) * 15, 8, c.z + Math.cos(this.menuAngle) * 15);
       this.camera.lookAt(c.x, 0, c.z);
-      this.sky.position.copy(this.camera.position);
+      this.updateBackdrop(now());
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -1216,7 +1261,7 @@ export class Game {
       for (const a of this.holeAnims) a(t);
       updateMovers(this.movers, t);
       this.updateCamera(dt);
-      this.sky.position.copy(this.camera.position);
+      this.updateBackdrop(now());
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -1246,12 +1291,12 @@ export class Game {
     if (fogOn !== this.fogApplied) {
       this.fogApplied = fogOn;
       const fog = this.scene.fog as THREE.Fog;
-      const col = fogOn ? 0xdfe5ea : SKY_HORIZON;
+      const theme = this.look.theme;
+      const col = fogOn ? 0xdfe5ea : theme.sky.horizon;
       fog.color.setHex(col);
       (this.scene.background as THREE.Color).setHex(col);
-      fog.near = fogOn ? 0.5 : FOG_NEAR;
-      fog.far = fogOn ? 7 : FOG_FAR;
-      this.sky.visible = !fogOn;
+      fog.near = fogOn ? 0.5 : theme.fog[0];
+      fog.far = fogOn ? 7 : theme.fog[1];
     }
     // Rollgeräusch
     {
@@ -1267,7 +1312,7 @@ export class Game {
     } else this.ballMesh.scale.setScalar(1);
 
     this.updateCamera(dt);
-    this.sky.position.copy(this.camera.position);
+    this.updateBackdrop(t);
     this.renderer.render(this.scene, this.camera);
   }
 

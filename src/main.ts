@@ -11,6 +11,7 @@ import { CLASSIC } from './course/classic';
 import { applyItem, ITEMS, randomOffer } from './course/items';
 import type { ItemType, PlacedItem } from './course/types';
 import { Game, MAX_STROKES, REPLAY_MAX, type ShotRecord, type StatKey } from './game';
+import { pickScenery } from './scenery';
 import { computeAwards } from './awards';
 import { DEFAULT_SKIN, getSkin, SKINS, skinPreview } from './skins';
 import {
@@ -66,6 +67,11 @@ const placedBy = new Set<string>();
 const holeTime = () => COURSE[holeIndex]?.timeLimit ?? 120;
 const holeMax = () => COURSE[holeIndex]?.maxStrokes ?? MAX_STROKES;
 const SHOWCASE = CLASSIC.holes[2];
+/** Kulisse hinter dem Menü: jedes Mal eine andere Landschaft */
+function showMenuScene() {
+  game.setScenery(pickScenery(newSeed(), 0));
+  game.showcase(SHOWCASE);
+}
 /** Spieler, die beim Start der Runde dabei waren */
 let participants: string[] = [];
 let myStrokes = 0;
@@ -157,7 +163,7 @@ musicVol.oninput = () => {
 document.addEventListener('click', (e) => {
   if ((e.target as HTMLElement).closest('button, .btn, [data-go]')) sfx.play('click', 0.6);
 });
-game.showcase(SHOWCASE);
+showMenuScene();
 
 // ---------- Strecken-Editor und eigene Strecken ----------
 
@@ -167,7 +173,7 @@ let testing: { course: CustomCourse; hole: number } | null = null;
 
 const editor = new Editor(game, $('editor'), {
   exit: () => {
-    game.showcase(SHOWCASE);
+    showMenuScene();
     show('courses');
     courseBrowser.show();
   },
@@ -556,7 +562,7 @@ function leaveRoom() {
 
 $('leave').onclick = () => {
   leaveRoom();
-  game.showcase(SHOWCASE);
+  showMenuScene();
   show('home');
 };
 
@@ -748,6 +754,7 @@ function beginBuild(round: number) {
   advancing = false;
   setSpectate(null);
   $('wait-info').hidden = true;
+  game.setScenery(pickScenery(gameSeed, round));
   game.loadHole(COURSE[round]);
   game.setItems(items);
   document.body.classList.add('building');
@@ -817,6 +824,7 @@ function beginHole(i: number) {
   liveStrokes.clear();
   setSpectate(null);
   const h = COURSE[i];
+  game.setScenery(pickScenery(gameSeed, i));
   game.loadHole(h);
   game.setItems(items);
   game.setPowerups(gameSeed + i * 7919);
@@ -1105,7 +1113,7 @@ $('to-menu').onclick = () => {
     show('lobby');
     renderLobby();
   } else show('home');
-  game.showcase(SHOWCASE);
+  showMenuScene();
 };
 
 function setScore(id: string, hole: number, strokes: number) {
@@ -1178,7 +1186,7 @@ $('leave-game').onclick = () => {
   }
   leaveRoom();
   inGame = false;
-  game.showcase(SHOWCASE);
+  showMenuScene();
   show('home');
 };
 
@@ -1211,6 +1219,8 @@ if (!linkCode || !onlineAvailable) {
 // Entwickler-Hilfe: ?debug in der URL → in der Konsole cp.loadHole(2) usw.
 if (params.has('debug')) Object.assign(window, { cp: {
       loadHole: beginHole,
+      pickScenery,
+      getCourse,
       music,
       sfx,
       game,
