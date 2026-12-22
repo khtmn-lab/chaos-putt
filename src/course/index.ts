@@ -22,11 +22,12 @@ export function registerCourse(c: CourseDef) {
 }
 
 export function hasCourse(id: string | undefined): boolean {
-  return !!id && (id in COURSES || CUSTOM.has(id) || !!getCampaign(id));
+  return !!id && (Object.hasOwn(COURSES, id) || CUSTOM.has(id) || !!getCampaign(id));
 }
 
 export const isCustomId = (id: string | undefined) => !!id && (id.startsWith('custom:') || id.startsWith('local:'));
 
 export function getCourse(id: string | undefined): CourseDef {
-  return COURSES[id ?? DEFAULT_COURSE] ?? getCampaign(id) ?? CUSTOM.get(id ?? '') ?? CLASSIC;
+  const key = id ?? DEFAULT_COURSE;
+  return (Object.hasOwn(COURSES, key) ? COURSES[key] : undefined) ?? getCampaign(id) ?? CUSTOM.get(id ?? '') ?? CLASSIC;
 }

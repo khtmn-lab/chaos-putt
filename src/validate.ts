@@ -1,0 +1,177 @@
+// Prüft alles, was von anderen Spielern kommt. Jeder kann einem Kanal beitreten und beliebige Daten senden,
+// darum wird hier nur durchgelassen, was die erwartete Form hat. null = Nachricht verwerfen.
+import { ITEMS } from './course/items';
+import type { ItemType, PlacedItem, Vec3 } from './course/types';
+import type { ShotRecord } from './game';
+import type { BallState, LobbyListing, LobbyMeta, PlayerInfo, ScoreMsg, ShotMsg, Stats } from './net';
+import type { Caught, TrapMsg } from './traps';
+
+type Raw = Record<string, unknown>;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CODE = /^[A-Z0-9]{5}$/;
+const MODE = /^(custom:[0-9a-f-]{36}|campaign:[a-z]{1,20}|[a-z]{1,20})$/i;
+/** Mehr Löcher oder Runden hat kein Modus */
+const MAX_HOLE = 18;
+const MAX_ITEMS = 200;
+const COORD = 2000;
+
+const obj = (v: unknown): Raw => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : {});
+const isNum = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && v >= min && v <= max;
+const isInt = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && isNum(v, min, max);
+/** Kennungen von Spielern und Gegenständen */
+const isId = (v: unknown): v is string => typeof v === 'string' && /^[\w:.-]{1,64}$/.test(v);
+
+/** Text ohne Steuerzeichen und ohne unsichtbare Zeichen, die z.B. die Leserichtung umdrehen */
+export function cleanText(v: unknown, max: number, fallback: string): string {
+  const s = typeof v === 'string' ? v.slice(0, 200).replace(/[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/gu, '').trim().slice(0, max) : '';
+  return s || fallback;
+}
+
+export const cleanColor = (v: unknown, fallback = '#ffffff'): string => (typeof v === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v) ? v : fallback);
+
+export const isRoomCode = (v: unknown): v is string => typeof v === 'string' && CODE.test(v);
+
+function vec(v: unknown, lim: number): Vec3 | null {
+  return Array.isArray(v) && v.length === 3 && v.every((x) => isNum(x, -lim, lim)) ? [v[0], v[1], v[2]] : null;
+}
+
+// ---------- Lobby ----------
+
+export function lobbyMeta(v: unknown): LobbyMeta | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const m = obj(v);
+  return {
+    name: cleanText(m.name, 24, 'Lobby'),
+    mode: typeof m.mode === 'string' && MODE.test(m.mode) ? m.mode : 'classic',
+    isPublic: m.isPublic === true,
+    maxPlayers: isInt(m.maxPlayers, 2, 8) ? m.maxPlayers : 8,
+  };
+}
+
+/** key = Schlüssel, unter dem der Spieler angemeldet ist; muss zu seiner Kennung passen */
+export function playerInfo(v: unknown, key: string): PlayerInfo | null {
+  const p = obj(v);
+  if (!isId(p.id) || p.id !== key || !isNum(p.joinedAt, 0, 1e14)) return null;
+  return {
+    id: p.id,
+    name: cleanText(p.name, 16, 'Spieler'),
+    color: cleanColor(p.color),
+    skin: isId(p.skin) ? p.skin : undefined,
+    account: typeof p.account === 'string' && UUID.test(p.account) ? p.account : undefined,
+    joinedAt: p.joinedAt,
+    lobby: lobbyMeta(p.lobby),
+  };
+}
+
+export function lobbyListing(v: unknown): LobbyListing | null {
+  const l = obj(v);
+  const meta = lobbyMeta(v);
+  if (!meta || !isRoomCode(l.code)) return null;
+  return { ...meta, isPublic: true, code: l.code, host: cleanText(l.host, 16, 'Spieler'), players: isInt(l.players, 1, 99) ? l.players : 1, inGame: l.inGame === true };
+}
+
+// ---------- Spiel ----------
+
+export function placedItem(v: unknown): PlacedItem | null {
+  const i = obj(v);
+  const pos = vec(i.pos, COORD);
+  const normal = vec(i.normal, 1.01);
+  if (!isId(i.id) || typeof i.type !== 'string' || !Object.hasOwn(ITEMS, i.type) || !pos || !normal || !isNum(i.yaw, -1000, 1000)) return null;
+  if (typeof i.owner !== 'string' || (i.owner && !isId(i.owner))) return null;
+  return { id: i.id, type: i.type as ItemType, pos, normal, yaw: i.yaw, owner: i.owner };
+}
+
+export function startMsg(v: unknown): { participants: string[]; seed?: number } | null {
+  const m = obj(v);
+  if (!Array.isArray(m.participants) || m.participants.length > 32) return null;
+  return { participants: m.participants.filter(isId), seed: isInt(m.seed, 0, 0xffffffff) ? m.seed : undefined };
+}
+
+export function holeMsg(v: unknown): { index: number; items?: PlacedItem[] } | null {
+  const m = obj(v);
+  if (!isInt(m.index, 0, MAX_HOLE - 1)) return null;
+  if (!Array.isArray(m.items)) return { index: m.index };
+  return { index: m.index, items: m.items.slice(0, MAX_ITEMS).map(placedItem).filter((i): i is PlacedItem => !!i) };
+}
+
+export function buildMsg(v: unknown): number | null {
+  const { round } = obj(v);
+  return isInt(round, 0, MAX_HOLE - 1) ? round : null;
+}
+
+/** item null = Spieler setzt diese Runde aus */
+export function placeMsg(v: unknown): { owner: string; item: PlacedItem | null } | null {
+  const m = obj(v);
+  if (!isId(m.owner)) return null;
+  if (m.item == null) return { owner: m.owner, item: null };
+  const item = placedItem(m.item);
+  return item && item.owner === m.owner ? { owner: m.owner, item } : null;
+}
+
+export function usedMsg(v: unknown): string | null {
+  const { id } = obj(v);
+  return isId(id) ? id : null;
+}
+
+export function hitMsg(v: unknown): { target: string; dv: Vec3 } | null {
+  const m = obj(v);
+  const dv = vec(m.dv, 60);
+  return isId(m.target) && dv ? { target: m.target, dv } : null;
+}
+
+export function ballMsg(v: unknown): BallState | null {
+  const b = obj(v);
+  const p = vec(b.p, COORD);
+  return isId(b.id) && isInt(b.hole, 0, MAX_HOLE - 1) && p && isInt(b.strokes, 0, 99) ? { id: b.id, hole: b.hole, p, strokes: b.strokes } : null;
+}
+
+export function scoreMsg(v: unknown): ScoreMsg | null {
+  const s = obj(v);
+  return isId(s.id) && isInt(s.hole, 0, MAX_HOLE - 1) && isInt(s.strokes, 1, 99) ? { id: s.id, hole: s.hole, strokes: s.strokes } : null;
+}
+
+export function shotMsg(v: unknown): ShotMsg | null {
+  const m = obj(v);
+  const s = obj(m.shot);
+  const { path } = s;
+  if (!isId(m.id) || !isInt(m.hole, 0, MAX_HOLE - 1)) return null;
+  if (!Array.isArray(path) || path.length < 6 || path.length > 6000 || path.length % 3 || !path.every((x) => isNum(x, -COORD, COORD))) return null;
+  if (!isNum(s.dt, 0.001, 1) || !isNum(s.score, -1e6, 1e6)) return null;
+  const count = (x: unknown, max: number) => (isNum(x, 0, max) ? x : 0);
+  const shot: ShotRecord = {
+    path: path as number[],
+    dt: s.dt,
+    sunk: s.sunk === true,
+    walls: Math.round(count(s.walls, 999)),
+    air: count(s.air, 999),
+    length: count(s.length, 1e5),
+    from: count(s.from, 1e4),
+    stroke: Math.round(count(s.stroke, 99)),
+    score: s.score,
+  };
+  return { id: m.id, hole: m.hole, shot };
+}
+
+export function replayMsg(v: unknown): { hole: number; id: string } | null {
+  const m = obj(v);
+  return isInt(m.hole, 0, MAX_HOLE - 1) && isId(m.id) ? { hole: m.hole, id: m.id } : null;
+}
+
+/** Nur Einträge mit gültigem Namen und einer Zahl im erlaubten Bereich */
+function numbers(v: unknown, max: number): Record<string, number> {
+  return Object.fromEntries(Object.entries(obj(v)).slice(0, 32).filter((e): e is [string, number] => isId(e[0]) && isNum(e[1], 0, max)));
+}
+
+export function statsMsg(v: unknown): { id: string; stats: Stats } | null {
+  const m = obj(v);
+  return isId(m.id) ? { id: m.id, stats: numbers(m.stats, 1e5) } : null;
+}
+
+export function trapMsg(v: unknown): TrapMsg | null {
+  const m = obj(v);
+  if (!isId(m.id)) return null;
+  const caught: Caught = Object.fromEntries(Object.entries(numbers(m.caught, 99)).map(([k, n]) => [k, Math.floor(n)]));
+  const hit = obj(m.hit);
+  const valid = isId(hit.owner) && typeof hit.type === 'string' && Object.hasOwn(ITEMS, hit.type);
+  return { id: m.id, caught, hit: valid ? { owner: hit.owner as string, type: hit.type as ItemType } : undefined };
+}

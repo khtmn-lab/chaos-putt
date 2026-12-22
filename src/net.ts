@@ -2,11 +2,18 @@ import { createClient, type RealtimeChannel, type SupabaseClient } from '@supaba
 import type { PlacedItem } from './course/types';
 import type { ShotRecord } from './game';
 import type { TrapMsg } from './traps';
+import * as check from './validate';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
-export const supabase: SupabaseClient | null = url && key ? createClient(url, key) : null;
+export const supabase: SupabaseClient | null =
+  url && key
+    ? createClient(url, key, {
+        // Es gibt keine Anmelde-Links. Sonst könnte ein fremder Link (#access_token=...) jemanden heimlich in einen anderen Account einloggen.
+        auth: { detectSessionInUrl: false },
+      })
+    : null;
 export const onlineAvailable = supabase !== null;
 
 export interface LobbyMeta {
@@ -82,6 +89,10 @@ type Handlers = {
   onTrap?: (m: TrapMsg) => void;
 };
 
+/** So viele Einträge werden höchstens beachtet, falls jemand einen Kanal flutet */
+const MAX_PRESENT = 24;
+const MAX_LISTINGS = 50;
+
 /** Ein Raum = ein Supabase-Realtime-Kanal mit Presence (wer ist da) und Broadcast (Bälle, Punkte). */
 export class Room {
   private channel: RealtimeChannel;
@@ -100,27 +111,43 @@ export class Room {
       .on('presence', { event: 'sync' }, () => {
         const state = this.channel.presenceState<PlayerInfo>();
         const list: PlayerInfo[] = [];
-        for (const metas of Object.values(state)) {
-          const m = metas[0];
-          if (m) list.push({ id: m.id, name: m.name, color: m.color, skin: m.skin, account: m.account, joinedAt: m.joinedAt, lobby: m.lobby });
+        for (const [key, metas] of Object.entries(state)) {
+          const p = check.playerInfo(metas[0], key);
+          if (p) list.push(p);
         }
         list.sort((a, b) => a.joinedAt - b.joinedAt);
+        const mine = list.find((p) => p.id === me.id);
+        list.length = Math.min(list.length, MAX_PRESENT);
+        if (mine && !list.includes(mine)) list.push(mine);
         this.players = list;
         this.h.onPlayers(list);
       })
-      .on('broadcast', { event: 'start' }, ({ payload }) => this.h.onStart(payload.participants ?? [], payload.seed))
-      .on('broadcast', { event: 'hole' }, ({ payload }) => this.h.onHole(payload.index, payload.items))
-      .on('broadcast', { event: 'build' }, ({ payload }) => this.h.onBuild(payload.round))
-      .on('broadcast', { event: 'place' }, ({ payload }) => this.h.onPlace(payload.owner, payload.item ?? null))
-      .on('broadcast', { event: 'used' }, ({ payload }) => this.h.onUsed?.(payload.id))
-      .on('broadcast', { event: 'hit' }, ({ payload }) => this.h.onHit?.(payload.target, payload.dv))
+      .on('broadcast', { event: 'start' }, this.on(check.startMsg, (m) => this.h.onStart(m.participants, m.seed)))
+      .on('broadcast', { event: 'hole' }, this.on(check.holeMsg, (m) => this.h.onHole(m.index, m.items)))
+      .on('broadcast', { event: 'build' }, this.on(check.buildMsg, (round) => this.h.onBuild(round)))
+      .on('broadcast', { event: 'place' }, this.on(check.placeMsg, (m) => this.isOther(m.owner) && this.h.onPlace(m.owner, m.item)))
+      .on('broadcast', { event: 'used' }, this.on(check.usedMsg, (id) => this.h.onUsed?.(id)))
+      .on('broadcast', { event: 'hit' }, this.on(check.hitMsg, (m) => this.h.onHit?.(m.target, m.dv)))
       .on('broadcast', { event: 'finish' }, () => this.h.onFinish())
-      .on('broadcast', { event: 'ball' }, ({ payload }) => this.h.onBall(payload as BallState))
-      .on('broadcast', { event: 'score' }, ({ payload }) => this.h.onScore(payload as ScoreMsg))
-      .on('broadcast', { event: 'shot' }, ({ payload }) => this.h.onShot?.(payload as ShotMsg))
-      .on('broadcast', { event: 'replay' }, ({ payload }) => this.h.onReplay?.(payload.hole, payload.id))
-      .on('broadcast', { event: 'stats' }, ({ payload }) => this.h.onStats?.(payload.id, payload.stats ?? {}))
-      .on('broadcast', { event: 'trap' }, ({ payload }) => this.h.onTrap?.(payload as TrapMsg));
+      .on('broadcast', { event: 'ball' }, this.on(check.ballMsg, (m) => this.isOther(m.id) && this.h.onBall(m)))
+      .on('broadcast', { event: 'score' }, this.on(check.scoreMsg, (m) => this.isOther(m.id) && this.h.onScore(m)))
+      .on('broadcast', { event: 'shot' }, this.on(check.shotMsg, (m) => this.isOther(m.id) && this.h.onShot?.(m)))
+      .on('broadcast', { event: 'replay' }, this.on(check.replayMsg, (m) => this.h.onReplay?.(m.hole, m.id)))
+      .on('broadcast', { event: 'stats' }, this.on(check.statsMsg, (m) => this.isOther(m.id) && this.h.onStats?.(m.id, m.stats)))
+      .on('broadcast', { event: 'trap' }, this.on(check.trapMsg, (m) => this.isOther(m.id) && this.h.onTrap?.(m)));
+  }
+
+  /** Nachricht erst prüfen, dann weitergeben; ungültige fallen weg */
+  private on<T>(parse: (v: unknown) => T | null, handle: (m: T) => void) {
+    return ({ payload }: { payload?: unknown }) => {
+      const m = parse(payload);
+      if (m !== null) handle(m);
+    };
+  }
+
+  /** Über den eigenen Ball und die eigenen Punkte entscheidet nur dieser Browser, und wer nicht im Raum ist, zählt nicht */
+  private isOther(id: string) {
+    return id !== this.me.id && this.players.some((p) => p.id === id);
   }
 
   join(): Promise<void> {
@@ -234,8 +261,8 @@ export class Directory {
       const state = this.channel.presenceState<LobbyListing>();
       const byCode = new Map<string, LobbyListing>();
       for (const metas of Object.values(state)) {
-        const m = metas[0];
-        if (m && m.code) byCode.set(m.code, { code: m.code, name: m.name, mode: m.mode, host: m.host, players: m.players, maxPlayers: m.maxPlayers, isPublic: true, inGame: m.inGame });
+        const l = check.lobbyListing(metas[0]);
+        if (l && byCode.size < MAX_LISTINGS) byCode.set(l.code, l);
       }
       this.listings = [...byCode.values()].sort((a, b) => Number(a.inGame) - Number(b.inGame) || b.players - a.players);
       this.onChange(this.listings);
@@ -267,9 +294,8 @@ export function getDirectory(): Directory | null {
 
 export function randomRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let s = '';
-  for (let i = 0; i < 5; i++) s += chars[Math.floor(Math.random() * chars.length)];
-  return s;
+  // 32 Zeichen, darum trifft jedes Byte jedes Zeichen gleich oft
+  return Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => chars[b % chars.length]).join('');
 }
 
 /** Speichert das Endergebnis einer Runde, bonus = abgezogene Fallen-Punkte (optional, nur wenn Supabase konfiguriert ist). */

@@ -98,10 +98,10 @@ export class CourseBrowser {
             return `<li class="lobby-item course-item">
               <div class="info"><div class="title">${esc(c.name)}</div><div class="meta">${holesText(c.holes.length)}${c.party ? ` &middot; Party ${c.party} Runden` : ''} &middot; ${state}</div></div>
               <div class="course-actions">
-                <button class="btn btn-primary" data-act="edit" data-id="${c.id}">Bearbeiten</button>
+                <button class="btn btn-primary" data-act="edit" data-id="${esc(c.id)}">Bearbeiten</button>
                 <button class="btn" data-act="solo" data-v="${esc(customId(c))}">Solo</button>
                 <button class="btn online-only" data-act="lobby" data-v="${esc(customId(c))}" ${c.remoteId ? '' : 'disabled title="Erst im Editor online teilen"'}>Mit Freunden</button>
-                <button class="btn ${del ? 'btn-danger' : ''}" data-act="delete" data-id="${c.id}">${del ? 'Wirklich löschen?' : 'Löschen'}</button>
+                <button class="btn ${del ? 'btn-danger' : ''}" data-act="delete" data-id="${esc(c.id)}">${del ? 'Wirklich löschen?' : 'Löschen'}</button>
               </div></li>`;
           })
           .join('')

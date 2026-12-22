@@ -1,3 +1,4 @@
+import './frame';
 import { THEMES } from './scenery/themes';
 import { renderEffects, type ActiveEffect } from './hud-effects';
 import { sfx } from './sound';
@@ -14,6 +15,7 @@ import { courseToDef, type CustomCourse } from './editor/format';
 import { countPlay, ensureCourse, loadLocal, publish, registerLocal, saveLocal } from './editor/store';
 import { CLASSIC } from './course/classic';
 import { applyItem, ITEMS, randomOffer } from './course/items';
+import { cleanColor, isRoomCode } from './validate';
 import type { ItemType, PlacedItem } from './course/types';
 import { Game, MAX_STROKES, REPLAY_MAX, type ShotRecord, type StatKey } from './game';
 import { campaignScenery, pickScenery } from './scenery';
@@ -46,7 +48,7 @@ type Screen = (typeof SCREENS)[number];
 // ---------- Zustand ----------
 
 const myId = crypto.randomUUID();
-let myColor = localStorage.getItem('cp-color') ?? COLORS[Math.floor(Math.random() * COLORS.length)];
+let myColor = cleanColor(localStorage.getItem('cp-color'), COLORS[Math.floor(Math.random() * COLORS.length)]);
 /** Gewähltes Design, solange es (noch) freigeschaltet ist */
 function storedSkin(): SkinId {
   const { id } = getSkin(localStorage.getItem('cp-skin'));
@@ -460,7 +462,7 @@ onAccount(() => void room?.updateMe({ account: getAccount()?.id }));
 
 // Spielstand aus dem Account geladen: Ball und Kampagnen neu zeichnen
 window.addEventListener('cp-progress', () => {
-  myColor = localStorage.getItem('cp-color') ?? myColor;
+  myColor = cleanColor(localStorage.getItem('cp-color'), myColor);
   game.setBallColor(myColor, mySkin);
   renderColors();
   refreshUnlocks();
@@ -629,13 +631,15 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
     },
     onStart: (ids, seed) => startGame(ids, seed),
     onHole: (i, list) => {
-      if (!inGame || !participants.includes(myId)) return;
+      if (!inGame || !participants.includes(myId) || i >= COURSE.length) return;
       if (list) items = list;
       beginHole(i);
     },
-    onBuild: (r) => inGame && participants.includes(myId) && beginBuild(r),
+    onBuild: (r) => inGame && course.party && r < COURSE.length && participants.includes(myId) && beginBuild(r),
     onPlace: (owner, item) => {
       if (!inGame) return;
+      // höchstens ein Gegenstand pro Spieler und Runde, Bananenschalen kommen auch später dazu
+      if (item && item.type !== 'banana' && (phase !== 'build' || placedBy.has(owner))) return;
       if (item) placeItem(item);
       else placedBy.add(owner);
       renderBuild();
@@ -812,7 +816,7 @@ $('start').onclick = () => {
 // Einladungslink geöffnet?
 const params = new URLSearchParams(location.search);
 const linkCode = params.get('room')?.toUpperCase();
-if (linkCode && onlineAvailable) {
+if (isRoomCode(linkCode) && onlineAvailable) {
   codeInput.value = linkCode;
   // ohne Namen öffnet sich erst „Mein Ball“, danach geht es direkt in die Lobby
   joinRoom(linkCode);
@@ -1433,7 +1437,7 @@ window.addEventListener('keydown', (e) => {
 
 // Link auf eine geteilte Strecke (?course=<id>)
 const linkCourse = params.get('course');
-if (!linkCode || !onlineAvailable) {
+if (!isRoomCode(linkCode) || !onlineAvailable) {
   if (linkCourse && /^[0-9a-f-]{36}$/i.test(linkCourse)) {
     show('courses');
     courseBrowser.show(linkCourse);
