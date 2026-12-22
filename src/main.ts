@@ -140,7 +140,7 @@ const game = new Game($('stage'), myColor, {
     document.body.classList.toggle('charging', p > 0);
   },
   onBallMove: (p) => room?.sendBall({ id: myId, hole: holeIndex, p, strokes: myStrokes }),
-  onSunk: (n) => holeDone(n),
+  onSunk: (n, inCup) => holeDone(n, inCup ? 'cup' : 'max'),
   onItemUsed: (id) => {
     room?.sendUsed(id);
     removeItem(id);
@@ -841,6 +841,12 @@ $('solo-start').onclick = () => {
 };
 
 const isMulti = () => !!room && participants.length > 1;
+/** Allein hält die Pause das Spiel wirklich an */
+const isFrozen = () => paused && inGame && !isMulti();
+/** Wie setTimeout, wartet aber das Ende einer Pause ab */
+function later(fn: () => void, ms: number) {
+  setTimeout(() => (isFrozen() ? later(fn, 250) : fn()), ms);
+}
 /** Mitspieler, die noch in der Lobby sind und an der Runde teilnehmen */
 const activePlayers = () => players.filter((p) => participants.includes(p.id));
 
@@ -955,7 +961,7 @@ function pickItem(type: ItemType) {
     placeItem(item);
     if (type === 'bomb') toast('Bumm!', true);
     renderBuild();
-    if (!isMulti()) setTimeout(() => inGame && phase === 'build' && beginHole(buildRound), 900);
+    if (!isMulti()) later(() => inGame && phase === 'build' && beginHole(buildRound), 900);
   });
 }
 
@@ -1005,7 +1011,7 @@ function beginHole(i: number) {
   renderBoard();
 }
 
-function holeDone(strokes: number, timeout = false) {
+function holeDone(strokes: number, how: 'cup' | 'max' | 'time' = 'cup') {
   if (myDone) return;
   myDone = true;
   myDoneAt = performance.now();
@@ -1014,7 +1020,7 @@ function holeDone(strokes: number, timeout = false) {
   if (isCampaignId(course.id)) saveCampaignHole(course.id, holeIndex, scores.get(myId)!, !room);
   else if (!testing && isRanked(course.id)) saveBest(course.id, holeIndex, strokes);
   const oldRecord = friendRecords[holeIndex];
-  const isRecord = !timeout && oldRecord != null && strokes < oldRecord && strokes < holeMax();
+  const isRecord = how === 'cup' && oldRecord != null && strokes < oldRecord;
   if (isRecord) friendRecords[holeIndex] = strokes;
   room?.sendScore({ id: myId, hole: holeIndex, strokes });
   const best = game.getBestShot();
@@ -1022,7 +1028,7 @@ function holeDone(strokes: number, timeout = false) {
     holeShots.set(myId, best);
     room?.sendShot({ id: myId, hole: holeIndex, shot: best });
   }
-  toast(timeout ? 'Zeit abgelaufen' : strokes === 1 ? 'Hole in One!' : isRecord ? 'Neuer Rekord!' : strokes >= holeMax() ? 'Zu viele Schläge' : scoreName(strokes - par));
+  toast(how === 'time' ? 'Zeit abgelaufen' : how === 'max' ? 'Zu viele Schläge' : strokes === 1 ? 'Hole in One!' : isRecord ? 'Neuer Rekord!' : scoreName(strokes - par));
   if (!isMulti()) {
     const hole = holeIndex;
     const next = () => {
@@ -1030,7 +1036,7 @@ function holeDone(strokes: number, timeout = false) {
       if (holeIndex + 1 < COURSE.length) advance(holeIndex + 1);
       else finish();
     };
-    setTimeout(() => {
+    later(() => {
       if (!inGame || holeIndex !== hole) return;
       // Testfahrt aus dem Editor: ohne Wiederholung direkt zurück
       if (testing || !showReplay(myId, next)) next();
@@ -1063,7 +1069,7 @@ function updateWaiting() {
 
 // Timer und Host-Logik (Weiterschalten, wenn alle fertig sind)
 setInterval(() => {
-  if (!inGame) return;
+  if (!inGame || isFrozen()) return;
   if (phase === 'build') {
     buildTick();
     return;
@@ -1077,7 +1083,7 @@ setInterval(() => {
 
   if (!myDone && left <= 0) {
     game.forceFinish();
-    holeDone(holeMax(), true);
+    holeDone(holeMax(), 'time');
   }
 
   if (room?.isHost && !advancing) {
@@ -1198,7 +1204,7 @@ function cycleSpectate(dir: number) {
 $('spec-prev').onclick = () => cycleSpectate(-1);
 $('spec-next').onclick = () => cycleSpectate(1);
 window.addEventListener('keydown', (e) => {
-  if (!spectating || paused) return;
+  if (!spectating || paused || game.situation === 'freecam') return;
   if (e.key === 'q' || e.key === 'Q') cycleSpectate(-1);
   if (e.key === 'e' || e.key === 'E') cycleSpectate(1);
 });
@@ -1339,7 +1345,7 @@ const strokesText = (n: number) => `${n} ${n === 1 ? 'Schlag' : 'Schläge'}`;
 
 function scoreName(diff: number) {
   const names: Record<number, string> = { [-3]: 'Albatros!', [-2]: 'Eagle!', [-1]: 'Birdie!', 0: 'Par', 1: 'Bogey', 2: 'Doppel-Bogey' };
-  return names[diff] ?? `+${diff}`;
+  return names[diff] ?? (diff < 0 ? `${-diff} unter Par!` : `+${diff}`);
 }
 
 function renderBoard() {
@@ -1381,9 +1387,13 @@ function escapeHtml(s: string) {
 
 // ---------- Pausenmenü ----------
 
+let pausedAt = 0;
 function setPaused(p: boolean) {
+  if (p && !paused) pausedAt = performance.now();
+  if (!p && isFrozen()) buildStartedAt += performance.now() - pausedAt;
   paused = p;
   game.paused = p;
+  game.freeze(isFrozen());
   if (p) game.cancelCharge();
   $('pause').classList.toggle('hidden', !p);
   settings.hide();

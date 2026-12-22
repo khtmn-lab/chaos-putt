@@ -167,7 +167,10 @@ export class Effects {
   }
 
   clear() {
-    for (const p of this.parts) this.group.remove(p.obj);
+    for (const p of this.parts) {
+      this.group.remove(p.obj);
+      (p.obj.material as THREE.Material).dispose();
+    }
     this.parts = [];
     while (this.decals.length) this.removeDecal(0);
   }
