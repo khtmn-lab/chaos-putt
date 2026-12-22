@@ -497,8 +497,9 @@ function chunkTrimesh(positions: number[], indices: number[], per: number): CANN
 function buildSkirts(t: TrackPiece, samples: TrackSample[], out: BuiltHole) {
   const positions: number[] = [];
   const indices: number[] = [];
+  let bridge = false;
   const add = (v: THREE.Vector3) => {
-    positions.push(v.x, v.y, v.z, v.x, GROUND_Y, v.z);
+    positions.push(v.x, v.y, v.z, v.x, bridge ? v.y - BRIDGE_T : GROUND_Y, v.z);
   };
   const strip = (pts: THREE.Vector3[]) => {
     const base = positions.length / 3;
@@ -508,23 +509,38 @@ function buildSkirts(t: TrackPiece, samples: TrackSample[], out: BuiltHole) {
       indices.push(a, b, c, b, d, c);
     }
   };
-  for (const side of [-1, 1]) {
-    const pts = samples.map((s) => {
-      const wall = !!t.segments[s.seg]?.walls && s.pipe < 0.05;
-      const edge = profile(s, side < 0 ? 0 : K - 1, t.width);
-      // unter der Bande ansetzen, damit sich Bande und Erde nicht überlagern (Flimmern)
-      if (wall) edge.addScaledVector(s.right, side * 0.2).addScaledVector(s.up, -0.32);
-      else edge.addScaledVector(s.up, -0.02);
-      return edge;
-    });
-    strip(pts);
+  // Zusammenhängende Stücke ohne Lücken; Brücken bekommen nur einen flachen Unterbau auf Pfosten
+  const kindOf = (s: TrackSample) => (t.segments[s.seg]?.gap ? 'gap' : t.segments[s.seg]?.bridge ? 'bridge' : 'solid');
+  for (let from = 0, i = 1; i <= samples.length; i++) {
+    if (i < samples.length && kindOf(samples[i]) === kindOf(samples[from])) continue;
+    const kind = kindOf(samples[from]);
+    const run = samples.slice(from, Math.min(i + 1, samples.length));
+    from = i;
+    if (kind === 'gap' || run.length < 2) continue;
+    bridge = kind === 'bridge';
+    skirtRun(run);
+    if (bridge) buildBridge(t, run, samples, out);
   }
-  // Enden
-  for (const s of [samples[0], samples[samples.length - 1]]) {
-    const pts: THREE.Vector3[] = [];
-    for (let j = 0; j < K; j++) pts.push(profile(s, j, t.width).addScaledVector(s.up, -0.02));
-    strip(pts);
+  function skirtRun(run: TrackSample[]) {
+    for (const side of [-1, 1]) {
+      const pts = run.map((s) => {
+        const wall = !!t.segments[s.seg]?.walls && s.pipe < 0.05;
+        const edge = profile(s, side < 0 ? 0 : K - 1, t.width);
+        // unter der Bande ansetzen, damit sich Bande und Erde nicht überlagern (Flimmern)
+        if (wall) edge.addScaledVector(s.right, side * 0.2).addScaledVector(s.up, -0.32);
+        else edge.addScaledVector(s.up, -0.02);
+        return edge;
+      });
+      strip(pts);
+    }
+    // Enden
+    for (const s of [run[0], run[run.length - 1]]) {
+      const pts: THREE.Vector3[] = [];
+      for (let j = 0; j < K; j++) pts.push(profile(s, j, t.width).addScaledVector(s.up, -0.02));
+      strip(pts);
+    }
   }
+  if (!positions.length) return;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setIndex(indices);
@@ -535,6 +551,43 @@ function buildSkirts(t: TrackPiece, samples: TrackSample[], out: BuiltHole) {
   const mesh = new THREE.Mesh(geo, earthMat());
   mesh.receiveShadow = true;
   out.group.add(mesh);
+}
+
+const BRIDGE_T = 0.35;
+
+/** Unterseite und Pfosten einer Brücke. Pfosten lassen tiefer liegende Bahnen frei. */
+function buildBridge(t: TrackPiece, run: TrackSample[], all: TrackSample[], out: BuiltHole) {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const half = t.width / 2 + 0.2;
+  run.forEach((s, i) => {
+    for (const side of [-1, 1]) {
+      const v = s.center.clone().addScaledVector(s.right, side * half);
+      positions.push(v.x, v.y - BRIDGE_T + 0.02, v.z);
+    }
+    if (i) indices.push(i * 2 - 2, i * 2, i * 2 - 1, i * 2 - 1, i * 2, i * 2 + 1);
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  const wood = new THREE.MeshLambertMaterial({ color: MAP.wallTop, side: THREE.DoubleSide });
+  out.group.add(new THREE.Mesh(geo, wood));
+  let last = -Infinity;
+  for (const s of run) {
+    if (s.dist - last < 3) continue;
+    last = s.dist;
+    for (const side of [-1, 1]) {
+      const v = s.center.clone().addScaledVector(s.right, side * (t.width / 2));
+      const top = v.y - BRIDGE_T;
+      const blocked = all.some((o) => o.center.y < v.y - 0.8 && Math.hypot(o.center.x - v.x, o.center.z - v.z) < t.width / 2 + 0.35);
+      if (blocked || top - GROUND_Y < 0.3) continue;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, top - GROUND_Y, 10), wood);
+      post.position.set(v.x, (top + GROUND_Y) / 2, v.z);
+      post.castShadow = true;
+      out.group.add(post);
+    }
+  }
 }
 
 function earthColorsWorld(geo: THREE.BufferGeometry, y0: number, y1: number) {

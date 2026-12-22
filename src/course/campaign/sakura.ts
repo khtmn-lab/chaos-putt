@@ -1,0 +1,76 @@
+import { go, green, hole, left, right, room, roomLeft, roomRight, thing } from './kit';
+
+/** Kirschblütengarten: schmale Wege, Tore, Brücken und ein Turm. Hier zählt Genauigkeit. */
+export const SAKURA = () => [
+  hole('Kiesweg', 3, 3.4, [go(6), right(45, 6), left(90, 6), right(45, 6), go(3), green(5, 5)]),
+  hole('Torii', 5, 4, [
+    go(17, { on: [thing('bar', 5, -1.3, { size: 1.4 }), thing('bar', 5, 1.3, { size: 1.4 }), thing('bar', 9.5, -0.6, { size: 2.8 }), thing('bar', 14, 0.6, { size: 2.8 })] }),
+    left(90, 4),
+    go(3),
+    green(),
+  ]),
+  hole('Teichbrücke', 3, 3.2, [go(5), go(3.5, { up: 0.8, bridge: true }), go(4, { walls: false, bridge: true }), go(3.5, { up: -0.8, bridge: true }), go(4), right(90, 4), go(2), green()]),
+  hole('Laternenweg', 4, 3.4, [
+    go(6),
+    roomLeft(5, 5, 3, { on: [thing('post', 3.9, -0.9, { size: 0.25 })] }),
+    go(4),
+    roomRight(5, 5, 3, { on: [thing('post', 3.9, 0.9, { size: 0.25 })] }),
+    go(4),
+    roomRight(5, 5, 3),
+    go(3),
+    green(),
+  ]),
+  hole('Teezeremonie', 3, 4.2, [
+    go(5),
+    go(5, { on: [thing('conveyor', 2.5, -1, { yaw: 180 }), thing('conveyor', 2.5, 1)] }),
+    go(3),
+    right(90, 4.6),
+    go(6, { on: [thing('conveyor', 3, 1, { yaw: 180 }), thing('conveyor', 3, -1)] }),
+    go(2),
+    green(),
+  ]),
+  hole('Der Fächer', 4, 4, [go(17, { on: [thing('fan', 7, -4.4, { yaw: -90 }), thing('bar', 10.5, 0.7, { size: 2.6 }), thing('bar', 14, -0.9, { size: 2.2 })] }), left(90, 4.4), go(3), green()]),
+  hole('Pagode', 4, 3.6, [
+    go(9, { on: [thing('booster', 7)] }),
+    go(5, { up: 0.6 }),
+    left(180, 5.5, { up: 1, bridge: true }),
+    left(180, 5.5, { up: 1, bridge: true }),
+    go(8, { bridge: true }),
+    go(8, { up: -2.6 }),
+    go(4),
+    green(),
+  ]),
+  hole('Steingarten', 3, 3.6, [
+    go(5),
+    room(
+      10,
+      8,
+      {
+        patches: [['sand', [1.8, -4, 4.4, 1]], ['sand', [6, -1, 8.4, 4]]],
+        on: [thing('post', 3, -1.6, { size: 0.5 }), thing('post', 3.4, 2.6, { size: 0.35 }), thing('post', 5.2, 0.2, { size: 0.4 }), thing('post', 7.2, 1.8, { size: 0.55 }), thing('post', 7.4, -2.4, { size: 0.35 })],
+      },
+      -2,
+    ),
+    go(3),
+    green(5, 5),
+  ]),
+  hole(
+    'Blütensturm',
+    5,
+    3.8,
+    [
+      go(8, { on: [thing('gate', 5, 0, { size: 1.5, speed: 0.28 })] }),
+      go(5, { up: 1.2 }),
+      right(90, 6, { walls: false, bridge: true }),
+      go(4, { bridge: true }),
+      right(90, 6, { up: -1.2 }),
+      go(6, { on: [thing('mill', 3)] }),
+      left(90, 5),
+      go(3),
+      roomLeft(7, 7, 4.4, { on: [thing('post', 2.4, 0.9), thing('post', 4.4, 1.6), thing('post', 5.6, -0.4)] }),
+      go(3),
+      green(),
+    ],
+    { boxes: true },
+  ),
+];

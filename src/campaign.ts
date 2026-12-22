@@ -1,0 +1,82 @@
+// Kampagnen-Auswahl und gespeicherter Fortschritt (nur in diesem Browser).
+import './campaign.css';
+import { CAMPAIGNS, type CourseDef } from './course';
+import { THEMES } from './scenery';
+
+const KEY = 'cp-campaigns';
+
+interface Progress {
+  /** Bestes Ergebnis pro Loch */
+  best: (number | null)[];
+  /** Bestes Gesamtergebnis */
+  total?: number;
+  /** Angefangene Solo-Runde: Schläge der schon gespielten Löcher */
+  run?: number[];
+}
+
+const isCount = (v: unknown): v is number => typeof v === 'number' && v > 0 && v < 100;
+
+function loadAll(): Record<string, Progress> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+export function campaignProgress(id: string): Progress {
+  const p: Partial<Progress> = loadAll()[id] ?? {};
+  const run = Array.isArray(p.run) ? p.run : [];
+  return {
+    best: Array.from({ length: 9 }, (_, i) => (isCount(p.best?.[i]) ? p.best![i] : null)),
+    total: isCount(p.total) ? p.total : undefined,
+    run: run.length && run.length < 9 && run.every(isCount) ? run : undefined,
+  };
+}
+
+/** Ergebnis eines Lochs merken. played = alle bisherigen Löcher dieser Runde, solo = kann später fortgesetzt werden */
+export function saveCampaignHole(id: string, hole: number, played: number[], solo: boolean) {
+  const all = loadAll();
+  const p = campaignProgress(id);
+  p.best[hole] = Math.min(p.best[hole] ?? Infinity, played[hole]);
+  const done = Array.from({ length: 9 }, (_, i) => played[i]).filter(isCount);
+  if (done.length === 9) p.total = Math.min(p.total ?? Infinity, done.reduce((a, b) => a + b, 0));
+  if (solo) p.run = done.length < 9 ? done : undefined;
+  all[id] = p;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(all));
+  } catch {
+    // Speicher voll oder gesperrt: dann eben ohne Fortschritt
+  }
+}
+
+const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+
+function card(c: CourseDef): string {
+  const t = THEMES.find((x) => x.id === c.theme)!;
+  const p = campaignProgress(c.id);
+  const par = c.holes.reduce((a, h) => a + h.par, 0);
+  const dots = c.holes.map((h, i) => `<i class="${p.best[i] == null ? '' : p.best[i]! <= h.par ? 'gold' : 'done'}"></i>`).join('');
+  const hills = t.ridge.kind === 'none' ? 0x2fb3c4 : t.ridge.color;
+  const colors = `--top:${hex(t.sky.top)};--horizon:${hex(t.sky.horizon)};--far:${hex(hills)};--near:${hex(t.ground[0])}`;
+  return `<li class="campaign-card">
+    <button class="campaign-play" data-id="${c.id}" style="${colors}">
+      <span class="campaign-name">${c.name}</span>
+      <span class="campaign-state">${p.run ? `Weiter: Loch ${p.run.length + 1}` : p.total ? `${p.total} / Par ${par}` : `Par ${par}`}</span>
+      <span class="campaign-dots" role="img" aria-label="${p.best.filter((b) => b != null).length} von 9 Löchern gespielt">${dots}</span>
+    </button>
+    ${p.run ? `<button class="campaign-restart" data-restart="${c.id}" aria-label="${c.name} neu starten">Neu</button>` : ''}
+  </li>`;
+}
+
+/** Karten in die Liste zeichnen. play bekommt die Schläge der schon gespielten Löcher. */
+export function renderCampaigns(list: HTMLElement, play: (id: string, run: number[]) => void) {
+  list.innerHTML = CAMPAIGNS.map(card).join('');
+  list.querySelectorAll<HTMLElement>('[data-id]').forEach((b) => (b.onclick = () => play(b.dataset.id!, campaignProgress(b.dataset.id!).run ?? [])));
+  list.querySelectorAll<HTMLElement>('[data-restart]').forEach((b) => (b.onclick = () => play(b.dataset.restart!, [])));
+}
+
+export function fillCampaignSelect(select: HTMLSelectElement) {
+  select.innerHTML = CAMPAIGNS.map((c) => `<option value="${c.id}">${c.name}</option>`).join('');
+}

@@ -1,0 +1,23 @@
+/* Kampagnen-Auswahl: eine Karte pro Landschaft in deren Farben */
+.campaign-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.campaign-card { position: relative; }
+.campaign-play {
+  width: 100%; height: 132px; padding: 12px 14px; border-radius: var(--radius); border: 2px solid rgba(255, 255, 255, 0.35);
+  display: flex; flex-direction: column; align-items: flex-start; text-align: left; overflow: hidden;
+  background:
+    radial-gradient(90% 60% at 25% 118%, var(--near) 0 99%, transparent 100%),
+    radial-gradient(80% 66% at 90% 116%, var(--near) 0 99%, transparent 100%),
+    radial-gradient(60% 72% at 62% 104%, var(--far) 0 99%, transparent 100%),
+    linear-gradient(var(--top), var(--horizon) 78%);
+  transition: transform 0.12s, border-color 0.15s;
+}
+.campaign-play:hover, .campaign-play:focus-visible { transform: translateY(-2px); border-color: #fff; }
+.campaign-name { font-family: 'Fredoka', sans-serif; font-size: 1.2rem; font-weight: 600; }
+.campaign-name, .campaign-state { padding: 2px 9px; border-radius: 9px; background: rgba(16, 32, 25, 0.72); }
+.campaign-state { margin-top: 5px; font-size: 0.85rem; font-weight: 800; }
+.campaign-dots { margin-top: auto; display: flex; gap: 5px; padding: 5px 8px; border-radius: 999px; background: rgba(16, 32, 25, 0.72); }
+.campaign-dots i { width: 10px; height: 10px; border-radius: 50%; background: rgba(255, 255, 255, 0.25); }
+.campaign-dots i.done { background: #fff; }
+.campaign-dots i.gold { background: #f3c64f; }
+.campaign-restart { position: absolute; right: 10px; bottom: 10px; padding: 5px 12px; border-radius: 10px; font-weight: 800; background: rgba(16, 32, 25, 0.85); border: 1px solid var(--line); }
+.campaign-restart:hover { background: #24412f; }

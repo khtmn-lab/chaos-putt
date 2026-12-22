@@ -3,7 +3,8 @@ import { renderEffects, type ActiveEffect } from './hud-effects';
 import { sfx } from './sound';
 import { music } from './music';
 import './style.css';
-import { COURSES, DEFAULT_COURSE, getCourse, hasCourse, isCustomId, type CourseDef } from './course';
+import { COURSES, DEFAULT_COURSE, getCourse, hasCourse, isCampaignId, isCustomId, type CourseDef } from './course';
+import { fillCampaignSelect, renderCampaigns, saveCampaignHole } from './campaign';
 import { Editor } from './editor/editor';
 import { CourseBrowser, fillCourseSelect } from './editor/courses';
 import { courseToDef, type CustomCourse } from './editor/format';
@@ -12,7 +13,7 @@ import { CLASSIC } from './course/classic';
 import { applyItem, ITEMS, randomOffer } from './course/items';
 import type { ItemType, PlacedItem } from './course/types';
 import { Game, MAX_STROKES, REPLAY_MAX, type ShotRecord, type StatKey } from './game';
-import { pickScenery } from './scenery';
+import { campaignScenery, pickScenery } from './scenery';
 import { computeAwards } from './awards';
 import { ProgressBar } from './progress';
 import { Settings } from './settings';
@@ -34,7 +35,7 @@ import {
 const COLORS = ['#ff4d6d', '#4dabff', '#ffd23f', '#5ee07a', '#c77dff', '#ff8c42', '#ffffff', '#3de0d0'];
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const SCREENS = ['home', 'play', 'ball', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor'] as const;
+const SCREENS = ['home', 'play', 'campaign', 'ball', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor'] as const;
 let paused = false;
 type Screen = (typeof SCREENS)[number];
 
@@ -244,6 +245,21 @@ async function playCustomSolo(id: string) {
   startGame([myId]);
 }
 
+// ---------- Kampagnen ----------
+
+/** Auswahl der Kampagnen mit aktuellem Fortschritt */
+function showCampaigns() {
+  show('campaign');
+  renderCampaigns($('campaign-list'), playCampaign);
+}
+
+function playCampaign(id: string, run: number[]) {
+  soloMode = id;
+  leaveRoom();
+  players = [me()];
+  startGame([myId], newSeed(), undefined, run);
+}
+
 // ---------- Navigation ----------
 
 function show(screen: Screen) {
@@ -268,6 +284,7 @@ document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
     if (target === 'create') $<HTMLInputElement>('lobby-name').value = `${myName()}s Lobby`;
     show(target);
     if (target === 'courses') courseBrowser.show();
+    if (target === 'campaign') showCampaigns();
     if (target === 'create' || target === 'solo') refreshCustomSelects();
     if (target === 'code') $<HTMLInputElement>('code-input').focus();
   });
@@ -422,22 +439,31 @@ const getVisibility = segmented('visibility');
 const getMaxPlayers = segmented('max-players');
 
 // Modus-Auswahl (Lobby erstellen und Solo) aus der Kursliste aufbauen, dazu "Eigene Strecke" mit Auswahlliste
-function renderModes(id: string, selectId: string) {
+function renderModes(id: string, selectId: string, campaignId?: string) {
   const box = $(id);
-  const select = $<HTMLSelectElement>(selectId);
+  const selects: Record<string, HTMLSelectElement> = { custom: $<HTMLSelectElement>(selectId) };
+  if (campaignId) selects.campaign = $<HTMLSelectElement>(campaignId);
   box.innerHTML =
     Object.values(COURSES)
       .map(
         (c, i) =>
           `<button data-value="${c.id}" class="${i === 0 ? 'active' : ''}"><b>${escapeHtml(c.name)}</b><small>${escapeHtml(c.description)}</small></button>`,
       )
-      .join('') + `<button data-value="custom"><b>Eigene Strecke</b></button>`;
-  box.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => (select.hidden = b.dataset.value !== 'custom')));
+      .join('') +
+    (campaignId ? '<button data-value="campaign"><b>Kampagne</b></button>' : '') +
+    '<button data-value="custom"><b>Eigene Strecke</b></button>';
+  box.querySelectorAll('button').forEach((b) =>
+    b.addEventListener('click', () => {
+      for (const [value, select] of Object.entries(selects)) select.hidden = b.dataset.value !== value;
+    }),
+  );
   const get = segmented(id);
-  return () => (get() === 'custom' ? select.value : get());
+  return () => selects[get()]?.value ?? get();
 }
-const getMode = renderModes('mode', 'mode-custom');
+const getMode = renderModes('mode', 'mode-custom', 'mode-campaign');
 const getSoloMode = renderModes('solo-mode', 'solo-custom');
+
+fillCampaignSelect($<HTMLSelectElement>('mode-campaign'));
 
 function refreshCustomSelects() {
   fillCourseSelect($<HTMLSelectElement>('mode-custom'), true);
@@ -448,6 +474,7 @@ function refreshCustomSelects() {
 function selectMode(boxId: string, selectId: string, courseId: string, onlineOnly: boolean) {
   const box = $(boxId);
   box.querySelectorAll<HTMLElement>('button').forEach((b) => b.classList.toggle('active', b.dataset.value === 'custom'));
+  box.parentElement!.querySelectorAll('select').forEach((s) => (s.hidden = true));
   const select = $<HTMLSelectElement>(selectId);
   select.hidden = false;
   fillCourseSelect(select, onlineOnly, courseId);
@@ -721,7 +748,8 @@ function newSeed() {
   return crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
 }
 
-async function startGame(ids: string[], seed = newSeed(), override?: CourseDef) {
+/** run = schon gespielte Löcher einer fortgesetzten Kampagne */
+async function startGame(ids: string[], seed = newSeed(), override?: CourseDef, run: number[] = []) {
   gameSeed = seed;
   participants = ids.length ? ids : [myId];
   if (!participants.includes(myId)) {
@@ -751,7 +779,8 @@ async function startGame(ids: string[], seed = newSeed(), override?: CourseDef) 
   statsBy.clear();
   items = [];
   game.setBallColor(myColor, mySkin);
-  beginHole(0);
+  if (run.length) scores.set(myId, [...run]);
+  beginHole(run.length);
 }
 
 /** Wer ein Loch nicht beendet hat (Zeit abgelaufen, Verbindung weg), bekommt die Maximalzahl */
@@ -856,7 +885,9 @@ function beginHole(i: number) {
   liveStrokes.clear();
   setSpectate(null);
   const h = COURSE[i];
-  game.setScenery(pickScenery(gameSeed, i));
+  // Fest aufgestellte Gegenstände der Bahn; im Party-Modus bleibt liegen, was die Spieler gebaut haben
+  if (!course.party) items = [...(h.items ?? [])];
+  game.setScenery(course.theme ? campaignScenery(course.theme, i) : pickScenery(gameSeed, i));
   game.loadHole(h);
   game.setItems(items);
   game.setPowerups(gameSeed + i * 7919);
@@ -874,6 +905,7 @@ function holeDone(strokes: number, timeout = false) {
   myDoneAt = performance.now();
   const par = COURSE[holeIndex].par;
   setScore(myId, holeIndex, strokes);
+  if (isCampaignId(course.id)) saveCampaignHole(course.id, holeIndex, scores.get(myId)!, !room);
   room?.sendScore({ id: myId, hole: holeIndex, strokes });
   const best = game.getBestShot();
   if (best) {
@@ -1178,7 +1210,8 @@ $('to-menu').onclick = () => {
   if (room) {
     show('lobby');
     renderLobby();
-  } else show('home');
+  } else if (isCampaignId(course.id)) showCampaigns();
+  else show('home');
   showMenuScene();
 };
 
@@ -1262,10 +1295,12 @@ $('leave-game').onclick = () => {
     backToEditor();
     return;
   }
+  const campaign = !room && isCampaignId(course.id);
   leaveRoom();
   inGame = false;
   showMenuScene();
-  show('home');
+  if (campaign) showCampaigns();
+  else show('home');
 };
 
 window.addEventListener('keydown', (e) => {

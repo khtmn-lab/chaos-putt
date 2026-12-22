@@ -25,6 +25,26 @@ Im Multiplayer spielen alle jedes Loch gleichzeitig, weiter geht es erst, wenn a
 
 Fällt der Ball von der Bahn, kommt er zurück an die letzte Stelle (+1 Strafschlag). Nach 10 Schlägen ist das Loch vorbei.
 
+## Kampagnen
+
+Unter **Spielen → Kampagnen** gibt es für jede der sieben Landschaften 9 feste Löcher. Jede Kampagne bleibt in ihrer Landschaft. Der Fortschritt (bestes Ergebnis pro Loch, angefangene Runde) liegt im Browser. Mit Freunden: „Lobby erstellen“ → „Kampagne“.
+
+Code: `src/course/campaign/` (`kit.ts` Baukasten, eine Datei pro Landschaft), Auswahl in `src/campaign.ts`. Ein Loch wird wie ein Weg beschrieben:
+
+```ts
+hole('Bachsprung', 3, 4, [          // Name, Par, Breite
+  go(9),                            // 9 m geradeaus
+  go(3.5, { up: 0.9 }),             // Rampe
+  gap(3.2, -0.7),                   // Lücke, Landung 0,7 m tiefer
+  go(9, { on: [thing('mill', 4)] }), // Drehmühle nach 4 m
+  left(90, 4),                      // Linkskurve, Radius 4 m
+  go(3),
+  green(),                          // Grün mit Loch
+])
+```
+
+Vor `room(...)` und `green(...)` muss die Bahn in eine der vier Himmelsrichtungen zeigen.
+
 ## Strecken-Editor
 
 Auf der Startseite unter **Strecken** baut man eigene Strecken und spielt die Strecken anderer.
@@ -68,6 +88,7 @@ Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast f
   - `designs.ts` – ein Design je Landschaft für Gegenstände und Strecke (Schlüssel = id der Landschaft)
   - `material.ts` / `trim.ts` – Muster im Shader bzw. Belag, Banden und Schmuck der Bahn
   - `terrain.ts` – Eis/Sand-Belag über ein Stück der Strecke
+  - `campaign/` – die Kampagnen mit 9 Löchern pro Landschaft
   - `classic.ts`, `chaos.ts` – die Modi; `index.ts` – Liste aller Modi
 - `src/scenery/` – Landschaft um jede Bahn, wechselt von Bahn zu Bahn bzw. Runde zu Runde (alle Spieler sehen dieselbe):
   - `themes.ts` – die Landschaften (Sommerwiese, Herbstwald, Winterwald, Tropeninsel, Wüstencanyon, Kirschblütengarten, Zauberwald) und ihre Rotation
