@@ -21,9 +21,9 @@ export interface TrackSample {
 
 export interface TrackMeshes {
   /** Boden-Netze, gruppiert nach Untergrund (jedes ein eigener Physik-Körper) */
-  floors: { surface: SurfaceId; color?: number; positions: number[]; indices: number[]; colors: number[] }[];
+  floors: { surface: SurfaceId; color?: number; positions: number[]; indices: number[]; colors: number[]; pp: number[] }[];
   /** Banden: Innenfläche für die Physik, Volumen für die Grafik */
-  walls: { physPositions: number[]; physIndices: number[]; visPositions: number[]; visIndices: number[]; visColors: number[] }[];
+  walls: { physPositions: number[]; physIndices: number[]; visPositions: number[]; visIndices: number[]; visColors: number[]; visPP: number[]; topFrom: number[]; from: number; to: number; side: 1 | -1 }[];
   samples: TrackSample[];
 }
 
@@ -116,6 +116,7 @@ function floorRun(samples: TrackSample[], from: number, to: number, width: numbe
   const positions: number[] = [];
   const indices: number[] = [];
   const colors: number[] = [];
+  const pp: number[] = [];
   const base = new THREE.Color(color ?? MAP.fairway);
   const wallSide = new THREE.Color(MAP.wall);
   const wallTop = new THREE.Color(MAP.wallTop);
@@ -128,6 +129,7 @@ function floorRun(samples: TrackSample[], from: number, to: number, width: numbe
     for (let j = 0; j < K; j++) {
       const v = profile(s, j, width);
       positions.push(v.x, v.y, v.z);
+      pp.push((j / (K - 1) - 0.5) * width * (1 + 0.57 * s.pipe), 0, s.dist);
       c.copy(base).multiplyScalar(stripe);
       // Halfpipe im Stil der Bahn: gleiche Fläche, oben eine Kante wie die Banden (orange, creme Rand)
       if (!color && s.pipe > 0) {
@@ -149,13 +151,12 @@ function floorRun(samples: TrackSample[], from: number, to: number, width: numbe
       indices.push(a, b, c, b, d, c);
     }
   }
-  return { surface, color, positions, indices, colors };
+  return { surface, color, positions, indices, colors, pp };
 }
 
-const WALL_SIDE = new THREE.Color(MAP.wall);
-const WALL_TOP = new THREE.Color(MAP.wallTop);
 
 function wallRun(samples: TrackSample[], from: number, to: number, half: number, h: number, side: 1 | -1) {
+  const WALL_SIDE = new THREE.Color(1, 1, 1), WALL_TOP = WALL_SIDE;
   const T = 0.2;
   const physPositions: number[] = [];
   const physIndices: number[] = [];
@@ -183,11 +184,17 @@ function wallRun(samples: TrackSample[], from: number, to: number, half: number,
     else physIndices.push(a, c, b, b, c, d);
   }
   // Grafik: jede Fläche mit eigenen Ecken (saubere, flache Schattierung), Deckel an den Enden
+  const visPP: number[] = [];
+  const topFrom: number[] = [];
   const quadStrip = (f: number, color: THREE.Color) => {
+    if (f === 1) topFrom.push(visIndices.length);
     const base = visPositions.length / 3;
     for (const row of rows) {
       push(visPositions, row[f]);
       push(visPositions, row[(f + 1) % 4]);
+      const d = samples[from + rows.indexOf(row)].dist;
+      const hs = [-0.3, h, h + T, h + T + 0.3 + h];
+      visPP.push(d, hs[f] + 0.001, 0, d, hs[f + 1] + 0.001, 0);
       visColors.push(color.r, color.g, color.b, color.r, color.g, color.b);
     }
     for (let r = 0; r < n - 1; r++) {
@@ -197,16 +204,18 @@ function wallRun(samples: TrackSample[], from: number, to: number, half: number,
   };
   quadStrip(0, WALL_SIDE); // innen
   quadStrip(1, WALL_TOP); // oben
+  topFrom.push(visIndices.length);
   quadStrip(2, WALL_SIDE); // außen
   for (const row of [rows[0], rows[n - 1]]) {
     const base = visPositions.length / 3;
     for (const v of row) {
       push(visPositions, v);
+      visPP.push(0, v.y, 0);
       visColors.push(WALL_SIDE.r, WALL_SIDE.g, WALL_SIDE.b);
     }
     visIndices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
-  return { physPositions, physIndices, visPositions, visIndices, visColors };
+  return { physPositions, physIndices, visPositions, visIndices, visColors, visPP, topFrom, from, to, side };
 }
 
 /** Höhe/Normal-Hilfe für Platzierungen außerhalb: nächstgelegene Probe */

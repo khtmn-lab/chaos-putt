@@ -6,6 +6,8 @@ import { buildTrackMeshes, K, profile, type TrackSample } from './track';
 import type { BoxPiece, HoleDef, MoverPiece, Piece, SurfaceId, TrackPiece, ZonePiece } from './types';
 import { bumperModel, spinnerArm, spinnerBase } from './models';
 import { MAP } from './theme';
+import { design } from './designs';
+import { flagMaterial, decorate, floorMaterial, railsAlong, wallMaterials } from './trim';
 
 /** Höhe des Geländes rund um die Bahnen (nur Grafik, der Ball fällt bei y < -1 ins Aus) */
 export const GROUND_Y = -1.5;
@@ -147,7 +149,27 @@ function buildPiece(piece: Piece, out: BuiltHole, addBody: (b: CANNON.Body, s: S
     if (piece.role === 'wall') out.bouncy.add(body);
     if (piece.visual === null) return;
 
-    const side = lambert(piece.color ?? SURFACES[surface].color);
+    if (piece.role === 'wall' && !piece.color && surface === 'wall') {
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const along = d >= w ? 2 : 0, gp = geo.attributes.position;
+      const pp = new Float32Array(gp.count * 3);
+      for (let i = 0; i < gp.count; i++) pp.set([gp.getComponent(i, along) + 50, gp.getY(i) + h / 2 + 0.001, 0], i * 3);
+      geo.setAttribute('pp', new THREE.BufferAttribute(pp, 3));
+      const [sm, tm] = wallMaterials();
+      const mesh = new THREE.Mesh(geo, [sm, sm, tm, sm, sm, sm]);
+      mesh.position.set(...piece.pos);
+      if (piece.quat) mesh.quaternion.set(...piece.quat);
+      mesh.castShadow = mesh.receiveShadow = true;
+      out.group.add(mesh);
+      const dir = new THREE.Vector3(along === 0 ? 1 : 0, 0, along === 2 ? 1 : 0).applyQuaternion(mesh.quaternion);
+      const len = Math.max(w, d), up = new THREE.Vector3(0, 1, 0).applyQuaternion(mesh.quaternion);
+      const base = mesh.position.clone().addScaledVector(up, -h / 2);
+      const inward = dir.clone().cross(up);
+      const path = Array.from({ length: Math.ceil(len / 0.35) + 1 }, (_, i, ) => i / Math.ceil(len / 0.35)).map((f) => ({ p: base.clone().addScaledVector(dir, (f - 0.5) * len), up, out: inward, dist: 50 + (f - 0.5) * len }));
+      out.group.add(railsAlong(path, h), decorate(path, h));
+      return;
+    }
+    const side = piece.role === 'floor' && surface === 'grass' && !piece.color ? floorMaterial(false) : lambert(piece.color ?? SURFACES[surface].color);
     // Banden wie auf der langen Bahn: Seiten orange, Oberkante creme
     const topMat = piece.role === 'wall' && !piece.color && surface === 'wall' ? lambert(MAP.wallTop) : side;
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [side, side, topMat, side, side, side]);
@@ -328,7 +350,7 @@ function buildCupFloor(p: BoxPiece, def: HoleDef, out: BuiltHole, addBody: (b: C
   shape.holes.push(hole);
   const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 40 });
   geo.rotateX(-Math.PI / 2);
-  const mesh = new THREE.Mesh(geo, lambert(p.color ?? SURFACES[surface].color));
+  const mesh = new THREE.Mesh(geo, surface === 'grass' && !p.color ? floorMaterial(false) : lambert(p.color ?? SURFACES[surface].color));
   mesh.position.y = y + h / 2 - h; // Oberkante = Bodenhöhe
   mesh.receiveShadow = true;
   out.group.add(mesh);
@@ -363,18 +385,18 @@ function buildFlag(def: HoleDef, out: BuiltHole, realCup: boolean) {
   const y0 = cy - CUP_DEPTH;
   const stripes = 8;
   for (let i = 0; i < stripes; i++) {
-    const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, poleH / stripes, 10), lambert(i % 2 ? MAP.flag : 0xfff1d6));
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, poleH / stripes, 10), lambert(design().pole[i % 2]));
     seg.position.set(cx, y0 + (i + 0.5) * (poleH / stripes), cz);
     seg.castShadow = true;
     flagGroup.add(seg);
   }
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffc857, metalness: 0.7, roughness: 0.3 }));
-  knob.position.set(cx, y0 + poleH + 0.03, cz);
+  const knob = design().hero(0.075);
+  knob.position.set(cx, y0 + poleH + 0.05, cz);
   flagGroup.add(knob);
   const W = 0.5, H = 0.32;
   const clothGeo = new THREE.PlaneGeometry(W, H, 14, 6).translate(W / 2, 0, 0);
   const base = clothGeo.attributes.position.array.slice() as Float32Array;
-  const cloth = new THREE.Mesh(clothGeo, new THREE.MeshLambertMaterial({ color: MAP.flag, side: THREE.DoubleSide }));
+  const cloth = new THREE.Mesh(clothGeo, flagMaterial());
   cloth.position.set(cx + 0.015, y0 + poleH - H / 2 - 0.02, cz);
   cloth.castShadow = true;
   flagGroup.add(cloth);
@@ -410,8 +432,9 @@ function buildTrack(piece: TrackPiece, out: BuiltHole, addBody: (b: CANNON.Body,
     geo.setAttribute('color', new THREE.Float32BufferAttribute(f.colors, 3));
     geo.setIndex(f.indices);
     geo.computeVertexNormals();
+    geo.setAttribute('pp', new THREE.Float32BufferAttribute(f.pp, 3));
     const color = f.surface === 'grass' ? 0xffffff : SURFACES[f.surface].color;
-    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, vertexColors: f.surface === 'grass', side: THREE.DoubleSide }));
+    const mesh = new THREE.Mesh(geo, f.surface === 'grass' && !f.color ? floorMaterial(true) : new THREE.MeshLambertMaterial({ color, vertexColors: f.surface === 'grass', side: THREE.DoubleSide }));
     mesh.receiveShadow = true;
     mesh.userData.track = trackIndex;
     out.group.add(mesh);
@@ -429,10 +452,17 @@ function buildTrack(piece: TrackPiece, out: BuiltHole, addBody: (b: CANNON.Body,
     geo.setAttribute('color', new THREE.Float32BufferAttribute(w.visColors, 3));
     geo.setIndex(w.visIndices);
     geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    geo.setAttribute('pp', new THREE.Float32BufferAttribute(w.visPP, 3));
+    geo.addGroup(0, w.topFrom[0], 0);
+    geo.addGroup(w.topFrom[0], w.topFrom[1] - w.topFrom[0], 1);
+    geo.addGroup(w.topFrom[1], w.visIndices.length - w.topFrom[1], 0);
+    const mesh = new THREE.Mesh(geo, wallMaterials());
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     out.group.add(mesh);
+    const path = meshes.samples.slice(w.from, w.to + 1).map((s) => ({ p: s.center.clone().addScaledVector(s.right, w.side * (piece.width / 2 + 0.1)), up: s.up, out: s.right.clone().multiplyScalar(w.side), dist: s.dist }));
+    const h = piece.wallHeight ?? 0.45;
+    out.group.add(railsAlong(path, h), decorate(path, h));
   }
 }
 

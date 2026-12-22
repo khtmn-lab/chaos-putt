@@ -19,6 +19,9 @@ export const PALETTE = {
   banana: 0xf2cf4a,
 };
 
+import { applyPattern, type Mat } from './material';
+import type { Design } from './designs';
+
 type Anim = (t: number) => void;
 
 let reflections: THREE.Texture | null = null;
@@ -78,35 +81,59 @@ function wood(base: string, grain: string, side: THREE.Side = THREE.FrontSide) {
   }
   return m;
 }
-const white = () => mat(PALETTE.white, 0.28);
-const green = () => mat(PALETTE.green, 0.32);
-const brass = () => mat(PALETTE.brass, 0.24, 0.9);
+
+let D: Design;
+/** Design für alle ab jetzt gebauten Modelle (setzt designs.ts) */
+export function useDesign(d: Design) {
+  D = d;
+  beltTex = null;
+  badgeMat = null;
+}
+/** Material aus einer Beschreibung (gecacht) */
+export function pm(d: Mat): THREE.MeshStandardMaterial {
+  const key = JSON.stringify(d);
+  let m = matCache.get(key);
+  if (!m) {
+    m = own(d.c, { roughness: d.rough ?? 0.5, metalness: d.metal ?? 0 });
+    if (d.shine) {
+      m.emissive.setHex(d.c);
+      m.emissiveIntensity = d.shine;
+    }
+    matCache.set(key, applyPattern(m, d));
+  }
+  return m;
+}
+export const white = () => pm(D.body);
+export const green = () => pm(D.accent);
+export const brass = () => pm(D.metal);
+export const oak = () => pm(D.base);
+export const walnut = () => pm(D.dark);
+/** Pfeile und Zeichen: heben sich immer von accent ab */
+export const sign = () => pm({ c: D.sign, rough: 0.4, shine: D.signGlow });
 const steel = () => mat(PALETTE.steel, 0.3, 0.8);
 const red = () => mat(PALETTE.red, 0.4);
 const rubber = () => mat(PALETTE.rubber, 0.85);
-const oak = () => wood('#c4935c', '#7a4f28');
-const walnut = () => wood('#8a5a33', '#4a2c14');
 
 const H = Math.PI / 2;
-function mesh(geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, shadow = true) {
+export function mesh(geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, shadow = true) {
   const o = new THREE.Mesh(geo, m);
   o.position.set(x, y, z);
   o.castShadow = shadow;
   o.receiveShadow = true;
   return o;
 }
-function group(...parts: THREE.Object3D[]) {
+export function group(...parts: THREE.Object3D[]) {
   const g = new THREE.Group();
   if (parts.length) g.add(...parts);
   return g;
 }
 
 /** Abgerundeter Quader */
-const rbox = (w: number, h: number, d: number, r = 0.04) => new RoundedBoxGeometry(w, h, d, 3, Math.max(0.002, Math.min(r, w / 2, h / 2, d / 2) - 0.001));
-const cyl = (top: number, bottom: number, h: number, n = 40) => new THREE.CylinderGeometry(top, bottom, h, n);
-const dome = (r: number, sy = 1) => new THREE.SphereGeometry(r, 32, 14, 0, Math.PI * 2, 0, H).scale(1, sy, 1);
+export const rbox = (w: number, h: number, d: number, r = 0.04) => new RoundedBoxGeometry(w, h, d, 3, Math.max(0.002, Math.min(r, w / 2, h / 2, d / 2) - 0.001));
+export const cyl = (top: number, bottom: number, h: number, n = 40) => new THREE.CylinderGeometry(top, bottom, h, n);
+export const dome = (r: number, sy = 1) => new THREE.SphereGeometry(r, 32, 14, 0, Math.PI * 2, 0, H).scale(1, sy, 1);
 /** Liegender Ring */
-const hoop = (R: number, r: number) => new THREE.TorusGeometry(R, r, 10, 56).rotateX(H);
+export const hoop = (R: number, r: number) => new THREE.TorusGeometry(R, r, 10, 56).rotateX(H);
 
 function animate<T extends THREE.Object3D>(obj: T, fn: Anim) {
   obj.userData.update = fn;
@@ -117,7 +144,7 @@ function animate<T extends THREE.Object3D>(obj: T, fn: Anim) {
  * Fasst unbewegte Teile je Material zu einem Netz zusammen (weniger Zeichenaufrufe, wenn viele
  * Gegenstände auf der Strecke stehen). Nur für Gruppen verwenden, in denen sich nichts einzeln bewegt.
  */
-function fuse(...parts: THREE.Object3D[]) {
+export function fuse(...parts: THREE.Object3D[]) {
   const src = group(...parts);
   src.updateMatrixWorld(true);
   const sets = new Map<string, { m: THREE.Material; shadow: boolean; geos: THREE.BufferGeometry[] }>();
@@ -136,12 +163,20 @@ function fuse(...parts: THREE.Object3D[]) {
   return out;
 }
 
+/** Erkennungszeichen des Designs als Knauf */
+export function knob(r: number, x: number, y: number, z: number) {
+  const o = D.hero(r);
+  o.position.set(x, y, z);
+  return o;
+}
+
 /** Messing-Niete */
 const rivet = (x: number, y: number, z: number, r = 0.035) => mesh(new THREE.SphereGeometry(r, 10, 8), brass(), x, y, z, false);
 const corners = (w: number, d: number, y: number, r = 0.035) => [-1, 1].flatMap((a) => [-1, 1].map((b) => rivet(a * w, y, b * d, r)));
 
 /** Eichensockel mit Messing: gemeinsames Erkennungszeichen aller Gegenstände */
 function basePlate(w: number, d: number, round = false) {
+  if (round && D.plate) return D.plate(w / 2);
   if (round) return group(mesh(cyl(w / 2, w / 2 + 0.03, 0.06, 48), oak(), 0, 0.03, 0, false), mesh(hoop(w / 2 - 0.02, 0.018), brass(), 0, 0.06, 0, false));
   return group(mesh(rbox(w, 0.05, d, 0.025), oak(), 0, 0.025, 0, false), ...corners(w / 2 - 0.07, d / 2 - 0.07, 0.055));
 }
@@ -174,12 +209,12 @@ function plank(w: number, h: number, d: number) {
 export function wallModel() {
   const board = group(...plank(1.84, 0.5, 0.3));
   board.position.y = 0.25;
-  return fuse(board, ...[-1, 1].flatMap((x) => [mesh(rbox(0.2, 0.56, 0.32, 0.03), oak(), x, 0.28, 0), mesh(new THREE.SphereGeometry(0.075, 18, 12), brass(), x, 0.61, 0)]));
+  return fuse(board, ...[-1, 1].flatMap((x) => [mesh(rbox(0.2, 0.56, 0.32, 0.03), oak(), x, 0.28, 0), knob(0.13, x, 0.66, 0)]));
 }
 
 /** Bumper: weiß lackiert mit grünem Gummiring und leuchtender Kappe (Radius 0.5) */
 export function bumperModel() {
-  const lamp = own(0xffe2a0, { roughness: 0.3, emissive: 0xffc860, emissiveIntensity: 0.4 });
+  const lamp = own(D.lamp, { roughness: 0.3, emissive: D.lamp, emissiveIntensity: 0.4 });
   const g = fuse(
     basePlate(1.12, 1.12, true),
     mesh(cyl(0.44, 0.47, 0.3), white(), 0, 0.21, 0),
@@ -188,7 +223,7 @@ export function bumperModel() {
     mesh(hoop(0.45, 0.016), brass(), 0, 0.41, 0, false),
     mesh(hoop(0.245, 0.02), brass(), 0, 0.415, 0, false),
   );
-  g.add(mesh(dome(0.24, 0.5), lamp, 0, 0.41, 0));
+  g.add(mesh(hoop(0.35, 0.03), lamp, 0, 0.415, 0), fuse(knob(0.27, 0, 0.6, 0)));
   return animate(g, (t) => {
     lamp.emissiveIntensity = 0.35 + 0.35 * Math.sin(t * 4);
   });
@@ -227,7 +262,7 @@ export function kickerModel() {
   const slope = new THREE.Group();
   slope.position.set(0, 0.226 + 0.006, -0.1355);
   slope.rotation.x = Math.atan2(0.452, 1.577);
-  for (const z of [0.42, 0.0, -0.42]) slope.add(mesh(chevron(0.9, 0.38, 0.15), white(), 0, 0.008, z, false));
+  for (const z of [0.42, 0.0, -0.42]) slope.add(mesh(chevron(0.9, 0.38, 0.15), sign(), 0, 0.008, z, false));
   parts.push(slope, mesh(rbox(2.2, 0.05, 0.08, 0.025), brass(), 0, 0.435, -0.9));
   return fuse(...parts);
 }
@@ -237,7 +272,7 @@ export function boosterModel() {
   const g = fuse(basePlate(1.6, 2.6), mesh(rbox(1.42, 0.02, 2.42, 0.008), green(), 0, 0.05, 0, false));
   const mats: THREE.MeshStandardMaterial[] = [];
   for (let i = 0; i < 4; i++) {
-    const m = own(PALETTE.white, { roughness: 0.4, emissive: 0xfff2cc, emissiveIntensity: 0.05 });
+    const m = own(D.sign, { roughness: 0.4, emissive: D.sign, emissiveIntensity: 0.05 });
     mats.push(m);
     g.add(mesh(chevron(1.0, 0.44, 0.17), m, 0, 0.066, 0.86 - i * 0.57, false));
   }
@@ -271,7 +306,7 @@ export function trampolineModel() {
   );
   const target = fuse(
     mesh(cyl(0.79, 0.79, 0.02, 56), green(), 0, 0, 0, false),
-    mesh(new THREE.RingGeometry(0.33, 0.55, 56).rotateX(-H), white(), 0, 0.0125, 0, false),
+    mesh(new THREE.RingGeometry(0.33, 0.55, 56).rotateX(-H), sign(), 0, 0.0125, 0, false),
     mesh(new THREE.CircleGeometry(0.12, 32).rotateX(-H), brass(), 0, 0.0125, 0, false),
   );
   target.position.y = 0.075;
@@ -345,10 +380,7 @@ export function wreckerFrame(legX: number, height: number) {
 /** Bewegter Teil der Abrissbirne: Ursprung = Mitte der Kugel, Kette reicht hoch bis zum Drehpunkt */
 export function wreckerBall(radius: number, chain: number) {
   const parts: THREE.Object3D[] = [
-    mesh(new THREE.SphereGeometry(radius, 40, 28), white()),
-    mesh(hoop(radius, radius * 0.07), green()),
-    mesh(hoop(radius * 0.985, radius * 0.03), brass(), 0, radius * 0.14, 0, false),
-    mesh(hoop(radius * 0.985, radius * 0.03), brass(), 0, -radius * 0.14, 0, false),
+    D.hero(radius),
     mesh(cyl(radius * 0.26, radius * 0.38, radius * 0.3, 24), brass(), 0, radius * 0.98, 0),
     mesh(new THREE.TorusGeometry(radius * 0.16, radius * 0.05, 8, 20), brass(), 0, radius * 1.28, 0),
   ];
@@ -359,11 +391,11 @@ export function wreckerBall(radius: number, chain: number) {
     l.rotation.y = i % 2 ? H : 0;
     parts.push(l);
   }
-  return fuse(...parts, golfDimples(radius, 260, 0.045));
+  return fuse(...parts);
 }
 
 /** Dellen eines Golfballs, gleichmäßig verteilt */
-function golfDimples(radius: number, n: number, r: number) {
+export function golfDimples(radius: number, n: number, r: number) {
   const g = new THREE.Group();
   const m = mat(0xd9d5ca, 0.5);
   const geo = new THREE.CircleGeometry(r, 10);
@@ -390,8 +422,8 @@ export function launchpadModel() {
   tip.rotation.x = -H - 0.5;
   parts.push(tip);
   const g = fuse(...parts);
-  const glow = own(PALETTE.green, { roughness: 0.35, emissive: PALETTE.greenLight, emissiveIntensity: 0.1 });
-  const plate = group(mesh(rbox(1.42, 0.04, 1.42, 0.02), glow, 0, 0, 0, false), ...[0.32, -0.18].map((z) => mesh(chevron(0.95, 0.44, 0.17), white(), 0, 0.025, z, false)));
+  const glow = own(D.accent.c, { roughness: 0.35, emissive: D.accent.c, emissiveIntensity: 0.1 });
+  const plate = group(mesh(rbox(1.42, 0.04, 1.42, 0.02), glow, 0, 0, 0, false), ...[0.32, -0.18].map((z) => mesh(chevron(0.95, 0.44, 0.17), sign(), 0, 0.025, z, false)));
   g.add(plate);
   return animate(g, (t) => {
     const f = (t * 0.8) % 1;
@@ -410,7 +442,7 @@ export function fanModel(radius: number, hub: number, reach: number, width: numb
     ...[-1, 1].flatMap((s) => [
       mesh(rbox(0.3, hub + 0.2, 0.5, 0.05), oak(), s * legX, (hub + 0.2) / 2, Z),
       mesh(rbox(0.7, 0.12, 1.4, 0.04), walnut(), s * legX, 0.06, Z),
-      mesh(new THREE.SphereGeometry(0.14, 20, 14), brass(), s * legX, hub + 0.29, Z),
+      knob(0.3, s * legX, hub + 0.46, Z),
       ...corners(0.26, 0.6, 0.12).map((r) => (r.position.add(new THREE.Vector3(s * legX, 0, Z)), r)),
     ]),
     mesh(new THREE.TorusGeometry(radius, 0.19, 18, 80), white(), 0, hub, Z),
@@ -530,15 +562,16 @@ export function beerBarrelModel(radius: number, length: number) {
 
 // ---------- Förderband ----------
 
+const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 let beltTex: THREE.CanvasTexture | null = null;
 /** Grünes Band mit weißen Pfeilen, läuft in Richtung -z (Textur wird verschoben) */
 function beltTexture() {
   return (beltTex ??= canvasTex(64, 128, (g) => {
-    g.fillStyle = '#1d6b44';
+    g.fillStyle = hex(D.accent.c);
     g.fillRect(0, 0, 64, 128);
-    g.fillStyle = '#185a39';
+    g.fillStyle = 'rgba(0,0,0,0.18)';
     for (let y = 0; y < 128; y += 16) g.fillRect(0, y, 64, 3);
-    g.fillStyle = '#f8f5ee';
+    g.fillStyle = hex(D.sign);
     g.beginPath();
     g.moveTo(32, 30);
     g.lineTo(56, 64);
@@ -693,7 +726,7 @@ function badge() {
     g.font = '900 190px "Arial Black", system-ui, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillStyle = '#1d6b44';
+    g.fillStyle = hex(D.badge ?? D.accent.c);
     g.fillText('?', 128, 138);
   });
   return (badgeMat = own(0xffffff, { map, transparent: true }));
@@ -705,12 +738,12 @@ function badge() {
  */
 export function mysteryBoxModel() {
   const R = 0.2;
-  const parts: THREE.Object3D[] = [mesh(new THREE.SphereGeometry(R, 32, 22), white()), golfDimples(R, 170, 0.0135)];
+  const parts: THREE.Object3D[] = [D.hero(R)];
   for (let i = 0; i < 3; i++) {
     const side = group(
-      mesh(cyl(0.105, 0.105, 0.02, 32).rotateX(H), brass(), 0, 0, R - 0.008, false),
-      mesh(cyl(0.092, 0.092, 0.022, 32).rotateX(H), white(), 0, 0, R - 0.002, false),
-      mesh(new THREE.PlaneGeometry(0.17, 0.17), badge(), 0, 0, R + 0.0105, false),
+      mesh(cyl(0.105, 0.105, 0.08, 32).rotateX(H), brass(), 0, 0, R - 0.022, false),
+      mesh(cyl(0.092, 0.092, 0.022, 32).rotateX(H), mat(0xfbf7ec, 0.4), 0, 0, R + 0.009, false),
+      mesh(new THREE.PlaneGeometry(0.17, 0.17), badge(), 0, 0, R + 0.0215, false),
     );
     side.rotation.y = (i / 3) * Math.PI * 2;
     parts.push(side);
