@@ -2185,6 +2185,7 @@ if (params.has('debug')) Object.assign(window, { cp: {
       music,
       sfx,
       game,
+      editor,
       holeDone,
       replay: showReplay,
       stat: addStat,
