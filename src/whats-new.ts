@@ -18,6 +18,10 @@ const NEWS: { id: number; date: string; items: string[] }[] = [
       'Zeichen für jede Spielerfarbe',
       'Einstellungen im Account',
       'Neue Klänge und mehr Musik',
+      'Weltkarte, Sammelalbum und neue Löcher',
+      'Strecken gemeinsam bauen',
+      'Stechen bei Gleichstand',
+      'Schöneres Licht, Wasser und Gras',
     ],
   },
 ];
