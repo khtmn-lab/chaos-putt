@@ -52,6 +52,8 @@ export interface TrackSegment {
   walls?: boolean;
   surface?: SurfaceId;
   color?: number;
+  /** Eigene Breite, ohne = Breite der Strecke (Übergänge laufen schräg zu) */
+  width?: number;
   /** Lücke: hier wird nichts gebaut (Sprung, oder eine Bodenplatte aus anderen Bauteilen liegt hier) */
   gap?: boolean;
   /** Brücke auf Pfosten statt Erdsockel: darunter kann eine andere Bahn durchführen */

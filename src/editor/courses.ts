@@ -1,7 +1,8 @@
 // Seite "Strecken": eigene Strecken (lokal) und von anderen geteilte Strecken (online).
 import { onlineAvailable } from '../net';
+import { THEMES } from '../scenery';
 import { customId, newCourse, type CustomCourse } from './format';
-import { deleteLocal, fetchRemote, listRemote, loadLocal, saveLocal, unpublish, type RemoteCourse } from './store';
+import { deleteLocal, fetchRemote, listRemote, loadLocal, saveLocal, unpublish, type CourseFilter, type RemoteCourse } from './store';
 
 export interface BrowserHooks {
   back: () => void;
@@ -14,6 +15,9 @@ export interface BrowserHooks {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const holesText = (n: number) => `${n} ${n === 1 ? 'Bahn' : 'Bahnen'}`;
+
+/** Auswahl für die Anzahl der Bahnen */
+const SIZES: Record<string, [number, number]> = { '1 Bahn': [1, 1], '2 bis 4 Bahnen': [2, 4], '5 bis 8 Bahnen': [5, 8], '9 Bahnen': [9, 9] };
 
 let remoteCache: RemoteCourse[] = [];
 let remoteLoaded = 0;
@@ -61,32 +65,83 @@ export class CourseBrowser {
   private confirmDelete: string | null = null;
   /** Per Link geöffnete Strecke, steht oben */
   private linked: string | null = null;
+  private filter: CourseFilter = { name: '', theme: '', holes: null };
+  /** Nur die Antwort auf die letzte Anfrage zählt */
+  private request = 0;
+  private typing = 0;
+  private list: HTMLElement;
 
   constructor(
     private root: HTMLElement,
     private hooks: BrowserHooks,
-  ) {}
+  ) {
+    const options = (all: string, list: [string, string][]) => [['', all], ...list].map(([v, name]) => `<option value="${esc(v)}">${esc(name)}</option>`).join('');
+    root.innerHTML = `
+      <div class="sheet-head">
+        <button class="back" data-act="back" aria-label="Zurück">&larr;</button>
+        <h2>Strecken</h2>
+        <button class="btn btn-primary head-action" data-act="new">Neue Strecke</button>
+      </div>
+      <div class="course-filter">
+        <input type="search" data-filter="name" maxlength="32" placeholder="Name suchen" aria-label="Name suchen" />
+        <select class="mode-select" data-filter="theme" aria-label="Landschaft">${options('Alle Landschaften', THEMES.map((t) => [t.id, t.name]))}</select>
+        <select class="mode-select" data-filter="holes" aria-label="Anzahl der Bahnen">${options('Alle Längen', Object.keys(SIZES).map((k) => [k, k]))}</select>
+      </div>
+      <div class="course-lists"></div>`;
+    this.list = root.querySelector('.course-lists')!;
+    root.addEventListener('click', (e) => {
+      const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+      if (el) void this.act(el.dataset.act!, el.dataset.id, el.dataset.v);
+    });
+    root.querySelector('.course-filter')!.addEventListener('input', () => this.readFilter());
+  }
+
+  private readFilter() {
+    const value = (id: string) => this.root.querySelector<HTMLInputElement>(`[data-filter="${id}"]`)!.value;
+    this.filter = { name: value('name').trim(), theme: value('theme'), holes: SIZES[value('holes')] ?? null };
+    this.render();
+    // erst suchen, wenn kurz nichts mehr getippt wird
+    clearTimeout(this.typing);
+    this.typing = window.setTimeout(() => void this.load(), 300);
+  }
+
+  private get filtered() {
+    return !!(this.filter.name || this.filter.theme || this.filter.holes);
+  }
+
+  private matches(c: CustomCourse) {
+    const { name, theme, holes } = this.filter;
+    return c.name.toLowerCase().includes(name.toLowerCase()) && (!theme || c.theme === theme) && (!holes || (c.holes.length >= holes[0] && c.holes.length <= holes[1]));
+  }
 
   async show(linked?: string) {
     if (linked) this.linked = linked;
     this.confirmDelete = null;
-    this.render();
-    if (!onlineAvailable) return;
-    this.loading = true;
+    await this.load();
+  }
+
+  private async load() {
+    const request = ++this.request;
+    this.loading = onlineAvailable;
     this.error = '';
     this.render();
+    if (!onlineAvailable) return;
     try {
-      this.remote = await remoteCourses(true);
+      const found = this.filtered ? await listRemote(this.filter) : await remoteCourses(true);
+      if (request === this.request) this.remote = found;
     } catch (e) {
-      this.error = (e as Error).message;
+      if (request === this.request) this.error = (e as Error).message;
     }
+    if (request !== this.request) return;
     this.loading = false;
     this.render();
   }
 
   private render() {
-    const mine = loadLocal();
-    const mineIds = new Set(mine.map((c) => c.remoteId).filter(Boolean));
+    const own = loadLocal();
+    const mine = own.filter((c) => this.matches(c));
+    const none = this.filtered ? 'Nichts gefunden' : 'Noch keine';
+    const mineIds = new Set(own.map((c) => c.remoteId).filter(Boolean));
     let others = this.remote.filter((r) => !mineIds.has(r.id));
     if (this.linked) others = [...others.filter((r) => r.id === this.linked), ...others.filter((r) => r.id !== this.linked)];
 
@@ -119,25 +174,19 @@ export class CourseBrowser {
       )
       .join('');
 
-    this.root.innerHTML = `
-      <div class="sheet-head">
-        <button class="back" data-act="back" aria-label="Zurück">&larr;</button>
-        <h2>Strecken</h2>
-        <button class="btn btn-primary head-action" data-act="new">Neue Strecke</button>
-      </div>
+    this.list.innerHTML = `
       <div class="course-section">
         <span class="field-label">Meine Strecken</span>
-        ${mine.length ? `<ul class="lobby-list">${mineHtml}</ul>` : '<p class="note">Noch keine</p>'}
+        ${mine.length ? `<ul class="lobby-list">${mineHtml}</ul>` : `<p class="note">${none}</p>`}
       </div>
       ${
         onlineAvailable
           ? `<div class="course-section">
         <span class="field-label">Von anderen</span>
-        ${this.loading ? '<p class="note">Lade …</p>' : this.error ? '<p class="error">Laden fehlgeschlagen</p>' : others.length ? `<ul class="lobby-list">${othersHtml}</ul>` : '<p class="note">Noch keine</p>'}
+        ${this.loading ? '<p class="note">Lade …</p>' : this.error ? '<p class="error">Laden fehlgeschlagen</p>' : others.length ? `<ul class="lobby-list">${othersHtml}</ul>` : `<p class="note">${none}</p>`}
       </div>`
           : ''
       }`;
-    this.root.querySelectorAll<HTMLElement>('[data-act]').forEach((el) => (el.onclick = () => this.act(el.dataset.act!, el.dataset.id, el.dataset.v)));
   }
 
   private async act(a: string, id?: string, v?: string) {

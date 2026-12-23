@@ -486,7 +486,7 @@ function buildTrack(piece: TrackPiece, out: BuiltHole, addBody: (b: CANNON.Body,
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     out.group.add(mesh);
-    const path = meshes.samples.slice(w.from, w.to + 1).map((s) => ({ p: s.center.clone().addScaledVector(s.right, w.side * (piece.width / 2 + 0.1)), up: s.up, out: s.right.clone().multiplyScalar(w.side), dist: s.dist }));
+    const path = meshes.samples.slice(w.from, w.to + 1).map((s) => ({ p: s.center.clone().addScaledVector(s.right, w.side * (s.width / 2 + 0.1)), up: s.up, out: s.right.clone().multiplyScalar(w.side), dist: s.dist }));
     const h = piece.wallHeight ?? 0.45;
     out.group.add(railsAlong(path, h));
       decorate(path, h);
@@ -549,7 +549,7 @@ function buildSkirts(t: TrackPiece, samples: TrackSample[], out: BuiltHole) {
     for (const side of [-1, 1]) {
       const pts = run.map((s) => {
         const wall = !!t.segments[s.seg]?.walls && s.pipe < 0.05;
-        const edge = profile(s, side < 0 ? 0 : K - 1, t.width);
+        const edge = profile(s, side < 0 ? 0 : K - 1);
         // unter der Bande ansetzen, damit sich Bande und Erde nicht überlagern (Flimmern)
         if (wall) edge.addScaledVector(s.right, side * 0.2).addScaledVector(s.up, -0.32);
         else edge.addScaledVector(s.up, -0.02);
@@ -560,7 +560,7 @@ function buildSkirts(t: TrackPiece, samples: TrackSample[], out: BuiltHole) {
     // Enden
     for (const s of [run[0], run[run.length - 1]]) {
       const pts: THREE.Vector3[] = [];
-      for (let j = 0; j < K; j++) pts.push(profile(s, j, t.width).addScaledVector(s.up, -0.02));
+      for (let j = 0; j < K; j++) pts.push(profile(s, j).addScaledVector(s.up, -0.02));
       strip(pts);
     }
   }
@@ -583,10 +583,9 @@ const BRIDGE_T = 0.35;
 function buildBridge(t: TrackPiece, run: TrackSample[], all: TrackSample[], out: BuiltHole) {
   const positions: number[] = [];
   const indices: number[] = [];
-  const half = t.width / 2 + 0.2;
   run.forEach((s, i) => {
     for (const side of [-1, 1]) {
-      const v = s.center.clone().addScaledVector(s.right, side * half);
+      const v = s.center.clone().addScaledVector(s.right, side * (s.width / 2 + 0.2));
       positions.push(v.x, v.y - BRIDGE_T + 0.02, v.z);
     }
     if (i) indices.push(i * 2 - 2, i * 2, i * 2 - 1, i * 2 - 1, i * 2, i * 2 + 1);
@@ -602,9 +601,9 @@ function buildBridge(t: TrackPiece, run: TrackSample[], all: TrackSample[], out:
     if (s.dist - last < 3) continue;
     last = s.dist;
     for (const side of [-1, 1]) {
-      const v = s.center.clone().addScaledVector(s.right, side * (t.width / 2));
+      const v = s.center.clone().addScaledVector(s.right, side * (s.width / 2));
       const top = v.y - BRIDGE_T;
-      const blocked = all.some((o) => o.center.y < v.y - 0.8 && Math.hypot(o.center.x - v.x, o.center.z - v.z) < t.width / 2 + 0.35);
+      const blocked = all.some((o) => o.center.y < v.y - 0.8 && Math.hypot(o.center.x - v.x, o.center.z - v.z) < o.width / 2 + 0.35);
       if (blocked || top - GROUND_Y < 0.3) continue;
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, top - GROUND_Y, 10), wood);
       post.position.set(v.x, (top + GROUND_Y) / 2, v.z);
