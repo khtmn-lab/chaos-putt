@@ -16,6 +16,8 @@ export const BINDINGS: Binding[] = [
   { key: 'd', label: 'Kamera rechts' },
   { key: 'q', label: 'Drehen, Spieler zurück' },
   { key: 'e', label: 'Drehen, Spieler vor' },
+  { key: 'v', label: 'Loch zeigen' },
+  { key: 't', label: 'Zuschauen von oben' },
   { key: 'c', label: 'Freecam' },
   { key: 'f', label: 'Bananenschale' },
   { key: 'tab', label: 'Punkte' },

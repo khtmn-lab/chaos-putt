@@ -135,10 +135,18 @@ const game = new Game($('stage'), myColor, {
     if (n > 0) tips.learn('shot');
     if (n > 0) tips.learn('charge');
     $('stroke-info').textContent = strokesText(n);
+    if (n > 0) {
+      $('power-mark').hidden = false;
+      $('power-mark').style.left = `${game.lastPower * 100}%`;
+    }
   },
   onPower: (p) => {
     $('power-fill').style.width = `${p * 100}%`;
     document.body.classList.toggle('charging', p > 0);
+  },
+  // nur wenn schon jemand fertig ist und zuschauen kann
+  onAim: (yaw, power) => {
+    if (room && activePlayers().some((p) => p.id !== myId && scores.get(p.id)?.[holeIndex] != null)) room.sendAim({ id: myId, hole: holeIndex, yaw, power });
   },
   onBallMove: (p) => room?.sendBall({ id: myId, hole: holeIndex, p, strokes: myStrokes }),
   onSunk: (n, inCup) => holeDone(n, inCup ? 'cup' : 'max'),
@@ -680,6 +688,9 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
       game.setGhost(s.id, p.color, inGame && s.hole === holeIndex && !done ? s.p : null, p.skin, p.name);
       if (spectating === s.id) renderSpectate();
     },
+    onAim: (a) => {
+      if (inGame && a.hole === holeIndex) game.setAim(a.id, a.yaw, a.power);
+    },
     onScore: (s) => setScore(s.id, s.hole, s.strokes),
     onShot: (s) => {
       if (inGame && s.hole === holeIndex && s.shot?.path?.length) holeShots.set(s.id, s.shot);
@@ -1207,6 +1218,7 @@ function renderSpectate() {
   if (!p) return;
   $('spectate-name').innerHTML = `<span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}`;
   $('spectate-strokes').textContent = strokesText(liveStrokes.get(p.id) ?? 0);
+  $('spec-top').setAttribute('aria-pressed', String(game.isTopView));
 }
 
 function cycleSpectate(dir: number) {
@@ -1217,10 +1229,16 @@ function cycleSpectate(dir: number) {
 }
 $('spec-prev').onclick = () => cycleSpectate(-1);
 $('spec-next').onclick = () => cycleSpectate(1);
+function toggleTopView() {
+  game.toggleTopView();
+  renderSpectate();
+}
+$('spec-top').onclick = toggleTopView;
 window.addEventListener('keydown', (e) => {
   if (!spectating || paused || game.situation === 'freecam') return;
   if (keyOf(e) === 'q') cycleSpectate(-1);
   if (keyOf(e) === 'e') cycleSpectate(1);
+  if (keyOf(e) === 't') toggleTopView();
 });
 
 function finish() {
@@ -1459,6 +1477,7 @@ window.addEventListener('keydown', (e) => {
     else if (!game.cancelCharge()) setPaused(true);
     return;
   }
+  if (keyOf(e) === 'v' && inGame && !paused && game.situation === 'aim') tips.learn('peek');
   if (keyOf(e) === 'tab' && inGame && !paused) {
     e.preventDefault();
     tips.learn('board');

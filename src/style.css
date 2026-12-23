@@ -137,6 +137,7 @@ input::placeholder { color: rgba(255, 255, 255, 0.35); }
 .power { position: absolute; bottom: 60px; left: 50%; transform: translateX(-50%); width: min(60%, 320px); opacity: 0; transition: opacity 0.15s; height: 14px; border-radius: 7px; background: rgba(0, 0, 0, 0.3); overflow: hidden; }
 body.charging .power { opacity: 1; }
 #power-fill { height: 100%; width: 0; background: linear-gradient(90deg, #6cc788, #e3c47e, #d2433f); }
+#power-mark { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); }
 #board { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); background: var(--panel); backdrop-filter: blur(12px); border-radius: 14px; padding: 12px; }
 table { border-collapse: collapse; width: 100%; font-size: 0.95rem; font-weight: 700; }
 th, td { padding: 6px 8px; text-align: center; }
@@ -206,6 +207,8 @@ tr.me td { color: var(--accent-2); }
 #spectate-name { font-family: 'Fredoka', sans-serif; font-size: 1.2rem; font-weight: 600; display: flex; align-items: center; gap: 8px; }
 #spectate-strokes { color: var(--muted); font-weight: 700; font-size: 0.9rem; }
 .spec-arrow { width: 40px; height: 52px; border-radius: 12px; background: var(--chip); font-size: 1.8rem; font-weight: 800; line-height: 1; }
+.spec-top { height: 52px; padding: 0 14px; border-radius: 12px; background: var(--chip); font-weight: 800; }
+.spec-top[aria-pressed='true'] { background: var(--accent-2); color: #2a2210; }
 .spec-arrow:hover { background: rgba(255, 255, 255, 0.16); }
 
 .segmented.stacked { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
