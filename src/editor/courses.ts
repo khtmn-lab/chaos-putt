@@ -9,6 +9,7 @@ export interface BrowserHooks {
   edit: (c: CustomCourse) => void;
   solo: (courseId: string) => void;
   lobby: (courseId: string) => void;
+  records: (courseId: string) => void;
   author: () => string;
   toast: (msg: string) => void;
 }
@@ -156,6 +157,7 @@ export class CourseBrowser {
                 <button class="btn btn-primary" data-act="edit" data-id="${esc(c.id)}">Bearbeiten</button>
                 <button class="btn" data-act="solo" data-v="${esc(customId(c))}">Solo</button>
                 <button class="btn online-only" data-act="lobby" data-v="${esc(customId(c))}" ${c.remoteId ? '' : 'disabled title="Erst im Editor online teilen"'}>Mit Freunden</button>
+                ${c.remoteId && !c.party ? `<button class="btn" data-act="records" data-v="${esc(customId(c))}">Rekorde</button>` : ''}
                 <button class="btn ${del ? 'btn-danger' : ''}" data-act="delete" data-id="${esc(c.id)}">${del ? 'Wirklich löschen?' : 'Löschen'}</button>
               </div></li>`;
           })
@@ -169,6 +171,7 @@ export class CourseBrowser {
           <div class="course-actions">
             <button class="btn btn-primary" data-act="solo" data-v="custom:${r.id}">Solo</button>
             <button class="btn" data-act="lobby" data-v="custom:${r.id}">Mit Freunden</button>
+            ${r.party ? '' : `<button class="btn" data-act="records" data-v="custom:${r.id}">Rekorde</button>`}
             <button class="btn" data-act="copy" data-id="${r.id}">Kopieren</button>
           </div></li>`,
       )
@@ -210,6 +213,9 @@ export class CourseBrowser {
         return;
       case 'lobby':
         if (v) this.hooks.lobby(v);
+        return;
+      case 'records':
+        if (v) this.hooks.records(v);
         return;
       case 'delete': {
         if (this.confirmDelete !== id) {

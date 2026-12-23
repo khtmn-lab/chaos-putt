@@ -16,6 +16,7 @@ import { initAccount, isRanked, Records, records } from './account/ui';
 import { Editor } from './editor/editor';
 import { CourseBrowser, fillCourseSelect } from './editor/courses';
 import { courseToDef, type CustomCourse } from './editor/format';
+import { hasCourseRecords, saveCourseBest } from './editor/records';
 import { countPlay, ensureCourse, loadLocal, publish, registerLocal, saveLocal } from './editor/store';
 import { CLASSIC } from './course/classic';
 import { applyItem, ITEMS, randomOffer } from './course/items';
@@ -316,6 +317,11 @@ const courseBrowser = new CourseBrowser($('courses'), {
     show('create');
     lobbyForm.create(`${myName()}s Lobby`);
     selectMode('mode', 'mode-custom', id, true);
+  },
+  records: (id) => {
+    show('records');
+    setBack('records', 'courses');
+    recordsPage.showShared(id).catch((e) => toast((e as Error).message, true));
   },
   author: () => myName(),
   toast: (msg) => toast(msg, true),
@@ -706,7 +712,7 @@ let friendRecords: (number | null)[] = [];
 async function loadRecords() {
   friendRecords = [];
   const id = course.id;
-  if (!isRanked(id)) return;
+  if (testing || (!isRanked(id) && !hasCourseRecords(course))) return;
   const scores = await friendScores(id);
   if (scores && scores.length > 1 && course.id === id) friendRecords = records(scores, getCourse(id).holes.length).map((r) => r?.strokes ?? null);
 }
@@ -1663,6 +1669,7 @@ function holeDone(strokes: number, how: 'cup' | 'max' | 'time' = 'cup') {
     if (drill) savePracticeHole(course.id, hole, strokes);
     else saveCampaignHole(course.id, hole, myRecord(), !room);
   } else if (!testing && isRanked(course.id)) saveBest(course.id, hole, myRecord()[holeIndex]);
+  else if (!testing && hasCourseRecords(course)) saveCourseBest(course, hole, myRecord()[holeIndex]);
   if (!testing) lifetime.hole(strokes, par, how === 'cup', game.themeId);
   const oldRecord = friendRecords[hole];
   const isRecord = how === 'cup' && oldRecord != null && strokes < oldRecord;

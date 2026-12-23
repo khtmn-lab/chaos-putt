@@ -6,6 +6,7 @@ import { wall, floor } from '../course/builder';
 import type { CourseDef, DecoSpot, HoleDef, ItemType, Piece, SurfaceId, TrackPiece, Vec3 } from '../course/types';
 import { THEMES } from '../scenery';
 import { DECO, DECO_SIZE } from '../scenery/deco';
+import { holeKey } from './records';
 
 export interface EdSegment {
   /** gap = Lücke, über die der Ball springen muss (nie der erste Abschnitt, dort ist der Abschlag) */
@@ -353,7 +354,7 @@ export function courseToDef(c: CustomCourse): CourseDef {
     id: customId(c),
     name: c.name,
     description: `Eigene Strecke von ${c.author}`,
-    holes: c.holes.map((h, i) => holeToDef(h, i, c.powerups)),
+    holes: c.holes.map((h, i) => ({ ...holeToDef(h, i, c.powerups), key: holeKey(h, c.powerups) })),
     party: c.party > 0 ? { rounds: c.party } : undefined,
     theme: c.theme,
     custom: true,

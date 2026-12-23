@@ -77,7 +77,9 @@ Unter **Strecken** sucht man nach Name, Landschaft und Anzahl der Bahnen.
 
 Strecken werden automatisch im Browser gespeichert. **Online teilen** lädt sie in Supabase hoch (Tabelle `courses`, Migration in `supabase/migrations/`). Danach erscheint sie bei allen unter „Von anderen geteilt“, lässt sich per Link (`?course=<id>`) weitergeben und unter „Lobby erstellen“ → „Eigene Strecke“ mit Freunden spielen. Ändern oder löschen kann die Online-Kopie nur der Browser, der sie hochgeladen hat (geheimer Schlüssel im localStorage).
 
-Code: `src/editor/` (`format.ts` Datenformat und Umwandlung in normale Bahnen, `editor.ts` Editor, `courses.ts` Streckenliste, `store.ts` Speichern lokal und online).
+Geteilte Strecken ohne Party-Modus haben eine Bestenliste unter Freunden (**Rekorde**, Tabelle `course_scores`, Migration `20261223200000_course_scores.sql`). Ein Ergebnis gilt für die Bahn, wie sie gerade gebaut ist: Wird sie umgebaut, beginnt sie von vorn.
+
+Code: `src/editor/` (`format.ts` Datenformat und Umwandlung in normale Bahnen, `editor.ts` Editor, `courses.ts` Streckenliste, `store.ts` Speichern lokal und online, `records.ts` Bestenliste).
 
 ## Lokal starten
 
@@ -98,7 +100,7 @@ Wer die Verbindung verliert oder neu lädt, bekommt den Stand der Runde von eine
 
 ## Backups
 
-Jede Nacht um 3:17 Uhr UTC sichert die Datenbank Accounts, Spielstände, Freundschaften, Strecken und Runden (Migration `20261222230000_backups.sql`, geplant mit `pg_cron`). Aufbewahrt werden 14 Tage lang alle Stände, danach 8 Wochen lang die vom Montag. Die Sicherungen enthalten auch Passwort-Hashes. Sie liegen im Schema `private` derselben Datenbank, sind also über die API nicht erreichbar und gehören nie in dieses öffentliche Repo. Geht das ganze Supabase-Projekt verloren, sind sie mit weg.
+Jede Nacht um 3:17 Uhr UTC sichert die Datenbank Accounts, Spielstände, Freundschaften, Strecken samt Ergebnissen und Runden (Migration `20261222230000_backups.sql`, geplant mit `pg_cron`). Aufbewahrt werden 14 Tage lang alle Stände, danach 8 Wochen lang die vom Montag. Die Sicherungen enthalten auch Passwort-Hashes. Sie liegen im Schema `private` derselben Datenbank, sind also über die API nicht erreichbar und gehören nie in dieses öffentliche Repo. Geht das ganze Supabase-Projekt verloren, sind sie mit weg.
 
 Bedienung im SQL-Editor von Supabase:
 
