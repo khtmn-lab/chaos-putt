@@ -7,7 +7,7 @@ const path = require('path');
 
 const SIZE = { width: 480, height: 300 };
 /** Loch, das am besten zeigt, worum es geht (sonst das erste) */
-const HOLE = { classic: 2 };
+const HOLE = { classic: 2, wellen: 5 };
 
 (async () => {
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });

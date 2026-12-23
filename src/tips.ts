@@ -43,17 +43,18 @@ export class Tips {
     localStorage.setItem('cp-tips-done', JSON.stringify(this.done));
   }
 
-  update(state: TipState) {
+  /** lesson = Hinweis des Einstiegslochs statt des üblichen Tipps, auch bei ausgeschalteten Tipps */
+  update(state: TipState, lesson = '') {
     if (state !== this.state) {
       this.state = state;
       this.since = performance.now();
     }
-    const text = this.enabled ? this.text(state) : '';
+    const text = lesson || (this.enabled ? this.text(state) : '');
     this.el.hidden = !text;
     if (text && this.el.textContent !== text) this.el.textContent = text;
   }
 
-  private knows(skill: Skill) {
+  knows(skill: Skill) {
     return (this.done[skill] ?? 0) >= ENOUGH[skill];
   }
 

@@ -32,6 +32,11 @@ Fällt der Ball von der Bahn, kommt er zurück an die letzte Stelle (+1 Strafsch
 
 Unter **Spielen → Kampagnen** gibt es für jede der neun Landschaften 9 feste Löcher. Jede Kampagne bleibt in ihrer Landschaft. Der Fortschritt (bestes Ergebnis pro Loch, angefangene Runde) liegt im Browser und mit Account zusätzlich online. Mit Freunden: „Lobby erstellen“ → „Kampagne“.
 
+- **Weltkarte** (`src/worldmap/`): Das Bild entsteht aus den Modellen des Spiels, nach Änderungen an Landschaften `node scripts/worldmap.cjs` ausführen.
+- **Sammelalbum** (`src/album.ts`): zeigt die fehlenden versteckten Golfbälle. Alle neun einer Kampagne öffnen deren geheimes zehntes Loch (`src/course/bonus.ts`).
+- **Bunte Runde** (`src/course/mix.ts`): aus jeder Kampagne ein zufälliges Loch, ausgelost über den Seed der Partie. Zählt als Übung für das jeweilige Loch.
+- **Hügelgrüns** (`src/course/wellen.ts`): welliger Boden mit `hills` und `crown` an `green(...)` oder `room(...)`, gebaut in `src/course/mound.ts`.
+
 Für das Gesamtergebnis gibt es Medaillen: Bronze bis 9 über Par, Silber bei Par, Gold ab 4 unter Par (`LIMITS` in `src/medals.ts`). Bronze schaltet das Ball-Design der Landschaft frei, dazu kommen Silber (3 Silbermedaillen), Gold (3 Goldmedaillen) und Champion (alle 9 in Gold). Gespeichert wird davon nichts extra, alles folgt aus dem besten Gesamtergebnis.
 
 Code: `src/course/campaign/` (`kit.ts` Baukasten, eine Datei pro Landschaft), Auswahl in `src/campaign.ts`. Ein Loch wird wie ein Weg beschrieben:
