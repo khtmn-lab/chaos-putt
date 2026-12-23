@@ -53,6 +53,15 @@ export function wall(ax: number, az: number, bx: number, bz: number, height = WA
   };
 }
 
+/** Bande neben einer Rampe von a nach b, um side nach x versetzt. Schließt oben und unten an Banden gleicher Höhe an. */
+export function slopeWall(side: number, a: Vec3, b: Vec3, height = WALL_H): BoxPiece {
+  const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const q = orient(d.x, d.y, d.z);
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+  const mid = new THREE.Vector3((a[0] + b[0]) / 2 + side, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2).addScaledVector(up, height / 2);
+  return { type: 'box', role: 'wall', pos: mid.toArray() as Vec3, size: [WALL_T, height, d.length() + WALL_T], quat: toQuat(q) };
+}
+
 /** Banden entlang eines Umrisses. closed = letzter Punkt wird mit dem ersten verbunden. */
 export function walls(points: [number, number][], height = WALL_H, base = 0, closed = true): BoxPiece[] {
   const out: BoxPiece[] = [];

@@ -161,6 +161,7 @@ Freunde sehen in der Bestenliste nur Ergebnisse, die der Server nachgerechnet ha
   - `items.ts` – Gegenstände für den Party-Modus: Physik-Bauteile pro Gegenstand
   - `models.ts` – 3D-Modelle der Gegenstände mit kleinen Animationen, Farben und Materialien kommen aus dem Design
   - `designs.ts` – ein Design je Landschaft für Gegenstände und Strecke (Schlüssel = id der Landschaft)
+  - `joints.ts` – verbindet alle Banden einer Bahn zu durchgehenden Zügen mit sauberen Ecken (nur Grafik)
   - `material.ts` / `trim.ts` – Muster im Shader bzw. Belag, Banden und Schmuck der Bahn
   - `terrain.ts` – Eis/Sand-Belag über ein Stück der Strecke
   - `campaign/` – die Kampagnen mit 9 Löchern pro Landschaft
