@@ -68,6 +68,7 @@ input::placeholder { color: rgba(255, 255, 255, 0.35); }
 .home-nav { width: min(420px, 100%); margin-top: 14px; }
 .action { padding: 18px; border-radius: var(--radius); font-size: 1.25rem; font-weight: 600; background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); transition: transform 0.12s, background 0.15s, border-color 0.15s; }
 .action:hover { transform: translateY(-2px); border-color: rgba(255, 255, 255, 0.3); background: rgba(36, 60, 49, 0.88); }
+.action small { display: block; margin-top: 2px; font-family: 'Nunito', sans-serif; font-size: 0.9rem; font-weight: 700; color: var(--muted); }
 .action-primary { padding: 24px 18px; font-size: 1.7rem; background: linear-gradient(135deg, #2f9e5b, #47b36d); border-color: transparent; box-shadow: 0 7px 0 #1f6b3d, 0 24px 50px rgba(47, 158, 91, 0.3); }
 .action-primary:hover { background: linear-gradient(135deg, #38b06a, #57c27c); border-color: transparent; }
 .home-nav .action-primary, .play-nav .action-primary { margin-bottom: 7px; }
@@ -127,11 +128,13 @@ input::placeholder { color: rgba(255, 255, 255, 0.35); }
 .lobby-foot { display: flex; flex-direction: column; gap: 10px; }
 
 /* ---------- HUD ---------- */
-#hud { position: fixed; inset: 0; pointer-events: none; }
+/* --ui = Größe der Anzeige aus den Einstellungen. Breiten im HUD in % statt vw, sonst werden sie doppelt vergrößert */
+#hud { position: fixed; inset: 0; pointer-events: none; zoom: var(--ui, 1); }
+#toast { zoom: var(--ui, 1); }
 #hud .top { position: absolute; top: 14px; left: 14px; right: 14px; display: flex; justify-content: space-between; align-items: flex-start; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 1.15rem; }
 #hud .top span { background: var(--panel); padding: 8px 14px; border-radius: 12px; backdrop-filter: blur(10px); }
-#tip { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); padding: 7px 16px; border-radius: 999px; background: var(--panel); font-size: 0.92rem; font-weight: 800; white-space: nowrap; max-width: 94vw; }
-.power { position: absolute; bottom: 60px; left: 50%; transform: translateX(-50%); width: min(60vw, 320px); opacity: 0; transition: opacity 0.15s; height: 14px; border-radius: 7px; background: rgba(0, 0, 0, 0.3); overflow: hidden; }
+#tip { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); padding: 7px 16px; border-radius: 999px; background: var(--panel); font-size: 0.92rem; font-weight: 800; white-space: nowrap; max-width: 94%; }
+.power { position: absolute; bottom: 60px; left: 50%; transform: translateX(-50%); width: min(60%, 320px); opacity: 0; transition: opacity 0.15s; height: 14px; border-radius: 7px; background: rgba(0, 0, 0, 0.3); overflow: hidden; }
 body.charging .power { opacity: 1; }
 #power-fill { height: 100%; width: 0; background: linear-gradient(90deg, #6cc788, #e3c47e, #d2433f); }
 #board { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); background: var(--panel); backdrop-filter: blur(12px); border-radius: 14px; padding: 12px; }
@@ -141,6 +144,12 @@ th { color: var(--muted); font-size: 0.8rem; }
 td:first-child { text-align: left; white-space: nowrap; }
 td:first-child .dot { margin-right: 8px; vertical-align: -2px; }
 tr.par td { color: var(--muted); }
+/* Schläge wie auf der Scorekarte: Kreis unter Par, Kasten über Par */
+.mark { display: inline-block; min-width: 1.75em; line-height: 1.55em; border: 2px solid; font-variant-numeric: tabular-nums; }
+.mark.under { border-radius: 999px; border-color: #4fcf76; color: #8df0a8; }
+.mark.over { border-radius: 4px; border-color: #ef6f6c; color: #ffb3ae; }
+.mark.two { box-shadow: 0 0 0 2px var(--panel-solid), 0 0 0 3.5px currentColor; }
+.mark.ace { border-color: #f7d05c; background: #f7d05c; color: #2a2210; }
 tr.me td { color: var(--accent-2); }
 
 #toast { position: fixed; top: 28%; left: 50%; transform: translate(-50%, -50%) scale(0.8); font-family: 'Fredoka', sans-serif; font-size: 3rem; font-weight: 700; opacity: 0; pointer-events: none; transition: all 0.25s; text-shadow: 0 5px 0 rgba(0, 0, 0, 0.2), 0 10px 30px rgba(0, 0, 0, 0.4); white-space: nowrap; }
@@ -166,7 +175,7 @@ tr.me td { color: var(--accent-2); }
 .tabs button { padding: 10px; border-radius: 10px; font-weight: 800; color: var(--muted); }
 .tabs button:hover { color: var(--ink); }
 .tabs button[aria-selected='true'] { background: var(--accent); color: var(--ink); }
-.settings-panel { display: flex; flex-direction: column; gap: 16px; min-height: 130px; padding: 18px; background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: var(--radius); }
+.settings-panel { flex: none; display: flex; flex-direction: column; gap: 16px; min-height: 130px; padding: 18px; background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: var(--radius); }
 .setting { display: grid; grid-template-columns: 100px 1fr; align-items: center; gap: 14px; font-weight: 800; }
 .setting:has(input) { grid-template-columns: 100px 1fr 48px; }
 .setting input { padding: 0; height: 6px; border: none; accent-color: var(--accent); cursor: pointer; }
@@ -176,6 +185,10 @@ tr.me td { color: var(--accent-2); }
 .settings-panel .keys { padding-top: 16px; border-top: 1px solid var(--line); }
 .keys dt { font-weight: 800; white-space: nowrap; }
 .keys dd { margin: 0; color: var(--muted); }
+.key { min-width: 76px; padding: 5px 10px; border-radius: 8px; font-weight: 800; background: rgba(0, 0, 0, 0.25); border: 1px solid var(--line); }
+.key:hover { border-color: rgba(255, 255, 255, 0.35); }
+.key.waiting { border-color: var(--accent-2); color: var(--accent-2); }
+#key-list { align-items: center; }
 .keys-touch { display: none; }
 @media (pointer: coarse) { .keys-mouse { display: none; } .keys-touch { display: grid; } }
 
@@ -199,7 +212,7 @@ tr.me td { color: var(--accent-2); }
 .segmented.stacked button { justify-content: center; }
 
 /* ---------- Bau-Phase ---------- */
-#build { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); width: min(720px, 94vw); pointer-events: auto; background: var(--panel); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+#build { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); width: min(720px, 94%); pointer-events: auto; background: var(--panel); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 .build-title { font-family: 'Fredoka', sans-serif; font-size: 1.25rem; font-weight: 600; text-align: center; }
 .offers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .offer { text-align: left; padding: 12px; border-radius: 14px; background: rgba(0, 0, 0, 0.22); border: 2px solid transparent; display: flex; flex-direction: column; gap: 4px; transition: border-color 0.15s, transform 0.1s; }
@@ -268,7 +281,7 @@ body.replaying #tip, body.replaying #wait-info, body.replaying #spectate { displ
 #progress { position: absolute; left: 26px; top: 50%; transform: translateY(-50%); font-weight: 800; }
 .pg-info { margin: 0 0 38px -12px; padding: 6px 12px; border-radius: 10px; background: var(--panel); font-family: 'Fredoka', sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; width: max-content; }
 .pg-info:empty { visibility: hidden; }
-.pg-rail { position: relative; width: 8px; height: min(44vh, 360px); border-radius: 4px; background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
+.pg-rail { position: relative; width: 8px; height: min(calc(44vh / var(--ui, 1)), 360px); border-radius: 4px; background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
 .pg-fill { position: absolute; bottom: 0; width: 100%; border-radius: 4px; background: var(--accent); transition: height 0.15s linear; }
 .pg-flag { position: absolute; bottom: 100%; left: 3px; width: 2px; height: 26px; background: #fff; }
 .pg-flag::after { content: ''; position: absolute; left: 2px; top: 0; border: 6px solid transparent; border-left: 13px solid #d2433f; border-right: 0; }

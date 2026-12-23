@@ -5,7 +5,7 @@ import { sfx } from './sound';
 import { music } from './music';
 import './style.css';
 import { COURSES, DEFAULT_COURSE, getCourse, hasCourse, isCampaignId, isCustomId, type CourseDef } from './course';
-import { fillCampaignSelect, renderCampaigns, saveCampaignHole } from './campaign';
+import { fillCampaignSelect, openCampaign, renderCampaigns, saveCampaignHole } from './campaign';
 import { friendScores, getAccount, onAccount, playedWith } from './account/api';
 import { progressChanged, saveBest } from './account/sync';
 import { initAccount, isRanked, Records, records } from './account/ui';
@@ -21,6 +21,7 @@ import { Game, MAX_STROKES, REPLAY_MAX, type ShotRecord, type StatKey } from './
 import { campaignScenery, pickScenery } from './scenery';
 import { computeAwards } from './awards';
 import { ProgressBar } from './progress';
+import { keyOf } from './keys';
 import { Settings } from './settings';
 import { Tips } from './tips';
 import { TrapScore } from './traps';
@@ -296,6 +297,16 @@ function renderRewards(strokes: number[]) {
   refreshUnlocks();
 }
 
+/** Startseite: Knopf zur zuletzt angefangenen Kampagne */
+function renderContinue() {
+  const open = openCampaign();
+  const button = $('continue');
+  button.hidden = !open;
+  if (!open) return;
+  $('continue-where').textContent = `${open.course.name} · Loch ${open.run.length + 1}`;
+  button.onclick = () => requireName(() => button.click()) && playCampaign(open.course.id, open.run);
+}
+
 function playCampaign(id: string, run: number[]) {
   soloMode = id;
   leaveRoom();
@@ -317,6 +328,7 @@ function show(screen: Screen) {
   if (screen !== 'editor' && editor.isOpen) editor.close();
   music.play(screen === 'hud' ? 'game' : 'menu');
   if (screen === 'browse') watchDirectory();
+  if (screen === 'home') renderContinue();
 }
 
 document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
@@ -466,6 +478,7 @@ window.addEventListener('cp-progress', () => {
   game.setBallColor(myColor, mySkin);
   renderColors();
   refreshUnlocks();
+  renderContinue();
   if (!$('campaign').classList.contains('hidden')) showCampaigns();
 });
 
@@ -1206,8 +1219,8 @@ $('spec-prev').onclick = () => cycleSpectate(-1);
 $('spec-next').onclick = () => cycleSpectate(1);
 window.addEventListener('keydown', (e) => {
   if (!spectating || paused || game.situation === 'freecam') return;
-  if (e.key === 'q' || e.key === 'Q') cycleSpectate(-1);
-  if (e.key === 'e' || e.key === 'E') cycleSpectate(1);
+  if (keyOf(e) === 'q') cycleSpectate(-1);
+  if (keyOf(e) === 'e') cycleSpectate(1);
 });
 
 function finish() {
@@ -1286,7 +1299,7 @@ function endReplay() {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (e.key === ' ' && game.replaying && !paused) {
+  if (keyOf(e) === ' ' && game.replaying && !paused) {
     e.preventDefault();
     game.stopReplay();
   }
@@ -1349,6 +1362,13 @@ function scoreName(diff: number) {
   return names[diff] ?? (diff < 0 ? `${-diff} unter Par!` : `+${diff}`);
 }
 
+/** Wie auf der Scorekarte: Kreis = unter Par, Kasten = über Par, doppelt ab zwei Schlägen Abstand */
+function scoreCell(strokes: number, par: number) {
+  const d = strokes - par;
+  if (!d) return String(strokes);
+  return `<span class="mark ${d < 0 ? 'under' : 'over'}${strokes === 1 ? ' ace' : Math.abs(d) > 1 ? ' two' : ''}">${strokes}</span>`;
+}
+
 function renderBoard() {
   // Spalte nur zeigen, wenn es Fallen-Punkte gibt
   const anyTrap = players.some((p) => traps.bonus(p.id) > 0);
@@ -1363,7 +1383,7 @@ function renderBoard() {
     .map(
       ({ p, s, total, trap }) =>
         `<tr${p.id === myId ? ' class="me"' : ''}><td><span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}</td>${COURSE.map(
-          (_, i) => `<td>${s[i] ?? (i === holeIndex && inGame ? '·' : '')}</td>`,
+          (h, i) => `<td>${s[i] != null ? scoreCell(s[i], h.par) : i === holeIndex && inGame ? '·' : ''}</td>`,
         ).join('')}${anyTrap ? `<td>${trap ? `−${trap}` : ''}</td>` : ''}<td><b>${total}</b></td></tr>`,
     )
     .join('');
@@ -1439,7 +1459,7 @@ window.addEventListener('keydown', (e) => {
     else if (!game.cancelCharge()) setPaused(true);
     return;
   }
-  if (e.key === 'Tab' && inGame && !paused) {
+  if (keyOf(e) === 'tab' && inGame && !paused) {
     e.preventDefault();
     tips.learn('board');
     $('board').classList.toggle('hidden');

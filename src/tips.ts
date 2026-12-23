@@ -1,5 +1,7 @@
 // Tipps im Spiel: erscheinen nur in der passenden Situation und verschwinden, sobald man es ein paarmal gemacht hat.
 
+import { keyLabel } from './keys';
+
 /** Situation, in der ein Tipp helfen kann */
 export type TipState = 'aim' | 'charge' | 'banana' | 'freecam' | 'watch' | 'build' | null;
 /** Was man schon kann (Anzahl der Male) */
@@ -66,14 +68,14 @@ export class Tips {
         if (this.knows('charge')) return '';
         return touch ? 'Loslassen: schlagen' : 'Loslassen: schlagen · Rechtsklick: abbrechen';
       case 'banana':
-        return touch ? '' : 'F: Bananenschale ablegen';
+        return touch ? '' : `${keyLabel('f')}: Bananenschale ablegen`;
       case 'freecam':
-        return 'WASD: fliegen · C: beenden';
+        return `${['w', 'a', 's', 'd'].map(keyLabel).join(' ')}: fliegen · ${keyLabel('c')}: beenden`;
       case 'watch':
-        return touch || this.knows('board') ? '' : 'Tab: Punkte';
+        return touch || this.knows('board') ? '' : `${keyLabel('tab')}: Punkte`;
       case 'build':
         if (this.knows('place')) return '';
-        return touch ? 'Tippen: abstellen' : 'Klick: abstellen · Q/E: drehen';
+        return touch ? 'Tippen: abstellen' : `Klick: abstellen · ${keyLabel('q')}/${keyLabel('e')}: drehen`;
       default:
         return '';
     }

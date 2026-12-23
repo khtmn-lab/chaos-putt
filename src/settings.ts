@@ -3,6 +3,8 @@ import type { Game } from './game';
 import { music } from './music';
 import { sfx } from './sound';
 import type { Tips } from './tips';
+import { NameTags } from './nametags';
+import { initKeySettings } from './keys';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -26,6 +28,13 @@ export class Settings {
       localStorage.setItem('cp-aim', String(v));
       game.aimSpeed = v / 100;
     });
+
+    slider('ui-size', stored('cp-ui-size', 100), (v) => {
+      localStorage.setItem('cp-ui-size', String(v));
+      document.documentElement.style.setProperty('--ui', String(v / 100));
+      NameTags.size = v / 100;
+    });
+    initKeySettings($('key-list'), $('keys-reset'));
 
     choice('shadows', localStorage.getItem('cp-shadows') ?? 'on', (v) => {
       localStorage.setItem('cp-shadows', v);

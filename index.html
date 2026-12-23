@@ -19,6 +19,7 @@
       <h1 class="logo"><span class="logo-ball"></span>Chaos Putt</h1>
       <nav class="home-nav">
         <button class="action action-primary" data-go="play">Spielen</button>
+        <button id="continue" class="action" hidden>Weiterspielen<small id="continue-where"></small></button>
         <button class="action" data-go="courses">Strecken</button>
         <button class="action" id="open-settings">Einstellungen</button>
       </nav>
@@ -290,7 +291,7 @@
         <span class="field-label">Bester Schlag</span>
         <span id="replay-name"></span>
         <span id="replay-detail"></span>
-        <span class="replay-skip">Leertaste: weiter</span>
+        <span class="replay-skip"><span data-key=" "></span>: weiter</span>
       </div>
       <div id="build" hidden>
         <div id="build-title" class="build-title"></div>
@@ -335,6 +336,7 @@
         <div class="setting"><label for="music-volume">Musik</label><input id="music-volume" type="range" min="0" max="100" /><output id="music-volume-value"></output></div>
       </div>
       <div class="settings-panel" data-panel="graphics">
+        <div class="setting"><label for="ui-size">Anzeige</label><input id="ui-size" type="range" min="80" max="160" step="10" /><output id="ui-size-value"></output></div>
         <div class="setting"><span>Schatten</span><div class="segmented compact" id="shadows"><button data-value="on">An</button><button data-value="off">Aus</button></div></div>
         <div class="setting"><span>Auflösung</span><div class="segmented compact" id="resolution"><button data-value="high">Hoch</button><button data-value="low">Niedrig</button></div></div>
       </div>
@@ -347,13 +349,9 @@
           <dt>Rechte Maustaste</dt><dd>Umschauen</dd>
           <dt>Rechtsklick, Esc</dt><dd>Schlag abbrechen</dd>
           <dt>Mausrad</dt><dd>Zoom</dd>
-          <dt>A, D</dt><dd>Kamera drehen</dd>
-          <dt>Q, E</dt><dd>Gegenstand drehen, Spieler wechseln</dd>
-          <dt>WASD</dt><dd>Kamera beim Bauen</dd>
-          <dt>C</dt><dd>Freecam</dd>
-          <dt>F</dt><dd>Bananenschale</dd>
-          <dt>Tab</dt><dd>Punkte</dd>
         </dl>
+        <dl id="key-list" class="keys keys-mouse"></dl>
+        <button id="keys-reset" class="btn keys-mouse">Tasten zurücksetzen</button>
         <dl class="keys keys-touch">
           <dt>Ball ziehen</dt><dd>Zielen und schlagen</dd>
           <dt>Wischen</dt><dd>Umschauen</dd>

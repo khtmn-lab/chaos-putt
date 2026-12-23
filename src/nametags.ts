@@ -15,6 +15,8 @@ const ROW = 25;
 
 /** Namensschilder über den Bällen der Mitspieler: HTML über dem Spielbild, dadurch immer scharf und gut lesbar */
 export class NameTags {
+  /** Größe der Anzeige aus den Einstellungen */
+  static size = 1;
   private root = document.createElement('div');
   private tags = new Map<string, { el: HTMLElement; dot: HTMLElement; text: HTMLElement; width: number }>();
   private v = new THREE.Vector3();
@@ -47,13 +49,13 @@ export class NameTags {
       shown.add(t.id);
       // weit entfernte Schilder kleiner, aber immer lesbar
       const scale = THREE.MathUtils.clamp(1.08 - dist / 90, 0.76, 1);
-      seen.push({ tag: tag.el, x: ((this.v.x + 1) / 2) * width, y: ((1 - this.v.y) / 2) * height, w: tag.width, scale });
+      seen.push({ tag: tag.el, x: ((this.v.x + 1) / 2) * width, y: ((1 - this.v.y) / 2) * height, w: tag.width * NameTags.size, scale: scale * NameTags.size });
     }
     for (const [id, tag] of this.tags) tag.el.hidden = !shown.has(id);
     // Schilder, die sich überdecken würden, stapeln sich nach oben
     for (const group of overlapGroups(seen)) {
       group.sort((a, b) => b.y - a.y);
-      const ys = spread(group.map((g) => -g.y), ROW, -Infinity, Infinity);
+      const ys = spread(group.map((g) => -g.y), ROW * NameTags.size, -Infinity, Infinity);
       group.forEach((g, i) => {
         g.tag.style.transform = `translate(${g.x.toFixed(1)}px, ${(-ys[i]).toFixed(1)}px) translate(-50%, -100%) scale(${g.scale.toFixed(2)})`;
       });
@@ -90,7 +92,7 @@ export class NameTags {
 function overlapGroups<T extends { x: number; y: number; w: number }>(items: T[]): T[][] {
   const groups: T[][] = [];
   for (const it of items) {
-    const near = groups.filter((g) => g.some((o) => Math.abs(o.x - it.x) < (o.w + it.w) / 2 && Math.abs(o.y - it.y) < ROW * g.length));
+    const near = groups.filter((g) => g.some((o) => Math.abs(o.x - it.x) < (o.w + it.w) / 2 && Math.abs(o.y - it.y) < ROW * NameTags.size * g.length));
     const merged = [it, ...near.flat()];
     for (const g of near) groups.splice(groups.indexOf(g), 1);
     groups.push(merged);
