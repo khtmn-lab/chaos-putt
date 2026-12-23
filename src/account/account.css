@@ -1,8 +1,7 @@
-.account-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 800; }
-.account-row .btn { padding: 9px 16px; }
+body.signed-in .signed-out, body:not(.signed-in) .signed-in { display: none !important; }
 .account-form { display: flex; flex-direction: column; gap: 14px; }
 .delete-open { align-self: center; color: var(--muted); background: none; }
-.sheet-head .btn { margin-left: auto; padding: 9px 16px; }
+.sheet-head .btn { margin-left: auto; padding: 9px 16px; background: var(--panel); }
 
 .records-table { padding: 8px 16px 12px; background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: var(--radius); }
 .records-table tr + tr td { border-top: 1px solid var(--line); }
@@ -11,10 +10,5 @@
 .records-table .record b { display: inline-block; min-width: 1.6em; color: var(--accent-2); font-size: 1.05rem; }
 .records-table .mine { color: var(--accent-2); }
 .records-table .sum td { font-weight: 800; }
-.friend-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.friend-list:empty { display: none; }
-.friend-list li { display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px; border-radius: 999px; background: rgba(0, 0, 0, 0.22); font-weight: 800; }
-.friend-list button { width: 32px; height: 32px; border-radius: 50%; font-size: 1.1rem; color: var(--muted); }
-.friend-list button:hover { color: var(--ink); background: var(--chip); }
 .friend-form { display: flex; gap: 10px; }
-#records .mode-select, #records-login, #campaign .sheet-head .btn { background: var(--panel); }
+#records .mode-select, #records-login { background: var(--panel); }

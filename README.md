@@ -51,9 +51,9 @@ Vor `room(...)` und `green(...)` muss die Bahn in eine der vier Himmelsrichtunge
 
 ## Accounts und Bestenliste
 
-Ein Account ist freiwillig: **Mein Ball → Anmelden**, nur Name und Passwort. Mit Account liegen Kampagnen-Fortschritt, Medaillen, Ball-Design und Farbe online und sind auf jedem Gerät da. Was vorher ohne Account gespielt wurde, wandert beim Anmelden mit. Gespielt wird immer aus dem localStorage, `src/account/sync.ts` gleicht ab (pro Loch zählt das bessere Ergebnis). Neue Spielstände dort unter `KEYS` eintragen und nach dem Speichern `progressChanged()` aufrufen.
+Ein Account ist freiwillig: **Account (oben rechts) → Anmelden**, nur Name und Passwort. Mit Account liegen Kampagnen-Fortschritt, Medaillen, Ball-Design und Farbe online und sind auf jedem Gerät da. Was vorher ohne Account gespielt wurde, wandert beim Anmelden mit. Gespielt wird immer aus dem localStorage, `src/account/sync.ts` gleicht ab (pro Loch zählt das bessere Ergebnis). Neue Spielstände dort unter `KEYS` eintragen und nach dem Speichern `progressChanged()` aufrufen.
 
-**Spielen → Bestenliste** zeigt pro Loch den Rekord und wer ihn hält, für alle Kampagnen und „Klassisch“. Freund wird, wer mit Account in derselben Runde spielt, oder über den Namen.
+**Account → Bestenliste** zeigt pro Loch den Rekord und wer ihn hält, für alle Kampagnen und „Klassisch“. Freund wird, wer mit Account in derselben Runde spielt, oder über den Namen unter **Freunde** (oben rechts). Dort steht auch, wer gerade online ist.
 
 Registrieren läuft über die Edge Function `supabase/functions/signup` (ohne JWT-Prüfung deployen), alles andere über Supabase Auth. Passwort vergessen: im Supabase-Dashboard unter Authentication ein neues setzen, der Name steht in der Tabelle `profiles`.
 

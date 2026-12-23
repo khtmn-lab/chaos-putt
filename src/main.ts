@@ -67,7 +67,7 @@ import {
 const COLORS = ['#ff4d6d', '#4dabff', '#ffd23f', '#5ee07a', '#c77dff', '#ff8c42', '#ffffff', '#3de0d0'];
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const SCREENS = ['home', 'play', 'campaign', 'drill', 'ball', 'account', 'manage', 'records', 'stats', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor'] as const;
+const SCREENS = ['home', 'play', 'campaign', 'drill', 'profile', 'friends', 'ball', 'account', 'manage', 'records', 'stats', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor'] as const;
 let paused = false;
 type Screen = (typeof SCREENS)[number];
 
@@ -516,23 +516,29 @@ function show(screen: Screen) {
 document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
   el.addEventListener('click', () => {
     const target = el.dataset.go as Screen;
-    if (!['home', 'ball', 'account', 'manage', 'records', 'stats'].includes(target) && !requireName(() => el.click())) return;
-    if (target === 'home' || target === 'ball') afterName = null;
+    if (!['home', 'profile', 'friends', 'ball', 'account', 'manage', 'records', 'stats'].includes(target) && !requireName(() => el.click())) return;
+    if (target === 'home' || target === 'profile' || target === 'ball') afterName = null;
     if (target === 'create') lobbyForm.create(`${myName()}s Lobby`);
     show(target);
     if (target === 'courses') courseBrowser.show();
     if (target === 'campaign') showCampaigns();
     // Von mehreren Seiten erreichbar: Zurück führt dorthin, wo man herkam
     const from = el.classList.contains('back') ? null : el.closest('.screen');
-    if (from && (target === 'records' || target === 'account' || target === 'stats')) $(target).querySelector<HTMLElement>('.back')!.dataset.go = from.id;
+    if (from && ['ball', 'records', 'account', 'stats'].includes(target)) setBack(target, from.id);
     if (target === 'records') recordsPage.show();
     if (target === 'stats') statsPage.show(from?.id === 'ball' ? 'achievements' : undefined);
+    if (target === 'friends') friendsOnline.show();
     if (target === 'account') $<HTMLInputElement>('account-name').focus();
     if (target === 'create' || target === 'solo') refreshCustomSelects();
     if (target === 'solo') refreshSoloPractice();
     if (target === 'code') $<HTMLInputElement>('code-input').focus();
   });
 });
+
+/** Wohin der Zurück-Pfeil einer Seite führt */
+function setBack(screen: string, to: string) {
+  $(screen).querySelector<HTMLElement>('.back')!.dataset.go = to;
+}
 
 function myName() {
   return nameInput.value.trim() || 'Spieler';
@@ -545,6 +551,7 @@ let afterName: (() => void) | null = null;
 function requireName(then: () => void): boolean {
   if (nameInput.value.trim()) return true;
   show('ball');
+  setBack('ball', 'home');
   afterName = then;
   nameInput.focus();
   return false;
@@ -565,7 +572,7 @@ $('ball-done').onclick = () => {
   }
   afterName = null;
   if (next) next();
-  else show('home');
+  else $('ball').querySelector<HTMLElement>('.back')!.click();
 };
 
 function me(lobby?: LobbyMeta): PlayerInfo {
@@ -658,18 +665,20 @@ function refreshUnlocks() {
 // kommt, wenn der Fortschritt aus dem Account übernommen wurde
 window.addEventListener('cp-progress', refreshUnlocks);
 
-/** Eigener Ball auf der Startseite und groß auf „Mein Ball“ */
+/** Eigener Ball auf Startseite und Account-Seite und groß auf „Mein Ball“ */
 function renderChip() {
-  $<HTMLImageElement>('chip-ball').src = skinPreview(getSkin(mySkin).id, myColor);
+  const src = skinPreview(getSkin(mySkin).id, myColor);
+  document.querySelectorAll<HTMLImageElement>('.my-ball').forEach((img) => (img.src = src));
   ballView.set(myColor, mySkin);
-  $('chip-name').textContent = nameInput.value.trim() || 'Mein Ball';
+  $('chip-name').textContent = nameInput.value.trim() || 'Account';
+  $('profile-name').textContent = myName();
 }
 renderChip();
 
 // ---------- Account und Bestenliste ----------
 
 const statsPage = new StatsPage();
-const recordsPage = new Records((msg) => toast(msg, true));
+const recordsPage = new Records();
 initAccount({
   name: () => nameInput.value.trim(),
   done: (name) => {
