@@ -44,11 +44,24 @@ export interface RemoteCourse {
   updated_at: string;
 }
 
+export interface CourseFilter {
+  name: string;
+  /** id aus scenery/themes.ts, leer = alle */
+  theme: string;
+  /** Anzahl der Bahnen von bis, null = alle */
+  holes: [min: number, max: number] | null;
+}
+
 const LIST_COLUMNS = 'id,name,author,holes,plays,updated_at';
 
-export async function listRemote(): Promise<RemoteCourse[]> {
+/** Die neuesten geteilten Strecken; der Filter sucht in allen, nicht nur in den neuesten */
+export async function listRemote(f?: CourseFilter): Promise<RemoteCourse[]> {
   if (!supabase) return [];
-  const { data, error } = await supabase.from('courses').select(LIST_COLUMNS).order('updated_at', { ascending: false }).limit(100);
+  let query = supabase.from('courses').select(LIST_COLUMNS);
+  if (f?.name) query = query.ilike('name', `%${f.name.replace(/[\\%_]/g, '\\$&')}%`);
+  if (f?.theme) query = query.eq('data->>theme', f.theme);
+  if (f?.holes) query = query.gte('holes', f.holes[0]).lte('holes', f.holes[1]);
+  const { data, error } = await query.order('updated_at', { ascending: false }).limit(100);
   if (error) throw new Error(error.message);
   return (data ?? []) as RemoteCourse[];
 }

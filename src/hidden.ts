@@ -76,7 +76,7 @@ function surroundings(scenery: THREE.Object3D, terrain: THREE.Object3D) {
 }
 
 function findPlace(def: HoleDef, tracks: BuiltTrack[], scenery: THREE.Object3D, terrain: THREE.Object3D, seed: number, fixed?: [number, number]): THREE.Vector3 | null {
-  const samples = tracks.flatMap((t) => t.samples.map((s) => ({ p: s.center, right: s.right, half: t.piece.width / 2 })));
+  const samples = tracks.flatMap((t) => t.samples.map((s) => ({ p: s.center, right: s.right, half: s.width / 2 })));
   if (!samples.length) return null;
   const pieces = def.pieces.flatMap((p) => (p.type === 'box' ? [{ x: p.pos[0], z: p.pos[2], r: Math.hypot(p.size[0], p.size[2]) / 2 }] : []));
   const onTrack = (x: number, z: number, near = 1) => samples.some((o) => Math.hypot(o.p.x - x, o.p.z - z) < o.half + near) || pieces.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + near - 0.5);
