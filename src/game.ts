@@ -199,6 +199,8 @@ export class Game {
   private freecam: THREE.Vector3 | null = null;
   private backdrop = new Backdrop();
   private look: SceneryPick = pickScenery(1, 0);
+  /** Landschaft im Strecken-Editor (vor editLoad setzen) */
+  editLook: SceneryPick = EDITOR_SCENERY;
   private scenery: { key: string; def: HoleDef; built: Scenery } | null = null;
   private hemi = new THREE.HemisphereLight();
   private terrain: THREE.Object3D | null = null;
@@ -636,11 +638,84 @@ export class Game {
     this.sinkAnim = 1;
   }
 
+  // Prüf-Ball: Probeschläge mit der echten Physik, ohne Ton, Effekte und Ereignisse (Suche in editor/solver.ts)
+  private quietFx = new Effects();
+  private quietMarks = new RollMarks();
+  private quiet<T>(fn: () => T): T {
+    const { ev, fx, marks, yaw, aimYaw, lastPower } = this;
+    const none = () => {};
+    this.ev = { onStroke: none, onSunk: none, onPower: none, onBallMove: none };
+    this.fx = this.quietFx;
+    this.marks = this.quietMarks;
+    sfx.silent = true;
+    try {
+      return fn();
+    } finally {
+      sfx.silent = false;
+      Object.assign(this, { ev, fx, marks, yaw, aimYaw, lastPower });
+      this.ballMesh.visible = false;
+      this.aimArrow.hide();
+      this.club.hide();
+    }
+  }
+
+  /** Probeschlag vorbereiten, danach probeRun aufrufen, bis er fertig ist */
+  probeShot(from: Vec3, yaw: number, power: number) {
+    this.quiet(() => {
+      this.quietFx.clear();
+      this.usedTags.clear();
+      this.mirror = 0;
+      this.sunk = this.inCup = false;
+      this.strokes = 0;
+      this.placeBall(new CANNON.Vec3(...from));
+      this.aimYaw = yaw;
+      this.shoot(power);
+    });
+  }
+
+  /** Einen Takt des Probeschlags rechnen. out = im Aus oder auf eine Mine gerollt */
+  probeStep(t: number): 'rolling' | 'rest' | 'sunk' | 'out' {
+    return this.quiet(() => {
+      this.step(t);
+      if (this.inCup) return 'sunk';
+      if (this.strokes > 1 || this.usedTags.size) return 'out';
+      return this.moving ? 'rolling' : 'rest';
+    });
+  }
+
+  get probeBall(): Vec3 {
+    const p = this.ball.position;
+    return [p.x, p.y, p.z];
+  }
+
+  /** Ball nach dem Prüfen wieder aus dem Weg räumen */
+  probeEnd() {
+    this.shot = this.bestShot = null;
+    this.moving = false;
+    this.sunk = true;
+    this.ball.position.set(0, -50, 0);
+    this.ball.velocity.setZero();
+  }
+
   /** Kamera auf einen Punkt richten (Editor) */
   focus(p: Vec3, dist?: number, yaw?: number) {
     this.buildTarget.set(...p);
     if (dist !== undefined) this.camDist = dist;
     if (yaw !== undefined) this.yaw = yaw;
+  }
+
+  /** Gelände neben der Bahn (Deko setzen) */
+  get ground(): THREE.Object3D | null {
+    return this.terrain;
+  }
+
+  groundHeight(x: number, z: number): number {
+    return this.scenery?.built.heightAt(x, z) ?? GROUND_Y;
+  }
+
+  /** Abstand eines Punkts zum Rand der Bahn in Metern (negativ = auf der Bahn) */
+  clearance(x: number, z: number): number {
+    return this.scenery?.built.clearance(x, z) ?? 0;
   }
 
   get focusPoint(): Vec3 {
@@ -840,7 +915,7 @@ export class Game {
     // Gleiche Strecke wie eben (Chaos-Modus): aufgestellte Gegenstände stehen lassen
     if (this.hole !== def) this.clearItems();
     // Neue Landschaft = neues Design: aufgestellte Gegenstände darin neu bauen (unten, sobald die Strecke steht)
-    const rebuild = setDesign((this.edit ? EDITOR_SCENERY : this.look).theme.id) ? [...this.placed.values()].map((p) => p.item) : [];
+    const rebuild = setDesign((this.edit ? this.editLook : this.look).theme.id) ? [...this.placed.values()].map((p) => p.item) : [];
     if (rebuild.length) this.clearItems();
     this.hole = def;
     for (const b of this.holeBodies) this.world.removeBody(b);
@@ -961,7 +1036,7 @@ export class Game {
   }
 
   private showScenery(def: HoleDef, built: BuiltHole) {
-    const look = this.edit ? EDITOR_SCENERY : this.look;
+    const look = this.edit ? this.editLook : this.look;
     const key = `${look.theme.id}|${look.seed}|${!!look.light}`;
     // Bau-Phase und Runde danach nutzen dieselbe Landschaft: nicht neu bauen
     const old = this.scenery;
@@ -2159,8 +2234,8 @@ export class Game {
         caught();
         // wie ein Booster vom Ventilator weg, wirkt auch in der Luft: kann Bälle von der Strecke pusten
         const along = v.x * z.dir.x + v.z * z.dir.z;
-        if (along < 8.8) {
-          const a = (z.strength ?? 16) * dt;
+        if (along < 8.8 * z.gain) {
+          const a = (z.strength ?? 16) * z.gain * dt;
           v.x += z.dir.x * a;
           v.z += z.dir.z * a;
           if (!isPinned) kick();
@@ -2201,7 +2276,7 @@ export class Game {
           this.rocketTimer = 2.2;
           this.fx.explode(z.center.clone(), 1);
           sfx.play('boom');
-          setTimeout(() => sfx.play('rocket'), 120);
+          if (!sfx.silent) setTimeout(() => sfx.play('rocket'), 120);
           this.ev.onFun?.('Ab in die Stratosphäre!');
           this.ev.onStat?.('mine');
           this.ev.onItemUsed?.(z.tag);
@@ -2216,15 +2291,15 @@ export class Game {
         if (this.airTime > 0.12) {
           // Landung auf dem Band: kräftig weggeschoben
           const side = { x: v.x - along * z.dir.x, z: v.z - along * z.dir.z };
-          const push = Math.max(along, 6);
+          const push = Math.max(along, 6 * z.gain);
           v.x = z.dir.x * push + side.x * 0.5;
           v.z = z.dir.z * push + side.z * 0.5;
           sfx.play('whoosh', 0.7);
           kick();
-        } else if (along < 4) {
+        } else if (along < 4 * z.gain) {
           // drüberrollen: sehr schwacher Booster
-          v.x += z.dir.x * 2.5 * dt;
-          v.z += z.dir.z * 2.5 * dt;
+          v.x += z.dir.x * 2.5 * z.gain * dt;
+          v.z += z.dir.z * 2.5 * z.gain * dt;
           kick();
         }
         continue;
@@ -2256,7 +2331,7 @@ export class Game {
       if (z.effect === 'launchpad') {
         // schräg nach oben in Pfeilrichtung schießen
         const h = Math.hypot(z.dir.x, z.dir.z) || 1;
-        v.set((z.dir.x / h) * 6, z.strength ?? 6.5, (z.dir.z / h) * 6);
+        v.set((z.dir.x / h) * 6 * z.gain, (z.strength ?? 6.5) * z.gain, (z.dir.z / h) * 6 * z.gain);
         sfx.play('whoosh');
         sfx.play('boing', 0.5);
         kick();
@@ -2264,10 +2339,11 @@ export class Game {
       if (z.effect === 'boost') {
         const along = v.x * z.dir.x + v.y * z.dir.y + v.z * z.dir.z;
         if (entered) sfx.play('zap');
-        if (along < 13) {
-          v.x += z.dir.x * 28 * dt;
-          v.y += z.dir.y * 28 * dt;
-          v.z += z.dir.z * 28 * dt;
+        if (along < 13 * z.gain) {
+          const a = 28 * z.gain * dt;
+          v.x += z.dir.x * a;
+          v.y += z.dir.y * a;
+          v.z += z.dir.z * a;
           kick();
         }
       }

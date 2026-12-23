@@ -216,6 +216,8 @@ export interface World {
   ground: (x: number, z: number) => number;
   /** Abstand zur Bahn */
   clearance: (x: number, z: number) => number;
+  /** Noch nichts Großes hier? */
+  free: (x: number, z: number, r: number) => boolean;
   /** Stelle freihalten: hier wachsen keine Bäume und Büsche */
   reserve: (x: number, z: number, r: number) => void;
   /** für instanzierte Netze */

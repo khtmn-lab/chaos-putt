@@ -95,7 +95,7 @@ export function buildPeople(themeId: string, seed: number, cup: [number, number,
     const off = ((i - 13.5) / 14) * Math.PI;
     for (let r = 1.6; r < 9; r += 0.35) {
       const x = cup[0] + Math.cos(back + off) * r, z = cup[2] + Math.sin(back + off) * r;
-      if (world.clearance(x, z) < 1.05) continue;
+      if (world.clearance(x, z) < 1.05 || !world.free(x, z, 1.3)) continue;
       // zwischen Spieler und Loch stünden sie im Weg
       if (Math.abs(off) < 2.4) spots.push({ x, z, cost: r + Math.abs(Math.abs(off) - 0.9) * 1.6 + rand() * 0.4 });
       break;
