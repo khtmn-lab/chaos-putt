@@ -42,6 +42,11 @@ export class TubeRide {
     this.speed = THREE.MathUtils.clamp(speed, 2.8, 9);
   }
 
+  /** Dauer der Fahrt in Sekunden */
+  get duration() {
+    return this.length / this.speed;
+  }
+
   /** Ein Stück weiter. done = am anderen Ende angekommen */
   step(dt: number): { pos: THREE.Vector3; vel: THREE.Vector3; done: boolean } {
     this.d += this.speed * dt;

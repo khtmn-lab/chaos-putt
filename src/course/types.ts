@@ -137,7 +137,22 @@ export interface DecoPiece {
   visual: Object3D;
 }
 
-export type Piece = BoxPiece | BumperPiece | SpinnerPiece | TrackPiece | ZonePiece | MoverPiece | DecoPiece;
+/** Welliger Boden als Dreiecksnetz (siehe mound.ts) */
+export interface MoundPiece {
+  type: 'mound';
+  /** Höhe der Bahn, auf die der Rand ausläuft */
+  y: number;
+  positions: number[];
+  /** Höhe über y, ein Wert je Ecke (für die Schattierung) */
+  heights: number[];
+  /** Ort im Muster des Belags */
+  pattern: number[];
+  indices: number[];
+  /** Dreiecke je Reihe */
+  row: number;
+}
+
+export type Piece = BoxPiece | BumperPiece | SpinnerPiece | TrackPiece | ZonePiece | MoverPiece | DecoPiece | MoundPiece;
 
 export interface HoleDef {
   name: string;
@@ -189,6 +204,16 @@ export interface CourseDef {
   theme?: string;
   /** Selbst gebaut (Strecken-Editor) */
   custom?: boolean;
+  /** Löcher werden für jede Runde neu ausgelost (mix.ts) */
+  mix?: boolean;
+  /** Ausgelost: woher jedes Loch stammt */
+  sources?: HoleSource[];
+}
+
+export interface HoleSource {
+  course: string;
+  hole: number;
+  theme?: string;
 }
 
 export type ItemType =

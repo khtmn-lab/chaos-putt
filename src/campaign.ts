@@ -1,11 +1,8 @@
 // Kampagnen-Auswahl und gespeicherter Fortschritt (im Browser, mit Account zusätzlich online).
 import './campaign.css';
 import { CAMPAIGNS, HARD_CAMPAIGNS, isHardId, type CourseDef } from './course';
-import { getCampaign, normalId } from './course/campaign';
-import { ballIcon, foundBalls } from './hidden';
-import { campaignMedal, campaignPar, medalIcon, medalLimit, MEDAL_NAMES } from './medals';
-import { THEMES } from './scenery';
-import { coursePreview } from './previews';
+import { normalId } from './course/campaign';
+import { campaignMedal } from './medals';
 import { progressChanged } from './account/sync';
 
 const KEY = 'cp-campaigns';
@@ -21,6 +18,17 @@ interface Progress {
 
 /** Zuletzt gespielte Kampagne, nur für „Weiterspielen“ in diesem Browser */
 const LAST = 'cp-last-campaign';
+
+/** Landschaft, zu der der Ball auf der Weltkarte als Nächstes wandert */
+export const MAP_GOAL = 'cp-map-goal';
+
+/** Nach dem letzten Loch: die nächste Kampagne in derselben Fassung, die noch nicht beendet ist */
+function nextCampaign(id: string): string {
+  const list = isHardId(id) ? HARD_CAMPAIGNS : CAMPAIGNS;
+  const at = list.findIndex((c) => c.id === id);
+  const order = [...list.slice(at + 1), ...list.slice(0, at)].filter((c) => !isHardId(c.id) || isHardOpen(c.id));
+  return normalId(order.find((c) => campaignProgress(c.id).total === undefined)?.id ?? id);
+}
 
 const isCount = (v: unknown): v is number => typeof v === 'number' && v > 0 && v < 100;
 
@@ -74,6 +82,7 @@ export function saveCampaignHole(id: string, hole: number, played: number[], sol
   if (solo) {
     try {
       localStorage.setItem(LAST, id);
+      localStorage.setItem(MAP_GOAL, done.length < 9 ? normalId(id) : nextCampaign(id));
     } catch {
       // Speicher voll oder gesperrt: „Weiterspielen“ nimmt dann irgendeine offene Runde
     }
@@ -90,63 +99,8 @@ export function openCampaign(): { course: CourseDef; run: number[] } | null {
   return open.find((o) => o.course.id === last) ?? open[0] ?? null;
 }
 
-const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
-
 /** Schwere Fassungen gibt es nach Gold in der normalen Kampagne */
 export const isHardOpen = (id: string) => campaignMedal(normalId(id)) === 3;
-
-function lockedCard(c: CourseDef): string {
-  return `<li class="campaign-card"><div class="campaign-play locked" style="${landscape(c)}">
-    ${preview(c)}
-    <span class="campaign-name">${getCampaign(normalId(c.id))!.name}</span>
-    <span class="campaign-row"><span class="campaign-goal">${medalIcon(3, 'Nötig:')}Gold nötig</span></span>
-  </div></li>`;
-}
-
-/** Bild der Landschaft; ohne Datei bleiben die farbigen Hügel aus landscape() */
-function preview(c: CourseDef): string {
-  const image = coursePreview(normalId(c.id));
-  return image ? `<img class="campaign-image" alt="" src="${image}">` : '';
-}
-
-function landscape(c: CourseDef): string {
-  const t = THEMES.find((x) => x.id === c.theme)!;
-  const hills = t.ridge.kind === 'none' ? 0x2fb3c4 : t.ridge.color;
-  return `--top:${hex(t.sky.top)};--horizon:${hex(t.sky.horizon)};--far:${hex(hills)};--near:${hex(t.ground[0])}`;
-}
-
-function card(c: CourseDef): string {
-  const p = campaignProgress(c.id);
-  const par = campaignPar(c);
-  const medal = campaignMedal(c.id);
-  // Nächste Medaille mit der Schlagzahl, die dafür reicht
-  const next = medal < 3 ? ((medal + 1) as 1 | 2 | 3) : null;
-  const goal = next ? `<span class="campaign-goal">${medalIcon(next, `${MEDAL_NAMES[next]} ab`)}${medalLimit(c, next)}</span>` : '';
-  const dots = c.holes.map((h, i) => `<i class="${p.best[i] == null ? '' : p.best[i]! <= h.par ? 'gold' : 'done'}"></i>`).join('');
-  const found = foundBalls(c.id).length;
-  return `<li class="campaign-card">
-    <button class="campaign-play" data-id="${c.id}" style="${landscape(c)}">
-      ${preview(c)}
-      <span class="campaign-name">${getCampaign(normalId(c.id))!.name}</span>
-      <span class="campaign-row"><span class="campaign-state">${p.run ? `Weiter: Loch ${p.run.length + 1}` : p.total ? `${p.total} / Par ${par}` : `Par ${par}`}</span>${goal}</span>
-      <span class="campaign-dots" role="img" aria-label="${p.best.filter((b) => b != null).length} von 9 Löchern gespielt">${dots}</span>
-    </button>
-    ${medal ? `<span class="campaign-medal">${medalIcon(medal)}</span>` : ''}
-    ${isHardId(c.id) ? '' : `<span class="campaign-found">${ballIcon(found > 0, 'Gefundene Golfbälle:')}${found}/9</span>`}
-    <span class="campaign-actions">
-    ${p.best.some((b) => b != null) ? `<button data-practice="${c.id}" aria-label="${c.name} üben">Üben</button>` : ''}
-    ${p.run ? `<button data-restart="${c.id}" aria-label="${c.name} neu starten">Neu</button>` : ''}
-    </span>
-  </li>`;
-}
-
-/** Karten in die Liste zeichnen. play bekommt die Schläge der schon gespielten Löcher. */
-export function renderCampaigns(list: HTMLElement, play: (id: string, run: number[]) => void, practice: (id: string) => void, hard: boolean) {
-  list.innerHTML = (hard ? HARD_CAMPAIGNS : CAMPAIGNS).map((c) => (hard && !isHardOpen(c.id) ? lockedCard(c) : card(c))).join('');
-  list.querySelectorAll<HTMLElement>('[data-id]').forEach((b) => (b.onclick = () => play(b.dataset.id!, campaignProgress(b.dataset.id!).run ?? [])));
-  list.querySelectorAll<HTMLElement>('[data-restart]').forEach((b) => (b.onclick = () => play(b.dataset.restart!, [])));
-  list.querySelectorAll<HTMLElement>('[data-practice]').forEach((b) => (b.onclick = () => practice(b.dataset.practice!)));
-}
 
 export function fillCampaignSelect(select: HTMLSelectElement) {
   const before = select.value;

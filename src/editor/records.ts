@@ -11,7 +11,7 @@ export const COURSE_BEST = 'cp-course-best';
 const MAX_COURSES = 100;
 type Best = Record<string, number>;
 
-export function holeKey(h: EdHole, powerups: boolean): string {
+export function buildKey(h: EdHole, powerups: boolean): string {
   const text = JSON.stringify([
     h.width,
     h.points,

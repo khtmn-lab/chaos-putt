@@ -1,6 +1,6 @@
 // Seiten „Account“ und „Bestenliste“
 import './account.css';
-import { CAMPAIGNS, COURSES, HARD_CAMPAIGNS, getCourse, isCampaignId } from '../course';
+import { CAMPAIGNS, COURSES, HARD_CAMPAIGNS, getCourse, isBonusId, isCampaignId } from '../course';
 import { campaignProgress } from '../campaign';
 import { changePassword, deleteAccount, friendScores, getAccount, onAccount, signIn, signOut, signUp, type FriendScore } from './api';
 import { courseBest, hasCourseRecords } from '../editor/records';
@@ -25,8 +25,9 @@ interface Hooks {
 }
 
 /** Feste Bahnen, auf denen Ergebnisse vergleichbar sind (keine Party-Modi, keine eigenen Strecken) */
-const RANKED = [...CAMPAIGNS, ...HARD_CAMPAIGNS, ...Object.values(COURSES).filter((c) => !c.party)];
-export const isRanked = (id: string) => RANKED.some((c) => c.id === id);
+const RANKED = [...CAMPAIGNS, ...HARD_CAMPAIGNS, ...Object.values(COURSES).filter((c) => !c.party && !c.mix)];
+/** Die geheimen Löcher zählen auch, stehen aber nicht in der Auswahl der Bestenliste */
+export const isRanked = (id: string) => isBonusId(id) || RANKED.some((c) => c.id === id);
 
 /** Bestes Ergebnis pro Loch und wer es hält */
 export function records(scores: FriendScore[], holes: number) {
