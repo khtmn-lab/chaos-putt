@@ -13,6 +13,15 @@ import type { SceneryPick, Theme } from './themes';
 export { Backdrop } from './backdrop';
 export { campaignScenery, EDITOR_SCENERY, pickScenery, THEMES, type SceneryPick } from './themes';
 
+/** Baum oder großes Einzelstück, dem die Kamera ausweicht */
+export interface Obstacle {
+  x: number;
+  z: number;
+  r: number;
+  /** Höhe der Oberkante */
+  top: number;
+}
+
 interface Spot {
   x: number;
   z: number;
@@ -157,6 +166,10 @@ const TILE = 64;
 export interface Scenery {
   group: THREE.Group;
   terrain: THREE.Mesh;
+  /** Bäume und große Einzelstücke nah an der Bahn */
+  obstacles: Obstacle[];
+  /** Höhe des Geländes */
+  heightAt: (x: number, z: number) => number;
   /** ball = eigener Ball, dem das Publikum nachschaut */
   update: (t: number, ball?: THREE.Vector3) => void;
   /** Publikum am Grün (nicht im Editor) */
@@ -247,6 +260,8 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   const isFree = (x: number, z: number, r: number) => taken.every((t) => Math.hypot(t.x - x, t.z - z) > t.r + r);
   const tiles = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.Material; shadow: boolean; m: THREE.Matrix4[]; tint: number[] }>();
   const up = new THREE.Vector3(0, 1, 0);
+  const obstacles: Obstacle[] = [];
+  const isTree = new Set<PropKind>(theme.trees.map(([k]) => k));
 
   const put = (kind: PropKind, x: number, z: number, d: number, scale: number, r: () => number, yaw = r() * Math.PI * 2, y = heightAt(x, z, d) - 0.05) => {
     const model = prop(kind);
@@ -255,6 +270,12 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     const v = Math.floor(r() * list.length);
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(up, yaw), new THREE.Vector3(scale, scale * (0.9 + r() * 0.2), scale));
     const tint = 0.9 + r() * 0.16;
+    // weiter weg kommt die Kamera nie hin
+    if (d < 14 && isTree.has(kind)) {
+      if (!list[v].boundingBox) list[v].computeBoundingBox();
+      const b = list[v].boundingBox!;
+      obstacles.push({ x, z, r: ((b.max.x - b.min.x + b.max.z - b.min.z) / 4) * scale * 0.75, top: y + b.max.y * scale });
+    }
     const add = (id: string, g: THREE.BufferGeometry, mat: THREE.Material, shadow: boolean) => {
       const key = `${id}|${Math.floor(x / TILE)}|${Math.floor(z / TILE)}`;
       let t = tiles.get(key);
@@ -326,6 +347,8 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
       const body = new THREE.Mesh(lm.body, MAT.single);
       body.castShadow = body.receiveShadow = true;
       g.add(body);
+      if (!lm.body.boundingBox) lm.body.computeBoundingBox();
+      obstacles.push({ x: s.x, z: s.z, r: lm.r * 0.8, top: g.position.y + lm.body.boundingBox!.max.y });
       if (lm.glow) g.add(new THREE.Mesh(lm.glow, MAT.glowSingle));
       if (lm.spin) {
         const rotor = new THREE.Mesh(lm.spin.geo, MAT.single);
@@ -511,6 +534,8 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   return {
     group,
     terrain,
+    obstacles,
+    heightAt: (x, z) => heightAt(x, z, clearance(x, z)),
     people,
     sign,
     liquidAt: (x, z) => {

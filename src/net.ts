@@ -52,6 +52,14 @@ export interface BallState {
   strokes: number;
 }
 
+/** Zielen eines Spielers, damit Zuschauer mitfiebern können. power -1 = gerade geschlagen */
+export interface AimMsg {
+  id: string;
+  hole: number;
+  yaw: number;
+  power: number;
+}
+
 export interface ShotMsg {
   id: string;
   hole: number;
@@ -79,6 +87,7 @@ type Handlers = {
   onHit?: (target: string, dv: [number, number, number]) => void;
   onFinish: () => void;
   onBall: (s: BallState) => void;
+  onAim?: (a: AimMsg) => void;
   onScore: (s: ScoreMsg) => void;
   /** Bester Schlag eines Spielers im Loch (für die Wiederholung) */
   onShot?: (s: ShotMsg) => void;
@@ -130,6 +139,7 @@ export class Room {
       .on('broadcast', { event: 'hit' }, this.on(check.hitMsg, (m) => this.h.onHit?.(m.target, m.dv)))
       .on('broadcast', { event: 'finish' }, () => this.h.onFinish())
       .on('broadcast', { event: 'ball' }, this.on(check.ballMsg, (m) => this.isOther(m.id) && this.h.onBall(m)))
+      .on('broadcast', { event: 'aim' }, this.on(check.aimMsg, (m) => this.isOther(m.id) && this.h.onAim?.(m)))
       .on('broadcast', { event: 'score' }, this.on(check.scoreMsg, (m) => this.isOther(m.id) && this.h.onScore(m)))
       .on('broadcast', { event: 'shot' }, this.on(check.shotMsg, (m) => this.isOther(m.id) && this.h.onShot?.(m)))
       .on('broadcast', { event: 'replay' }, this.on(check.replayMsg, (m) => this.h.onReplay?.(m.hole, m.id)))
@@ -208,6 +218,10 @@ export class Room {
 
   sendBall(s: BallState) {
     this.channel.send({ type: 'broadcast', event: 'ball', payload: s });
+  }
+
+  sendAim(a: AimMsg) {
+    this.channel.send({ type: 'broadcast', event: 'aim', payload: a });
   }
 
   sendScore(s: ScoreMsg) {
