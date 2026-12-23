@@ -27,7 +27,7 @@ export interface Song {
   classic?: boolean;
 }
 
-const MAJOR5 = [0, 2, 4, 7, 9], MINOR5 = [0, 3, 5, 7, 10];
+export const MAJOR5 = [0, 2, 4, 7, 9], MINOR5 = [0, 3, 5, 7, 10];
 
 export const SONGS = {
   // Fmaj7 – Em7 – Dm7 – Cmaj7, entspannt
