@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import type { CrowdMood } from '../crowd';
 import type { Live, World } from './animals';
-import { blob, box, cone, cyl, join, mulberry, part, type Geo } from './geo';
+import { blob, box, cone, cyl, join, mulberry, part, tube, type Geo } from './geo';
+import { lit } from './kit';
 
 type Hat = 'straw' | 'beanie' | 'cowboy' | 'flower' | 'wizard' | 'miner' | 'diver';
 const LOOK: Record<string, { hat: Hat; shirts: number[]; wood: [number, number]; flags: number[] }> = {
@@ -37,6 +38,50 @@ function hat(kind: Hat): Geo {
       return join(part(new THREE.TorusGeometry(0.145, 0.025, 6, 14).translate(0, 0, 0.0), 0xd0a24a), part(new THREE.TorusGeometry(0.09, 0.022, 6, 12).translate(0, 0.0, 0.115), 0x2b3a44), part(cyl(0.018, 0.018, 0.24, 0.15, 0, 0.02, 5), 0xf0783a), part(blob(0.07, 0, 0.12, -0.03, 0, 0).scale(1.5, 0.7, 1.3), 0x2b3a44));
   }
 }
+
+export interface Look {
+  shirt: number;
+  trousers: number;
+  hat: Hat;
+  /** Farbe für Mützen (sonst wie im Hut-Modell) */
+  hatColor?: number;
+  skin?: number;
+  arms?: 'down' | 'wide';
+  beard?: number;
+  /** Kleid oder Kimono statt Hose */
+  gown?: boolean;
+}
+
+/** Körper ohne Beine, Hüfte bei y = 0 */
+export function torso({ shirt, trousers, arms = 'down', skin = SKIN[0], gown }: Look): Geo {
+  return join(
+    part(cyl(0.085, 0.145, 0.34, 0, -0.04, 0, 9), lit(shirt, 0.82), shirt),
+    part(blob(0.09, 0, 0.29, 0, 1, 0, 0.6), shirt),
+    part(cyl(0.142, 0.147, 0.04, 0, 0.02, 0, 9), lit(trousers, 0.7)),
+    gown ? part(cyl(0.13, 0.19, 0.24, 0, -0.22, 0, 9), lit(shirt, 0.8), shirt) : [],
+    [-1, 1].map((s) => (arms === 'wide' ? part(tube([[s * 0.09, 0.27, 0], [s * 0.24, 0.24, 0.04], [s * 0.38, 0.28, 0.02]], 0.042, 0.035, 6), shirt) : part(tube([[s * 0.11, 0.28, 0], [s * 0.18, 0.13, 0.01], [s * 0.18, 0.02, 0.07]], 0.042, 0.035, 6), shirt))),
+    [-1, 1].map((s) => part(blob(0.071, 0, 0, 0, 1, 0).scale(0.62, 0.62, 0.62).translate(s * (arms === 'wide' ? 0.41 : 0.18), arms === 'wide' ? 0.29 : 0, arms === 'wide' ? 0.02 : 0.09), skin)),
+  );
+}
+
+/** Kopf mit Hut, Hals bei y = 0 */
+export function headOf({ skin = SKIN[0], hat: kind, hatColor, beard }: Look): Geo {
+  const h = hat(kind);
+  if (hatColor !== undefined) {
+    const c = h.attributes.color as THREE.BufferAttribute, k = new THREE.Color(hatColor);
+    for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * k.r, c.getY(i) * k.g, c.getZ(i) * k.b);
+  }
+  return join(
+    part(blob(0.13, 0, 0.13, 0, 1, 0), skin),
+    [-1, 1].map((s) => part(blob(0.017, s * 0.048, 0.145, 0.118, 0, 0), 0x1b1a18)),
+    part(blob(0.024, 0, 0.115, 0.13, 0, 0), lit(skin, 0.9)),
+    beard !== undefined ? part(blob(0.11, 0, 0.05, 0.05, 1, 0.15, 1.2), beard, lit(beard, 1.15)) : [],
+    h.translate(0, 0.13, 0),
+  );
+}
+
+/** Ganze Figur aus einem Stück, steht auf y = 0 */
+export const figure = (o: Look): Geo => join([-1, 1].map((s) => part(cyl(0.055, 0.05, 0.26, s * 0.065, 0, 0, 7), o.trousers)), torso(o).translate(0, 0.27, 0), headOf(o).translate(0, 0.6, 0));
 
 const W = 2.5, DEPTH = 1.1, ROWS = 2;
 

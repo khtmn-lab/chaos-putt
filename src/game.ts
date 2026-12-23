@@ -1121,8 +1121,8 @@ export class Game {
   }
 
   /** Versteckten Golfball in die Landschaft legen (nach loadHole) */
-  hideBall(seed: number, onFound: () => void) {
-    if (this.scenery && this.terrain && this.hole) this.hidden.hide(this.hole, this.tracks, this.scenery.built.group, this.terrain, seed, onFound);
+  hideBall(seed: number, onFound: () => void, place?: [number, number]) {
+    if (this.scenery && this.terrain && this.hole) this.hidden.hide(this.hole, this.tracks, this.scenery.built.group, this.terrain, seed, onFound, place);
   }
 
   /** Bau-Phase (nach loadHole): Ball ruht, Panzer schießen nicht, niemand kann schlagen. Endet mit loadHole. */

@@ -1,5 +1,5 @@
 // Versteckte Golfbälle: in jedem Kampagnen-Loch liegt einer neben der Bahn in der Landschaft. Anklicken sammelt ihn ein.
-// Der Platz hängt nur von Loch und Landschaft ab, alle Spieler finden ihn also an derselben Stelle.
+// Der Platz steht in scenery/ball-places.ts (sonst hängt er nur von Loch und Landschaft ab), alle Spieler finden ihn also an derselben Stelle.
 import * as THREE from 'three';
 import { progressChanged } from './account/sync';
 import type { BuiltTrack } from './course/build';
@@ -75,11 +75,17 @@ function surroundings(scenery: THREE.Object3D, terrain: THREE.Object3D) {
   return { things, blocks };
 }
 
-function findPlace(def: HoleDef, tracks: BuiltTrack[], scenery: THREE.Object3D, terrain: THREE.Object3D, seed: number): THREE.Vector3 | null {
+function findPlace(def: HoleDef, tracks: BuiltTrack[], scenery: THREE.Object3D, terrain: THREE.Object3D, seed: number, fixed?: [number, number]): THREE.Vector3 | null {
   const samples = tracks.flatMap((t) => t.samples.map((s) => ({ p: s.center, right: s.right, half: t.piece.width / 2 })));
   if (!samples.length) return null;
-  const { things, blocks } = surroundings(scenery, terrain);
   const pieces = def.pieces.flatMap((p) => (p.type === 'box' ? [{ x: p.pos[0], z: p.pos[2], r: Math.hypot(p.size[0], p.size[2]) / 2 }] : []));
+  const onTrack = (x: number, z: number, near = 1) => samples.some((o) => Math.hypot(o.p.x - x, o.p.z - z) < o.half + near) || pieces.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + near - 0.5);
+  const drop = (x: number, z: number) => {
+    const ground = new THREE.Raycaster(new THREE.Vector3(x, 60, z), new THREE.Vector3(0, -1, 0)).intersectObject(terrain, false)[0];
+    return ground ? ground.point.add(new THREE.Vector3(0, R * 0.8, 0)) : null;
+  };
+  if (fixed && !onTrack(...fixed, 0.9)) return drop(...fixed);
+  const { things, blocks } = surroundings(scenery, terrain);
   const rand = mulberry(seed ^ 0x601f);
   let best: { x: number; z: number; score: number } | null = null;
   for (let i = 0; i < 160; i++) {
@@ -87,8 +93,7 @@ function findPlace(def: HoleDef, tracks: BuiltTrack[], scenery: THREE.Object3D, 
     const s = samples[Math.floor((0.15 + rand() * 0.85) * (samples.length - 1))];
     const off = (rand() < 0.5 ? -1 : 1) * (s.half + 1.3 + rand() * 4.5);
     const x = s.p.x + s.right.x * off, z = s.p.z + s.right.z * off;
-    if (samples.some((o) => Math.hypot(o.p.x - x, o.p.z - z) < o.half + 1)) continue;
-    if (pieces.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.5)) continue;
+    if (onTrack(x, z)) continue;
     if (blocks.some((b) => x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z)) continue;
     // Abstand zum nächsten Ding: frei liegen muss er, aber gern dicht daneben
     let gap = Infinity;
@@ -97,10 +102,7 @@ function findPlace(def: HoleDef, tracks: BuiltTrack[], scenery: THREE.Object3D, 
     const score = Math.abs(gap - 0.35) + rand() * 0.2;
     if (!best || score < best.score) best = { x, z, score };
   }
-  if (!best) return null;
-  const down = new THREE.Raycaster(new THREE.Vector3(best.x, 60, best.z), new THREE.Vector3(0, -1, 0));
-  const ground = down.intersectObject(terrain, false)[0];
-  return ground ? ground.point.add(new THREE.Vector3(0, R * 0.8, 0)) : null;
+  return best && drop(best.x, best.z);
 }
 
 // ---------- Im Spiel ----------
@@ -128,9 +130,9 @@ export class HiddenBall {
     this.group.visible = false;
   }
 
-  hide(def: HoleDef, tracks: BuiltTrack[], scenery: THREE.Object3D, terrain: THREE.Object3D, seed: number, onFound: () => void) {
+  hide(def: HoleDef, tracks: BuiltTrack[], scenery: THREE.Object3D, terrain: THREE.Object3D, seed: number, onFound: () => void, fixed?: [number, number]) {
     this.clear();
-    const at = findPlace(def, tracks, scenery, terrain, seed);
+    const at = findPlace(def, tracks, scenery, terrain, seed, fixed);
     if (!at) return;
     this.group.position.copy(at);
     this.group.scale.setScalar(1);
