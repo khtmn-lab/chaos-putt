@@ -2,7 +2,7 @@
 import './account.css';
 import { CAMPAIGNS, COURSES, HARD_CAMPAIGNS, getCourse, isCampaignId } from '../course';
 import { campaignProgress } from '../campaign';
-import { addFriend, changePassword, deleteAccount, friendScores, getAccount, onAccount, removeFriend, signIn, signOut, signUp, type FriendScore } from './api';
+import { changePassword, deleteAccount, friendScores, getAccount, onAccount, signIn, signOut, signUp, type FriendScore } from './api';
 import { localBest } from './sync';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -75,7 +75,7 @@ export function initAccount(hooks: Hooks) {
     else hooks.toast('Keine Verbindung');
   };
 
-  /** Formular auf der Seite „Verwalten“: Fehler zeigen oder zurück zu „Mein Ball“ */
+  /** Formular auf der Seite „Verwalten“: Fehler zeigen oder zurück zur Übersicht */
   const manageForm = (id: string, errorId: string, run: () => Promise<string | null>, success: string) => {
     const f = $<HTMLFormElement>(id);
     const button = f.querySelector<HTMLButtonElement>('button')!;
@@ -112,9 +112,9 @@ export function initAccount(hooks: Hooks) {
 
   const render = () => {
     const account = getAccount();
-    $('account-open').hidden = !!account;
-    $('account-info').hidden = !account;
-    $('account-label').textContent = $('manage-name').textContent = $<HTMLInputElement>('password-user').defaultValue = account?.name ?? '';
+    // .signed-in und .signed-out zeigen sich danach (account.css)
+    document.body.classList.toggle('signed-in', !!account);
+    $('manage-name').textContent = $<HTMLInputElement>('password-user').defaultValue = account?.name ?? '';
   };
   onAccount(render);
   render();
@@ -124,22 +124,13 @@ export class Records {
   private select = $<HTMLSelectElement>('records-course');
   private request = 0;
 
-  constructor(private toast: (msg: string) => void) {
+  constructor() {
     for (const c of RANKED) {
       const o = el('option', '', c.name);
       o.value = c.id;
       this.select.append(o);
     }
     this.select.onchange = () => void this.load();
-    $<HTMLFormElement>('friend-form').onsubmit = async (e) => {
-      e.preventDefault();
-      const input = $<HTMLInputElement>('friend-name');
-      if (!input.value.trim()) return;
-      const problem = await addFriend(input.value);
-      if (problem) return this.toast(problem);
-      input.value = '';
-      void this.load();
-    };
     onAccount(() => void this.load());
     window.addEventListener('cp-progress', () => void this.load());
   }
@@ -186,22 +177,6 @@ export class Records {
       const total = Math.min(...all.map((s) => s.total ?? Infinity));
       const par = course.holes.reduce((a, h) => a + h.par, 0);
       row('Gesamt', par, me.total, Number.isFinite(total) ? total : null, all.filter((s) => s.total === total)).className = 'sum';
-    }
-
-    $('records-login').hidden = !!account;
-    $('friends').hidden = !account;
-    const list = $('friend-list');
-    list.textContent = '';
-    for (const f of all.slice(1)) {
-      const li = el('li', '', f.name);
-      const x = el('button', '', '×');
-      x.setAttribute('aria-label', `${f.name} entfernen`);
-      x.onclick = async () => {
-        if (!(await removeFriend(f.id))) return this.toast('Keine Verbindung');
-        void this.load();
-      };
-      li.append(x);
-      list.append(li);
     }
   }
 }
