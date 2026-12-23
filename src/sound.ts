@@ -32,6 +32,8 @@ export type SoundName =
   | 'roll'
   | 'pole'
   | 'suspense'
+  | 'screech'
+  | 'tube'
   | MomentSound;
 
 class Sfx {
@@ -316,6 +318,16 @@ const SOUNDS: Record<SoundName, Synth> = {
       tone(c, o, t + d, 'sine', 72, 44, 0.16, 0.5 * s, 0.01);
       tone(c, o, t + d + 0.2, 'sine', 62, 40, 0.18, 0.35 * s, 0.01);
     }
+  },
+  // Handbremse
+  screech: (c, o, t, s) => {
+    noise(c, o, t, 0.28, 0.3 * s, 'bandpass', 2600, 1500, 6, 0.01);
+    tone(c, o, t, 'triangle', 1500, 900, 0.22, 0.12 * s, 0.01);
+  },
+  // Ball rollt durchs Rohr
+  tube: (c, o, t, s) => {
+    noise(c, o, t, 0.45, 0.35 * s, 'bandpass', 500, 1300, 5, 0.05);
+    tone(c, o, t, 'sine', 210, 420, 0.4, 0.18 * s, 0.03);
   },
   // Förderband
   belt: (c, o, t, s) => {

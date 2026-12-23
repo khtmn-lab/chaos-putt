@@ -220,6 +220,14 @@
         <select id="mode-campaign" class="mode-select" hidden aria-label="Kampagne"></select>
         <select id="mode-custom" class="mode-select" hidden aria-label="Eigene Strecke"></select>
       </div>
+      <div class="field" id="rounds-field" hidden>
+        <span class="field-label">Runden</span>
+        <div class="segmented compact" id="rounds">
+          <button data-value="3">3</button>
+          <button data-value="5">5</button>
+          <button data-value="9" class="active">9</button>
+        </div>
+      </div>
       <div class="field">
         <span class="field-label">Sichtbarkeit</span>
         <div class="segmented compact" id="visibility">
@@ -249,6 +257,14 @@
         <span class="field-label">Modus</span>
         <div class="segmented stacked" id="solo-mode"></div>
         <select id="solo-custom" class="mode-select" hidden aria-label="Eigene Strecke"></select>
+      </div>
+      <div class="field" id="solo-rounds-field" hidden>
+        <span class="field-label">Runden</span>
+        <div class="segmented compact" id="solo-rounds">
+          <button data-value="3">3</button>
+          <button data-value="5">5</button>
+          <button data-value="9" class="active">9</button>
+        </div>
       </div>
       <button id="solo-start" class="btn btn-primary btn-large">Starten</button>
     </section>
@@ -319,6 +335,8 @@
       <div id="effects" aria-live="polite"></div>
       <div id="wait-info" hidden></div>
       <div id="progress" hidden></div>
+      <div id="feed" aria-live="polite"></div>
+      <div id="standings" hidden></div>
       <div id="replay" hidden>
         <span class="field-label">Bester Schlag</span>
         <span id="replay-name"></span>
@@ -328,6 +346,7 @@
       <div id="build" hidden>
         <div id="build-title" class="build-title"></div>
         <div id="build-offers" class="offers"></div>
+        <button id="reroll" class="btn">Neu würfeln</button>
       </div>
       <div id="spectate" hidden>
         <button id="spec-prev" class="spec-arrow" aria-label="Vorheriger Spieler">&lsaquo;</button>

@@ -3,8 +3,8 @@
 import { hasSong, SONGS, type Lead, type Song, type SongName } from './songs';
 import { sfx } from './sound';
 
-/** game = Stück der aktuellen Landschaft */
-export type TrackName = 'menu' | 'game' | 'none';
+/** game = Stück der aktuellen Landschaft, final = große Finalrunde */
+export type TrackName = 'menu' | 'game' | 'final' | 'none';
 
 const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
 

@@ -222,10 +222,40 @@ tr.me td { color: var(--accent-2); }
 .offer { text-align: left; padding: 12px; border-radius: 14px; background: rgba(0, 0, 0, 0.22); border: 2px solid transparent; display: flex; flex-direction: column; gap: 4px; transition: border-color 0.15s, transform 0.1s; }
 .offer:hover { transform: translateY(-2px); border-color: rgba(255, 255, 255, 0.25); }
 .offer.active { border-color: var(--accent-2); background: rgba(227, 196, 126, 0.12); }
+#reroll { align-self: center; padding: 8px 16px; }
 .offer b { font-size: 1.05rem; }
+.offer img { width: 100%; aspect-ratio: 5 / 3; object-fit: cover; border-radius: 9px; background: #35594a; }
+.offer img:not([src]) { visibility: hidden; }
 .offer small { color: var(--muted); font-weight: 700; }
 body.building #tip { bottom: auto; top: 68px; }
-@media (max-width: 620px) { .offers { grid-template-columns: 1fr; } }
+@media (max-width: 620px) { .offers { gap: 6px; } .offer { padding: 6px; } .offer b { font-size: 0.85rem; overflow-wrap: anywhere; } .offer small { display: none; } }
+
+/* ---------- Chaos-Modus: Meldungen und Zwischenstand ---------- */
+#feed { position: absolute; top: 68px; left: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+#feed > div { display: flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; background: var(--panel); font-size: 0.88rem; font-weight: 700; animation: effect-in 0.25s ease-out, feed-out 0.5s ease-in 5.5s forwards; }
+#feed small { color: var(--muted); }
+@keyframes feed-out { to { opacity: 0; } }
+.who { display: inline-flex; align-items: center; gap: 5px; font-weight: 800; min-width: 0; }
+.who .dot { width: 11px; height: 11px; }
+#standings { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 250px; padding: 8px 12px; border-radius: 14px; background: var(--panel); backdrop-filter: blur(12px); border: 1px solid var(--line); }
+.st-row { display: grid; grid-template-columns: 20px 1fr 34px 28px; align-items: center; gap: 6px; height: 34px; animation: st-slide 0.7s cubic-bezier(0.3, 0, 0.2, 1) 0.7s backwards; }
+.st-row > b:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.st-move { font-size: 0.82rem; font-weight: 800; }
+.st-move::before { content: ''; display: inline-block; margin-right: 4px; border: 5px solid transparent; }
+.st-move.up { color: var(--ok); }
+.st-move.up::before { border-bottom: 8px solid; border-top: 0; }
+.st-move.down { color: #ff9aa8; }
+.st-move.down::before { border-top: 8px solid; border-bottom: 0; }
+@keyframes st-slide { from { transform: translateY(var(--from)); } }
+@media (max-width: 620px) { #standings { top: 68px; transform: none; } }
+@media (max-height: 480px) and (min-width: 621px) {
+  #standings { width: 200px; }
+  #standings:not([hidden]) ~ #build { left: auto; right: 14px; transform: none; width: calc(100vw - 242px); }
+  #build { bottom: 10px; padding: 10px; gap: 8px; }
+  .offer { padding: 8px; }
+  .offer img { aspect-ratio: 9 / 4; }
+}
+@media (prefers-reduced-motion: reduce) { .st-row { animation: none; } }
 
 /* Aktive Power-Ups und Anti-Ups: Münzen im Clubhaus-Design */
 #effects { position: absolute; top: 68px; right: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
