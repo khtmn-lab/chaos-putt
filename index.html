@@ -12,10 +12,17 @@
 
     <!-- Startseite -->
     <main id="home" class="screen">
-      <button class="ball-chip" data-go="ball" aria-label="Mein Ball">
-        <img id="chip-ball" alt="" />
-        <span id="chip-name"></span>
-      </button>
+      <div class="corner">
+        <button class="corner-btn online-only" data-go="friends">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4" /><path d="M1.5 20c0-4.4 3.2-7 7.5-7s7.5 2.6 7.5 7z" /><path d="M15.4 4.3a4 4 0 0 1 0 7.4 6.6 6.6 0 0 0 0-7.4zM17.4 13.4c3 .7 5.1 3 5.1 6.6h-4c0-2.6-.4-4.8-1.1-6.6z" /></svg>
+          <span class="corner-label">Freunde</span>
+          <span id="friends-count" class="count" hidden></span>
+        </button>
+        <button class="corner-btn" data-go="profile" aria-label="Account">
+          <img class="my-ball" alt="" />
+          <span id="chip-name"></span>
+        </button>
+      </div>
       <h1 class="logo"><span class="logo-ball"></span>Chaos Putt</h1>
       <nav class="home-nav">
         <button class="action action-primary" data-go="play">Spielen</button>
@@ -37,13 +44,7 @@
         <button class="action online-only" data-go="code">Mit Code beitreten</button>
         <button class="action" data-go="campaign">Kampagnen</button>
         <button class="action" data-go="solo">Solo</button>
-        <button class="action" data-go="records">Bestenliste</button>
-        <button class="action" data-go="stats">Statistik</button>
       </nav>
-      <div id="play-friends" class="field" hidden>
-        <span class="field-label">Freunde online</span>
-        <ul class="online-friends"></ul>
-      </div>
       <p id="offline-note" class="note" hidden>Online-Modus ist nicht verfügbar.</p>
     </section>
 
@@ -57,6 +58,44 @@
       <ul id="campaign-list" class="campaign-list"></ul>
     </section>
 
+    <!-- Account: Übersicht, auch ohne Anmeldung -->
+    <section id="profile" class="screen sheet hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="home" aria-label="Zurück">&larr;</button>
+        <h2>Account</h2>
+        <button class="btn online-only signed-out" data-go="account">Anmelden</button>
+        <button class="btn signed-in" data-go="manage" aria-label="Account verwalten">Verwalten</button>
+      </div>
+      <nav class="play-nav">
+        <button class="action profile-ball" data-go="ball">
+          <img class="my-ball" alt="" />
+          <span><span id="profile-name"></span><small>Mein Ball</small></span>
+        </button>
+        <button class="action" data-go="stats">Statistik</button>
+        <button class="action" data-go="records">Bestenliste</button>
+      </nav>
+    </section>
+
+    <!-- Freunde -->
+    <section id="friends" class="screen sheet hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="home" aria-label="Zurück">&larr;</button>
+        <h2>Freunde</h2>
+      </div>
+      <div class="empty signed-out">
+        <p>Nur mit Account</p>
+        <button class="btn btn-primary" data-go="account">Anmelden</button>
+      </div>
+      <div class="field signed-in">
+        <ul id="friend-list" class="online-friends"></ul>
+        <p id="friend-empty" class="note" hidden>Noch keine Freunde</p>
+        <form id="friend-form" class="friend-form">
+          <input id="friend-name" maxlength="16" placeholder="Name" autocomplete="off" aria-label="Name des Freundes" />
+          <button class="btn">Hinzufügen</button>
+        </form>
+      </div>
+    </section>
+
     <!-- Mein Ball -->
     <section id="ball" class="screen sheet hidden">
       <div class="sheet-head">
@@ -67,7 +106,10 @@
       <div id="ball-view" class="ball-view" tabindex="0" role="img" aria-label="Dein Ball, drehbar mit Maus oder Pfeiltasten"></div>
       <div class="field">
         <label class="field-label" for="name">Name</label>
-        <input id="name" maxlength="16" placeholder="Name eingeben" autocomplete="off" />
+        <div class="name-row">
+          <input id="name" maxlength="16" placeholder="Name eingeben" autocomplete="off" />
+          <button class="btn online-only signed-out" data-go="account">Anmelden</button>
+        </div>
         <p id="name-error" class="error" hidden>Bitte gib einen Namen ein.</p>
       </div>
       <div class="field">
@@ -94,22 +136,14 @@
         <span class="field-label">Beim Einlochen</span>
         <div id="cup-effects" class="style-tiles"></div>
       </div>
-      <div class="field online-only">
-        <span class="field-label">Account</span>
-        <button id="account-open" class="btn" data-go="account">Anmelden</button>
-        <div id="account-info" class="account-row" hidden>
-          <span id="account-label"></span>
-          <button class="btn" data-go="manage" aria-label="Account verwalten">Verwalten</button>
-        </div>
-      </div>
       <button id="ball-done" class="btn btn-primary btn-large">Fertig</button>
     </section>
 
-    <!-- Account -->
+    <!-- Anmelden oder neuen Account anlegen -->
     <section id="account" class="screen sheet hidden">
       <div class="sheet-head">
-        <button class="back" data-go="ball" aria-label="Zurück">&larr;</button>
-        <h2>Account</h2>
+        <button class="back" data-go="profile" aria-label="Zurück">&larr;</button>
+        <h2>Anmelden</h2>
       </div>
       <div class="tabs" role="tablist">
         <button role="tab" data-account-tab="in">Anmelden</button>
@@ -130,7 +164,7 @@
     <!-- Angemeldet: Passwort ändern, abmelden, löschen -->
     <section id="manage" class="screen sheet hidden">
       <div class="sheet-head">
-        <button class="back" data-go="ball" aria-label="Zurück">&larr;</button>
+        <button class="back" data-go="profile" aria-label="Zurück">&larr;</button>
         <h2 id="manage-name"></h2>
         <button id="sign-out" class="btn">Abmelden</button>
       </div>
@@ -159,7 +193,7 @@
     <!-- Bestenliste -->
     <section id="records" class="screen sheet wide hidden">
       <div class="sheet-head">
-        <button class="back" data-go="play" aria-label="Zurück">&larr;</button>
+        <button class="back" data-go="profile" aria-label="Zurück">&larr;</button>
         <h2>Bestenliste</h2>
       </div>
       <select id="records-course" class="mode-select" aria-label="Kurs"></select>
@@ -169,21 +203,13 @@
           <tbody id="records-rows"></tbody>
         </table>
       </div>
-      <button id="records-login" class="btn online-only" data-go="account">Anmelden</button>
-      <div id="friends" class="field" hidden>
-        <span class="field-label">Freunde</span>
-        <ul id="friend-list" class="friend-list"></ul>
-        <form id="friend-form" class="friend-form">
-          <input id="friend-name" maxlength="16" placeholder="Name" autocomplete="off" aria-label="Name des Freundes" />
-          <button class="btn">Hinzufügen</button>
-        </form>
-      </div>
+      <button id="records-login" class="btn online-only signed-out" data-go="account">Anmelden</button>
     </section>
 
     <!-- Statistik und Erfolge -->
     <section id="stats" class="screen sheet wide hidden">
       <div class="sheet-head">
-        <button class="back" data-go="play" aria-label="Zurück">&larr;</button>
+        <button class="back" data-go="profile" aria-label="Zurück">&larr;</button>
         <h2>Statistik</h2>
       </div>
       <div class="tabs" role="tablist">

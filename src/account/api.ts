@@ -108,6 +108,13 @@ export async function signOut(): Promise<boolean> {
 
 // ---------- Freunde ----------
 
+/** Alle Freunde, null = nicht angemeldet oder keine Verbindung */
+export async function listFriends(): Promise<Account[] | null> {
+  const me = account?.id;
+  // die Funktion liefert unabhängig vom Kurs immer alle Freunde
+  return (await friendScores('classic'))?.filter((f) => f.id !== me).map(({ id, name }) => ({ id, name })) ?? null;
+}
+
 /** Eigene Ergebnisse und die der Freunde auf einem Kurs, null = nicht angemeldet oder keine Verbindung */
 export async function friendScores(course: string): Promise<FriendScore[] | null> {
   if (!supabase || !account) return null;

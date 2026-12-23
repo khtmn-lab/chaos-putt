@@ -1,5 +1,5 @@
-// Freunde online: zeigt angemeldeten Spielern, welche Freunde gerade da sind, und lädt sie in die Lobby ein.
-import { getAccount, onAccount } from '../account/api';
+// Freunde: Seite „Freunde“ mit allen Freunden, wer davon gerade da ist, und Einladungen in die Lobby.
+import { addFriend, getAccount, listFriends, onAccount, removeFriend, type Account } from '../account/api';
 import { supabase } from '../net';
 import { cleanText, isRoomCode } from '../validate';
 import { dismiss, notify } from './notice';
@@ -23,7 +23,12 @@ const EVERY = 15000;
 const MAX_SHOWN = 12;
 
 export class FriendsOnline {
+  /** Wer gerade da ist */
   private friends: Friend[] = [];
+  /** Alle Freunde, null = noch nicht geladen */
+  private all: Account[] | null = null;
+  /** Freund, bei dem schon einmal auf × gedrückt wurde */
+  private removing: string | null = null;
   /** An wen gerade eine Einladung in diesen Raum raus ist */
   private invited = new Set<string>();
   private seenInvites = new Set<string>();
@@ -32,9 +37,43 @@ export class FriendsOnline {
   private missing = false;
 
   constructor(private h: Hooks) {
-    onAccount(() => void this.refresh());
+    onAccount(() => {
+      this.all = null;
+      void this.refresh();
+      if (this.isOpen()) this.show();
+    });
+    const form = document.getElementById('friend-form') as HTMLFormElement;
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('friend-name') as HTMLInputElement;
+      if (!input.value.trim()) return;
+      const problem = await addFriend(input.value);
+      if (problem) return this.h.toast(problem);
+      input.value = '';
+      this.show();
+    };
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void this.refresh());
     void this.refresh();
+  }
+
+  private isOpen() {
+    return !document.getElementById('friends')!.classList.contains('hidden');
+  }
+
+  /** Seite „Freunde“ geöffnet oder Liste geändert */
+  show() {
+    this.removing = null;
+    this.render();
+    void this.refresh();
+    void this.loadAll();
+  }
+
+  private async loadAll() {
+    const id = getAccount()?.id;
+    const all = await listFriends();
+    if (!all || getAccount()?.id !== id) return;
+    this.all = all;
+    this.render();
   }
 
   async refresh() {
@@ -55,7 +94,7 @@ export class FriendsOnline {
       this.render();
       return;
     }
-    this.friends = (Array.isArray(data?.friends) ? data.friends : []).slice(0, MAX_SHOWN).map((f: Record<string, unknown>) => ({
+    this.friends = (Array.isArray(data?.friends) ? data.friends : []).map((f: Record<string, unknown>) => ({
       id: String(f.id),
       name: cleanText(f.name, 16, 'Freund'),
       code: isRoomCode(f.code) ? f.code : null,
@@ -84,7 +123,9 @@ export class FriendsOnline {
 
   render() {
     const room = this.h.room();
-    this.fill('lobby-friends', this.friends.filter((f) => !room?.accounts.includes(f.id)), (f) => {
+    const invitable = this.friends.filter((f) => !room?.accounts.includes(f.id)).slice(0, MAX_SHOWN);
+    document.getElementById('lobby-friends')!.hidden = !invitable.length;
+    this.fill(document.querySelector('#lobby-friends ul')!, invitable, (f) => {
       const b = this.button(this.invited.has(f.id) ? 'Eingeladen' : 'Einladen', async () => {
         b.disabled = true;
         const { data, error } = await supabase!.rpc('invite_friend', { p_id: f.id, p_code: this.h.room()?.code });
@@ -93,12 +134,45 @@ export class FriendsOnline {
         this.render();
       });
       b.disabled = this.invited.has(f.id);
-      return b;
+      return [b];
     });
-    this.fill('play-friends', this.friends, (f) => {
+    this.renderPage();
+  }
+
+  private renderPage() {
+    const count = document.getElementById('friends-count')!;
+    count.hidden = !this.friends.length;
+    count.textContent = String(this.friends.length);
+    count.setAttribute('aria-label', `${this.friends.length} online`);
+
+    const online = new Set(this.friends.map((f) => f.id));
+    const offline = (this.all ?? []).filter((f) => !online.has(f.id)).map((f) => ({ ...f, code: null, playing: false }));
+    document.getElementById('friend-empty')!.hidden = !this.all || !!(this.friends.length + offline.length);
+    const list = document.getElementById('friend-list')!;
+    this.fill(list, [...this.friends, ...offline], (f) => {
       const { code } = f;
-      return code ? this.button(f.playing ? 'Zuschauen' : 'Beitreten', () => this.h.join(code)) : null;
+      const x = this.button(this.removing === f.id ? 'Entfernen?' : '×', () => void this.remove(f));
+      x.className = this.removing === f.id ? 'kick sure' : 'kick';
+      x.setAttribute('aria-label', `${f.name} entfernen`);
+      return code ? [this.button(f.playing ? 'Zuschauen' : 'Beitreten', () => this.h.join(code)), x] : [x];
     });
+    [...list.children].forEach((li, i) => li.classList.add(i < this.friends.length ? 'on' : 'off'));
+  }
+
+  /** Erst beim zweiten Druck wirklich entfernen */
+  private async remove(f: Account) {
+    if (this.removing !== f.id) {
+      this.removing = f.id;
+      return this.render();
+    }
+    this.removing = null;
+    if (!(await removeFriend(f.id))) {
+      this.h.toast('Keine Verbindung');
+      return this.render();
+    }
+    this.friends = this.friends.filter((x) => x.id !== f.id);
+    this.all = this.all?.filter((x) => x.id !== f.id) ?? null;
+    this.show();
   }
 
   private button(text: string, run: () => void) {
@@ -109,10 +183,8 @@ export class FriendsOnline {
     return b;
   }
 
-  private fill(id: string, friends: Friend[], action: (f: Friend) => HTMLElement | null) {
-    const box = document.getElementById(id)!;
-    box.hidden = !friends.length;
-    box.querySelector('ul')!.replaceChildren(
+  private fill(list: Element, friends: Friend[], actions: (f: Friend) => HTMLElement[]) {
+    list.replaceChildren(
       ...friends.map((f) => {
         const li = document.createElement('li');
         const name = document.createElement('span');
@@ -123,8 +195,7 @@ export class FriendsOnline {
           state.textContent = 'spielt';
           li.append(state);
         }
-        const b = action(f);
-        if (b) li.append(b);
+        li.append(...actions(f));
         return li;
       }),
     );
