@@ -1,4 +1,4 @@
-import { gap, go, green, hole, left, right, room, roomRight, thing } from './kit';
+import { finale, gap, go, green, hole, left, right, room, roomRight, thing } from './kit';
 
 /** Winterwald: Eis, Bobbahnen und eine Sprungschanze. */
 export const WINTER = () => [
@@ -80,6 +80,7 @@ export const WINTER = () => [
       go(8, { surface: 'ice', on: [thing('gate', 5, 0, { size: 1.8, speed: 0.25 })] }),
       go(3),
       roomRight(7, 7, 4.5, { surface: 'ice', on: [thing('pin', 4.8, 0, { size: 0.5 }), thing('pin', 2.5, -1.8)] }),
+      finale('cabin', 13),
       go(4, { on: [thing('booster', 2.6)] }),
       go(7, { up: 2 }),
       go(3),

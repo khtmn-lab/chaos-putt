@@ -1,0 +1,10 @@
+/* Übungsseite: ein Loch pro Zeile */
+.practice-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.practice-hole { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; text-align: left; font-weight: 800; background: var(--panel); border: 2px solid var(--line); }
+.practice-hole:not(:disabled):hover, .practice-hole:focus-visible { border-color: var(--accent-2); }
+.practice-hole:disabled { opacity: 0.45; cursor: default; }
+.practice-number { width: 1.2em; font-family: 'Fredoka', sans-serif; font-size: 1.2rem; color: var(--accent-2); }
+.practice-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.practice-par { color: var(--muted); font-size: 0.88rem; }
+.practice-best { width: 1.4em; text-align: right; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.practice-best.good { color: #f3c64f; }

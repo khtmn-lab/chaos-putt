@@ -1,4 +1,4 @@
-import { gap, go, green, hole, left, right, room, roomLeft, roomRight, thing } from './kit';
+import { finale, gap, go, green, hole, left, right, room, roomLeft, roomRight, thing } from './kit';
 
 /** Tropeninsel: Sprünge über Wasser, Sand und Passatwind. */
 export const ISLAND = () => [
@@ -58,7 +58,7 @@ export const ISLAND = () => [
       go(4),
       right(90, 6),
       go(8, { walls: false, bridge: true }),
-      go(3),
+      finale('lighthouse', 16, 9),
       green(6, 6, [4, 0], { patches: [['sand', [0.8, 0.4, 2.4, 3]]] }),
     ],
     { boxes: true },

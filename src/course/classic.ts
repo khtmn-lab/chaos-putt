@@ -1,10 +1,11 @@
 import { bumper, floor, spinner, straight, wall, walls } from './builder';
+import { gap, go, green, hole, left, right, room, thing } from './campaign/kit';
 import type { CourseDef } from './types';
 
 export const CLASSIC: CourseDef = {
   id: 'classic',
   name: 'Klassisch',
-  description: '5 kurze Bahnen',
+  description: '9 kurze Bahnen',
   holes: [
     {
       name: 'Aufwärmen',
@@ -67,6 +68,10 @@ export const CLASSIC: CourseDef = {
         bumper(2.6, 0, -3.5, 0.35),
       ],
     },
+    hole('Der Sprung', 3, 3, [go(6), go(2.6, { up: 0.7 }), gap(2, -0.7), go(5), green(4.5, 4.5)]),
+    hole('Schiebetore', 3, 3.4, [go(11, { on: [thing('gate', 4, 0, { size: 1.5, speed: 0.25 }), thing('gate', 8, 0, { size: 1.6, speed: 0.33 })] }), green(4.5, 4.5)]),
+    hole('Inselputt', 4, 3, [go(4), room(7, 6.5, { pit: [2.2, -1.6, 4.8, 1.6] }), go(2), green(4, 4.5)]),
+    hole('Schlusskurve', 3, 3.2, [go(5, { on: [thing('booster', 3.4)] }), left(90, 4), go(2.5, { surface: 'sand' }), go(2), right(90, 4, { on: [thing('pin', 3.2, 0.5)] }), go(2), green(4.5, 5, [2.8, 1])]),
   ],
 };
 

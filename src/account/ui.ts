@@ -1,6 +1,6 @@
 // Seiten „Account“ und „Bestenliste“
 import './account.css';
-import { CAMPAIGNS, COURSES, getCourse, isCampaignId } from '../course';
+import { CAMPAIGNS, COURSES, HARD_CAMPAIGNS, getCourse, isCampaignId } from '../course';
 import { campaignProgress } from '../campaign';
 import { changePassword, deleteAccount, friendScores, getAccount, onAccount, signIn, signOut, signUp, type FriendScore } from './api';
 import { localBest } from './sync';
@@ -23,7 +23,7 @@ interface Hooks {
 }
 
 /** Feste Bahnen, auf denen Ergebnisse vergleichbar sind (keine Party-Modi, keine eigenen Strecken) */
-const RANKED = [...CAMPAIGNS, ...Object.values(COURSES).filter((c) => !c.party)];
+const RANKED = [...CAMPAIGNS, ...HARD_CAMPAIGNS, ...Object.values(COURSES).filter((c) => !c.party)];
 export const isRanked = (id: string) => RANKED.some((c) => c.id === id);
 
 /** Bestes Ergebnis pro Loch und wer es hält */
