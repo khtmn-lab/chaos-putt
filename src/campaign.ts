@@ -97,9 +97,16 @@ export const isHardOpen = (id: string) => campaignMedal(normalId(id)) === 3;
 
 function lockedCard(c: CourseDef): string {
   return `<li class="campaign-card"><div class="campaign-play locked" style="${landscape(c)}">
+    ${preview(c)}
     <span class="campaign-name">${getCampaign(normalId(c.id))!.name}</span>
     <span class="campaign-row"><span class="campaign-goal">${medalIcon(3, 'Nötig:')}Gold nötig</span></span>
   </div></li>`;
+}
+
+/** Bild der Landschaft; ohne Datei bleiben die farbigen Hügel aus landscape() */
+function preview(c: CourseDef): string {
+  const image = coursePreview(normalId(c.id));
+  return image ? `<img class="campaign-image" alt="" src="${image}">` : '';
 }
 
 function landscape(c: CourseDef): string {
@@ -117,11 +124,9 @@ function card(c: CourseDef): string {
   const goal = next ? `<span class="campaign-goal">${medalIcon(next, `${MEDAL_NAMES[next]} ab`)}${medalLimit(c, next)}</span>` : '';
   const dots = c.holes.map((h, i) => `<i class="${p.best[i] == null ? '' : p.best[i]! <= h.par ? 'gold' : 'done'}"></i>`).join('');
   const found = foundBalls(c.id).length;
-  // Farbige Hügel als Ersatz, falls es (noch) kein Bild gibt
-  const image = coursePreview(normalId(c.id));
   return `<li class="campaign-card">
     <button class="campaign-play" data-id="${c.id}" style="${landscape(c)}">
-      ${image ? `<img class="campaign-image" alt="" src="${image}">` : ''}
+      ${preview(c)}
       <span class="campaign-name">${getCampaign(normalId(c.id))!.name}</span>
       <span class="campaign-row"><span class="campaign-state">${p.run ? `Weiter: Loch ${p.run.length + 1}` : p.total ? `${p.total} / Par ${par}` : `Par ${par}`}</span>${goal}</span>
       <span class="campaign-dots" role="img" aria-label="${p.best.filter((b) => b != null).length} von 9 Löchern gespielt">${dots}</span>
