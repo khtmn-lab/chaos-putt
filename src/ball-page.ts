@@ -1,7 +1,8 @@
-// Auswahl auf „Mein Ball“, die über Farbe und Design hinausgeht: eigenes Design, Schweif, Einloch-Effekt.
+// Auswahl auf „Mein Ball“, die über Farbe und Design hinausgeht: eigenes Design, Schweif, Einloch-Effekt und -Ton.
 import './ball-page.css';
 import { achievementCount } from './achievements';
 import { CUP_EFFECTS, cupImage, TRAILS, trailImage, type BallStyle } from './ball-effects';
+import { CUP_TONES, previewTone } from './cup-sounds';
 import { cleanLetters, DEFAULT_OWN, isOwn, ownId, parseOwn, PATTERNS, type OwnBall, type OwnId } from './own-ball';
 import { skinPreview } from './skins';
 import { loadStats } from './stats';
@@ -19,7 +20,7 @@ export const trailOpen = (id: string) => (TRAILS.find((t) => t.id === id)?.needs
 /** Gewählter Stil; ein (nicht mehr) freier Schweif fällt auf den Standard zurück */
 export function storedStyle(): BallStyle {
   const trail = localStorage.getItem('cp-trail') ?? TRAILS[0].id;
-  return { trail: trailOpen(trail) ? trail : TRAILS[0].id, cup: localStorage.getItem('cp-cup') ?? CUP_EFFECTS[0].id };
+  return { trail: trailOpen(trail) ? trail : TRAILS[0].id, cup: localStorage.getItem('cp-cup') ?? CUP_EFFECTS[0].id, tone: localStorage.getItem('cp-tone') ?? CUP_TONES[0].id };
 }
 
 interface Hooks {
@@ -101,5 +102,13 @@ export class BallPage {
       }),
     );
     $('cup-effects').replaceChildren(...CUP_EFFECTS.map((c) => tile(cupImage(c.id), c.name, c.id === style.cup, null, () => set('cp-cup', c.id))));
+    $('cup-tones').replaceChildren(
+      ...CUP_TONES.map((c) =>
+        tile(c.image, c.name, c.id === style.tone, null, () => {
+          previewTone(c.id);
+          set('cp-tone', c.id);
+        }),
+      ),
+    );
   }
 }
