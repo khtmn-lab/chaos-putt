@@ -17,6 +17,8 @@ export interface Snapshot {
   scores: Record<string, (number | null)[]>;
   caught: Record<string, Caught>;
   balls: Record<string, { p: [number, number, number]; strokes: number }>;
+  /** Kennung des Gegenstands: so oft wurde er schon getroffen */
+  wear: Record<string, number>;
   /** Überraschungskisten: wie oft schon neu erschienen, und Sekunden bis zum nächsten Mal (0 = steht da) */
   boxes: [number, number][];
 }

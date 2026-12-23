@@ -747,7 +747,7 @@ export function catModel() {
   return g;
 }
 
-export type PowerKind = 'power' | 'banana' | 'lob' | 'magnet' | 'turbo' | 'angel' | 'brake' | 'cat' | 'shaky' | 'jelly' | 'fog' | 'lead';
+export type PowerKind = 'power' | 'banana' | 'lob' | 'magnet' | 'turbo' | 'angel' | 'shield' | 'brake' | 'cat' | 'shaky' | 'jelly' | 'fog' | 'lead';
 
 /** Schrift der Überraschungskiste (gecacht) */
 const badgeMats = new Map<Design, THREE.MeshStandardMaterial>();

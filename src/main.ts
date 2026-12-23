@@ -259,6 +259,12 @@ const game = new Game($('stage'), myColor, {
     }
     renderBoard();
   },
+  // Aufgestellte Gegenstände altern, solange sie stehen bleiben
+  onWear: ({ id, type }) => {
+    if (!inGame || !course.party || type === 'mine' || type === 'fakebox' || type === 'banana') return;
+    game.wearItem(id);
+    room?.sendWorn(id);
+  },
   onShotEnd: (shot) => inGame && !testing && lifetime.shot(shot),
   // Eine falsche Kiste bleibt geheim, auch beim Aufstellen
   onHold: (hold) => {
@@ -1003,6 +1009,7 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
     onReplay: (hole, id) => {
       if (inGame && hole === holeIndex) showReplay(id);
     },
+    onWorn: (id) => inGame && course.party && game.wearItem(id),
     onTrap: ({ id, caught, hit }) => {
       traps.set(id, caught);
       const owner = players.find((p) => p.id === hit?.owner);
@@ -1351,6 +1358,7 @@ async function startGame(ids: string[], seed = newSeed(), override?: CourseDef, 
   myStats = {};
   statsBy.clear();
   items = [];
+  game.wear.clear();
   openBefore = openSkins();
   hardBefore = isHardOpen(course.id);
   lifetime.startRound();
@@ -1382,6 +1390,7 @@ function snapshot(): Snapshot | null {
     scores: Object.fromEntries([...scores].map(([id, list]) => [id, Array.from(list, (v) => v ?? null)])),
     caught: traps.all(),
     balls,
+    wear: game.wear.all(items.map((i) => i.id)),
     boxes: game.boxes,
   };
 }
@@ -1417,6 +1426,7 @@ function enterRound(s: Snapshot, mine: (number | null)[]) {
   // Bin ich schon an derselben Stelle, bleiben Ball und Kamera, wie sie sind
   const here = phase === s.phase && gameReady && (phase === 'build' ? buildRound : holeIndex) === s.hole;
   takeScores(s, mine);
+  game.loadWear(s.wear);
   const placed = items.find((i) => i.owner === myId && i.type !== 'banana' && !s.items.some((x) => x.id === i.id));
   if (s.phase === 'build') {
     if (!here) {

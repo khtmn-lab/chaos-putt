@@ -147,6 +147,12 @@ export function usedMsg(v: unknown): { id: string; by?: string } | null {
   return isId(id) ? { id, by: isId(by) ? by : undefined } : null;
 }
 
+/** Ein Ball hat einen aufgestellten Gegenstand getroffen */
+export function wornMsg(v: unknown): string | null {
+  const { id } = obj(v);
+  return isId(id) ? id : null;
+}
+
 export function hitMsg(v: unknown): { target: string; dv: Vec3 } | null {
   const m = obj(v);
   const dv = vec(m.dv, 60);
@@ -225,9 +231,9 @@ function strokeList(v: unknown): (number | null)[] {
   return Array.isArray(v) ? v.slice(0, MAX_HOLE).map((x) => (isInt(x, 1, 99) ? x : null)) : [];
 }
 
-function perPlayer<T>(v: unknown, parse: (x: unknown) => T | null): Record<string, T> {
+function perPlayer<T>(v: unknown, parse: (x: unknown) => T | null, max = 32): Record<string, T> {
   const out: [string, T][] = [];
-  for (const [id, x] of Object.entries(obj(v)).slice(0, 32)) {
+  for (const [id, x] of Object.entries(obj(v)).slice(0, max)) {
     const parsed = isId(id) ? parse(x) : null;
     if (parsed !== null) out.push([id, parsed]);
   }
@@ -255,6 +261,7 @@ export function snapshot(v: unknown): Snapshot | null {
       const p = vec(b.p, COORD);
       return p && isInt(b.strokes, 0, 99) ? { p, strokes: b.strokes } : null;
     }),
+    wear: perPlayer(s.wear, (n) => (isInt(n, 1, 999) ? n : null), MAX_ITEMS),
     boxes: Array.isArray(s.boxes) ? s.boxes.slice(0, 64).map((b): [number, number] => (Array.isArray(b) && isInt(b[0], 0, 9999) && isNum(b[1], 0, 60) ? [b[0], b[1]] : [0, 0])) : [],
   };
 }

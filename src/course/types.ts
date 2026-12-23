@@ -79,9 +79,10 @@ export interface ZonePiece {
    * surface = anderer Untergrund, boost = beschleunigt in Pfeilrichtung,
    * launch = schleudert nach oben, launchpad = schießt schräg nach oben in Pfeilrichtung,
    * magnet = zieht zur Mitte, wind = wie ein leichter Booster in Pfeilrichtung (auch in der Luft),
-   * turn = Drehscheibe (strength in rad/s), pipe = Rohr (path), fakebox = Falle, die wie eine Kiste aussieht
+   * turn = Drehscheibe (strength in rad/s), pipe = Rohr (path), fakebox = Falle, die wie eine Kiste aussieht,
+   * hammer = Riesenhammer (strength = Phase im Takt)
    */
-  effect: 'surface' | 'boost' | 'launch' | 'launchpad' | 'magnet' | 'wind' | 'mine' | 'beer' | 'conveyor' | 'banana' | 'turn' | 'pipe' | 'fakebox';
+  effect: 'surface' | 'boost' | 'launch' | 'launchpad' | 'magnet' | 'wind' | 'mine' | 'beer' | 'conveyor' | 'banana' | 'turn' | 'pipe' | 'fakebox' | 'hammer';
   surface?: SurfaceId;
   pos: Vec3;
   /** Flächennormale (für schräge Untergründe) */
@@ -208,6 +209,8 @@ export type ItemType =
   | 'fan'
   | 'conveyor'
   | 'tanks'
+  | 'hammer'
+  | 'wave'
   | 'turntable'
   | 'flipper'
   | 'pipe'

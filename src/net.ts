@@ -121,6 +121,7 @@ type Handlers = {
   onHold?: (owner: string, hold: Hold | null) => void;
   /** Einmal-Gegenstand (Mine) wurde ausgelöst und verschwindet */
   onUsed?: (m: { id: string; by?: string }) => void;
+  onWorn?: (id: string) => void;
   /** Ein anderer Spieler hat meinen Ball angestoßen */
   onHit?: (target: string, dv: [number, number, number]) => void;
   onFinish: () => void;
@@ -200,6 +201,7 @@ export class Room {
       .on('broadcast', { event: 'build' }, this.on(check.buildMsg, (round) => this.h.onBuild(round)))
       .on('broadcast', { event: 'place' }, this.on(check.placeMsg, (m) => this.isOther(m.owner) && this.h.onPlace(m.owner, m.item)))
       .on('broadcast', { event: 'hold' }, this.on(check.holdMsg, (m) => this.isOther(m.owner) && this.h.onHold?.(m.owner, m.hold)))
+      .on('broadcast', { event: 'worn' }, this.on(check.wornMsg, (id) => this.h.onWorn?.(id)))
       .on('broadcast', { event: 'used' }, this.on(check.usedMsg, (m) => this.h.onUsed?.(m)))
       .on('broadcast', { event: 'hit' }, this.on(check.hitMsg, (m) => this.h.onHit?.(m.target, m.dv)))
       .on('broadcast', { event: 'finish' }, () => this.h.onFinish())
@@ -291,6 +293,11 @@ export class Room {
 
   startBuild(round: number) {
     this.send('build', { round });
+  }
+
+  /** Mein Ball hat einen Gegenstand getroffen */
+  sendWorn(id: string) {
+    this.send('worn', { id });
   }
 
   sendUsed(id: string, by: string) {

@@ -28,7 +28,7 @@ interface Tools {
   /** Halbdurchsichtiges Modell, am Ursprung */
   model: (type: ItemType) => THREE.Object3D;
   /** Belag unter pos und eine Kennung für das Streckenstück, null = kein Belag */
-  patch: (type: ItemType, pos: Vec3) => { key: string; make: () => THREE.Object3D } | null;
+  patch: (type: ItemType, pos: Vec3, yaw: number) => { key: string; make: () => THREE.Object3D } | null;
   turn: (type: ItemType, normal: Vec3, yaw: number) => THREE.Quaternion;
   free: (o: THREE.Object3D) => void;
 }
@@ -61,7 +61,7 @@ export class Holds {
     h.hold = hold;
     h.target.set(...hold.pos);
     h.turn.copy(this.t.turn(hold.type, hold.normal, hold.yaw));
-    const patch = this.t.patch(hold.type, hold.pos);
+    const patch = this.t.patch(hold.type, hold.pos, hold.yaw);
     if ((patch?.key ?? '') === h.patchKey) return;
     this.dropPatch(h);
     if (!patch) return;

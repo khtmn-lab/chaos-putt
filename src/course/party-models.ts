@@ -1,6 +1,7 @@
 // 3D-Modelle der neueren Gegenstände: Drehscheibe, Flipperhebel, Rohr, Nebelmaschine.
 // Gleiche Regeln wie in models.ts: Farben nur aus dem Design, y = oben, -z = vorne.
 import * as THREE from 'three';
+import { hammerAt } from '../hammer';
 import { animate, basePlate, brass, cyl, dome, fuse, green, group, hoop, knob, mesh, oak, rbox, sign, walnut, white } from './models';
 
 const H = Math.PI / 2;
@@ -110,5 +111,37 @@ export function foggerModel(reach: number) {
       s.scale.setScalar(size * (1 + 0.1 * Math.sin(t * 0.7 + i)));
       s.material.opacity = 0.62 + 0.14 * Math.sin(t * 0.6 + i * 2.1);
     });
+  });
+}
+
+/** Riesenhammer: Ursprung = Stelle, auf die er schlägt, Drehpunkt des Stiels liegt arm Meter dahinter (+z) */
+export function hammerModel(radius: number, arm: number, phase: number) {
+  const y = 0.5, h = 0.78;
+  const head = fuse(
+    mesh(cyl(0.075, 0.09, arm, 20).rotateX(H), oak(), 0, 0, -arm / 2),
+    mesh(cyl(0.13, 0.13, 0.12, 20).rotateX(H), brass(), 0, 0, -arm + radius + 0.02),
+    mesh(cyl(radius * 0.9, radius * 0.9, h * 0.6, 40), white(), 0, 0, -arm),
+    ...[-1, 1].flatMap((s) => [
+      mesh(cyl(radius, radius, h * 0.2, 40), green(), 0, s * h * 0.38, -arm),
+      mesh(hoop(radius * 0.93, 0.03), brass(), 0, s * h * 0.26, -arm, false),
+    ]),
+    knob(0.13, 0, h * 0.5, -arm),
+    mesh(cyl(0.12, 0.12, 0.7, 20).rotateZ(H), brass()),
+  );
+  head.position.set(0, y, arm);
+  // Ring auf dem Boden: hier schlägt er ein
+  const mark = group(
+    fuse(
+      mesh(new THREE.RingGeometry(radius * 0.92, radius + 0.06, 48).rotateX(-H), sign(), 0, 0.012, 0, false),
+      mesh(new THREE.RingGeometry(radius * 0.34, radius * 0.44, 40).rotateX(-H), sign(), 0, 0.012, 0, false),
+    ),
+  );
+  const base = fuse(
+    mesh(rbox(0.9, 0.1, 0.8, 0.04), oak(), 0, 0.05, arm),
+    ...[-0.26, 0.26].map((x) => mesh(rbox(0.12, 0.66, 0.36, 0.05), walnut(), x, 0.4, arm)),
+    mesh(rbox(0.66, 0.12, 0.42, 0.04), green(), 0, 0.14, arm),
+  );
+  return animate(group(base, mark, head), (t) => {
+    head.rotation.x = hammerAt(t, phase).angle;
   });
 }
