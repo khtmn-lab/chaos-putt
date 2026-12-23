@@ -13,6 +13,7 @@ Physik-Minigolf für dich und deine Freunde, direkt im Browser. Alle spielen gle
 | Schlag abbrechen | Rechtsklick beim Aufladen | Esc |
 | Menü (Verlassen) | Menü-Button oben | Esc |
 | Loch zeigen | | V halten |
+| Grün lesen (Kamera dicht über dem Boden) | | G halten |
 | Zuschauen von oben | Knopf „Von oben“ | T |
 | Zoom | Mausrad | |
 | Punkte-Tabelle | | Tab |
@@ -140,7 +141,8 @@ Vor jeder Wiederherstellung wird der aktuelle Stand gesichert, gelöscht wird da
 - `src/party.ts` – Fallen-Meldungen und Zwischenstand; `src/gadgets.ts` – Physik von Drehscheibe und Rohr, Besitzer-Ring; `src/item-thumbs.ts` – Bilder der Gegenstände für die Auswahl
 - `src/hud-effects.ts` – Symbole für aktive Power-Ups und Anti-Ups
 - `src/game.ts` – Ball, Physik-Schleife, Steuerung, Kamera, Zuschauen.
-- `src/aiming.ts` – Zielpfeil, sichtbarer Schläger, Landepunkt; `src/marks.ts` – Rollspuren und Schmutz am Ball; `src/camera.ts` – Kamera weicht Hindernissen aus, Blick von oben.
+- `src/aiming.ts` – Zielpfeil, sichtbarer Schläger, Landepunkt; `src/marks.ts` – Rollspuren, Schmutz am Ball und nasse Spur; `src/camera.ts` – Kamera weicht Hindernissen aus, Blick von oben.
+- `src/clubs.ts` – Schläger zum Aussuchen (neuer Schläger = Eintrag in `CLUBS`); `src/rim.ts` – Kreisen am Lochrand; `src/shake.ts` – Kamera wackelt bei Explosionen.
 - `src/nametags.ts` – Namen über den Bällen; `src/progress.ts` – Fortschrittsleiste (Weg zum Loch aus `course/route.ts`); `src/slowmo.ts` – wann und wie die Zeitlupe am Loch läuft.
 - `src/net.ts` – Räume über Supabase Realtime, öffentliche Lobby-Liste, Runden speichern.
 - `src/online/` – Wiederverbinden, Zuschauen, Verbindungsanzeige, Übungsgrün, Freunde online, Hinweis auf neue Version.

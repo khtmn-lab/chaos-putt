@@ -1775,6 +1775,7 @@ setInterval(() => {
           finish();
         }
       };
+      // wer als Letzter einlocht, sieht die Runde um die Fahne auch ganz
       setTimeout(() => {
         if (!inGame || !room || holeIndex !== hole) return;
         // Erst die Wiederholung des besten Schlags für alle, dann weiter
@@ -1783,7 +1784,7 @@ setInterval(() => {
         room.sendReplay(hole, bestId);
         showReplay(bestId);
         setTimeout(next, replayLength(holeShots.get(bestId)!) * 1000 + 600);
-      }, 2000);
+      }, allDone ? CUP_LAP * 1000 : 2000);
     }
   }
 }, 250);
