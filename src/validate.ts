@@ -1,10 +1,11 @@
 // Prüft alles, was von anderen Spielern kommt. Jeder kann einem Kanal beitreten und beliebige Daten senden,
 // darum wird hier nur durchgelassen, was die erwartete Form hat. null = Nachricht verwerfen.
-import { ITEMS } from './course/items';
+import { BUILD_TIMES, HIDDEN_ITEMS, ITEMS } from './course/items';
 import type { ItemType, PlacedItem, Vec3 } from './course/types';
 import type { Builder, CursorMsg, DocChange, DocMsg, EditMsg, FullMsg } from './editor/cobuild';
 import { LIMITS, sanitizeDoc, sanitizeHole, type CourseDoc } from './editor/format';
 import type { ShotRecord } from './game';
+import type { Hold } from './holds';
 import type { AimMsg, BallState, LobbyListing, LobbyMeta, PlayerInfo, ScoreMsg, ShotMsg, Stats } from './net';
 import type { HelloMsg, Snapshot, StateMsg } from './online/snapshot';
 import type { Caught, TrapMsg } from './traps';
@@ -42,6 +43,8 @@ function vec(v: unknown, lim: number): Vec3 | null {
   return Array.isArray(v) && v.length === 3 && v.every((x) => isNum(x, -lim, lim)) ? [v[0], v[1], v[2]] : null;
 }
 
+const isItem = (v: unknown): v is ItemType => typeof v === 'string' && Object.hasOwn(ITEMS, v);
+
 const ids = (v: unknown, max: number): string[] => (Array.isArray(v) ? v.slice(0, max).filter(isId) : []);
 
 // ---------- Lobby ----------
@@ -59,6 +62,8 @@ export function lobbyMeta(v: unknown): LobbyMeta | undefined {
     rev: isInt(m.rev, 0, 1e6) ? m.rev : 0,
     kicked: ids(m.kicked, 64),
     rounds: ROUNDS.includes(m.rounds as number) ? (m.rounds as number) : undefined,
+    build: BUILD_TIMES.includes(m.build as number) ? (m.build as number) : undefined,
+    off: Array.isArray(m.off) && m.off.length ? [...new Set(m.off.slice(0, 64).filter(isItem))] : undefined,
     noBump: m.noBump === true || undefined,
     host: isId(m.host) ? m.host : undefined,
   };
@@ -135,9 +140,27 @@ export function placeMsg(v: unknown): { owner: string; item: PlacedItem | null }
   return item && item.owner === m.owner ? { owner: m.owner, item } : null;
 }
 
+/** hold null = nichts mehr in der Hand */
+export function holdMsg(v: unknown): { owner: string; hold: Hold | null } | null {
+  const m = obj(v);
+  if (!isId(m.owner)) return null;
+  if (m.hold == null) return { owner: m.owner, hold: null };
+  const h = obj(m.hold);
+  const pos = vec(h.pos, COORD);
+  const normal = vec(h.normal, 1.01);
+  if (!isItem(h.type) || HIDDEN_ITEMS.includes(h.type) || !pos || !normal || !isNum(h.yaw, -1000, 1000)) return null;
+  return { owner: m.owner, hold: { type: h.type, pos, normal, yaw: h.yaw } };
+}
+
 export function usedMsg(v: unknown): { id: string; by?: string } | null {
   const { id, by } = obj(v);
   return isId(id) ? { id, by: isId(by) ? by : undefined } : null;
+}
+
+/** Ein Ball hat einen aufgestellten Gegenstand getroffen */
+export function wornMsg(v: unknown): string | null {
+  const { id } = obj(v);
+  return isId(id) ? id : null;
 }
 
 export function hitMsg(v: unknown): { target: string; dv: Vec3 } | null {
@@ -218,14 +241,16 @@ function strokeList(v: unknown): (number | null)[] {
   return Array.isArray(v) ? v.slice(0, MAX_HOLE).map((x) => (isInt(x, 1, 99) ? x : null)) : [];
 }
 
-function perPlayer<T>(v: unknown, parse: (x: unknown) => T | null): Record<string, T> {
+function perPlayer<T>(v: unknown, parse: (x: unknown) => T | null, max = 32): Record<string, T> {
   const out: [string, T][] = [];
-  for (const [id, x] of Object.entries(obj(v)).slice(0, 32)) {
+  for (const [id, x] of Object.entries(obj(v)).slice(0, max)) {
     const parsed = isId(id) ? parse(x) : null;
     if (parsed !== null) out.push([id, parsed]);
   }
   return Object.fromEntries(out);
 }
+
+const placedItems = (v: unknown): PlacedItem[] => (Array.isArray(v) ? v.slice(0, MAX_ITEMS).map(placedItem).filter((i): i is PlacedItem => !!i) : []);
 
 export function snapshot(v: unknown): Snapshot | null {
   const s = obj(v);
@@ -239,7 +264,8 @@ export function snapshot(v: unknown): Snapshot | null {
     phase: s.phase,
     hole: s.hole,
     elapsed: s.elapsed,
-    items: Array.isArray(s.items) ? s.items.slice(0, MAX_ITEMS).map(placedItem).filter((i): i is PlacedItem => !!i) : [],
+    items: placedItems(s.items),
+    gone: placedItems(s.gone),
     placed: ids(s.placed, 32),
     scores: perPlayer(s.scores, strokeList),
     caught: perPlayer(s.caught, caughtBy),
@@ -248,6 +274,7 @@ export function snapshot(v: unknown): Snapshot | null {
       const p = vec(b.p, COORD);
       return p && isInt(b.strokes, 0, 99) ? { p, strokes: b.strokes } : null;
     }),
+    wear: perPlayer(s.wear, (n) => (isInt(n, 1, 999) ? n : null), MAX_ITEMS),
     boxes: Array.isArray(s.boxes) ? s.boxes.slice(0, 64).map((b): [number, number] => (Array.isArray(b) && isInt(b[0], 0, 9999) && isNum(b[1], 0, 60) ? [b[0], b[1]] : [0, 0])) : [],
     playoff: Array.isArray(s.playoff) ? s.playoff.slice(0, 3).map((x) => ids(x, 32)) : undefined,
   };

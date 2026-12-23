@@ -2,7 +2,8 @@
 // Neuer Gegenstand: Eintrag in ITEMS + Fall in itemPieces().
 import * as THREE from 'three';
 import { bananaModel, conveyorModel, beerBarrelModel, bombModel, boosterModel, bumperModel, fanModel, kickerModel, launchpadModel, magnetModel, mineModel, movingWallBlock, movingWallRails, mysteryBoxModel, spinnerArm, spinnerBase, trampolineModel, wallModel, wreckerBall, wreckerFrame } from './models';
-import { flipperArm, flipperBase, foggerModel, pipeModel, turntableModel } from './party-models';
+import { HAMMER_R } from '../hammer';
+import { flipperArm, flipperBase, foggerModel, hammerModel, pipeModel, turntableModel } from './party-models';
 import type { ItemType, Piece, PlacedItem, Quat, SurfaceId, Vec3 } from './types';
 
 export interface ItemInfo {
@@ -33,6 +34,8 @@ export const ITEMS: Record<ItemType, ItemInfo> = {
   beer: { name: 'Bierfass', description: '3 Schläge gespiegelte Steuerung', solid: true },
   conveyor: { name: 'Förderband', description: 'Schiebt Bälle weg', solid: false },
   tanks: { name: 'Hole of Tanks', description: 'Panzer schießen auf Bälle', solid: false },
+  hammer: { name: 'Riesenhammer', description: 'Schlägt im Takt auf die Bahn', solid: true },
+  wave: { name: 'Wellenboden', description: 'Die Bahn wogt auf und ab', solid: false },
   turntable: { name: 'Drehscheibe', description: 'Lenkt Bälle ab', solid: false },
   flipper: { name: 'Flipperhebel', description: 'Schlägt im Takt zu', solid: true },
   pipe: { name: 'Rohr', description: 'Schickt Bälle um die Ecke', solid: true },
@@ -49,7 +52,7 @@ export const HIDDEN_ITEMS: ItemType[] = ['banana'];
  * mittig um den Punkt, an dem sie abgestellt werden (Länge siehe TERRAIN_LENGTH)
  */
 export const TERRAIN_LENGTH = { share: 1 / 5, min: 2.5, max: 8 };
-export const TERRAIN_ITEMS: Partial<Record<ItemType, SurfaceId>> = { ice: 'ice', sand: 'sand', sticky: 'sticky', oil: 'oil', tanks: 'grass' };
+export const TERRAIN_ITEMS: Partial<Record<ItemType, SurfaceId>> = { ice: 'ice', sand: 'sand', sticky: 'sticky', oil: 'oil', tanks: 'grass', wave: 'grass' };
 
 /** Gegenstände, die auch neben der Strecke (auf dem Gelände) stehen dürfen */
 export const ANYWHERE_ITEMS: ItemType[] = ['fan'];
@@ -74,9 +77,20 @@ export const BOMB_RADIUS = 3.5;
 /** Mindestabstände, damit Start und Loch frei bleiben */
 export const KEEP_FREE = { start: 4, cup: 2.5 };
 
-/** Zufällige Auswahl für eine Bau-Phase: drei verschiedene Gegenstände, jeder gleich wahrscheinlich. not = diesmal nicht anbieten */
-export function randomOffer(n = 3, not: ItemType[] = []): ItemType[] {
-  const all = (Object.keys(ITEMS) as ItemType[]).filter((t) => !HIDDEN_ITEMS.includes(t) && !not.includes(t));
+/** So viele Gegenstände bietet eine Bau-Phase an; weniger darf der Host nicht übrig lassen */
+export const MIN_ITEMS = 3;
+
+/** Bauzeit in Sekunden, wählbar in der Lobby */
+export const BUILD_TIMES = [20, 40, 60];
+export const BUILD_TIME = 40;
+
+/** Zufällige Auswahl für eine Bau-Phase: verschiedene Gegenstände, jeder gleich wahrscheinlich. off = vom Host abgewählt, not = diesmal möglichst nicht */
+export function randomOffer(off: ItemType[] = [], not: ItemType[] = [], n = MIN_ITEMS): ItemType[] {
+  const every = (Object.keys(ITEMS) as ItemType[]).filter((t) => !HIDDEN_ITEMS.includes(t));
+  let allowed = every.filter((t) => !off.includes(t));
+  if (allowed.length < n) allowed = every;
+  let all = allowed.filter((t) => !not.includes(t));
+  if (all.length < n) all = allowed;
   const out: ItemType[] = [];
   const rnd = new Uint32Array(1);
   while (out.length < n) {
@@ -154,6 +168,7 @@ export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'y
     case 'sticky':
     case 'oil':
     case 'tanks':
+    case 'wave':
       // Untergründe baut game.ts über den ganzen Streckenabschnitt
       return [];
     case 'booster':
@@ -254,6 +269,13 @@ export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'y
         deco(conveyorModel(w, l)),
       ];
     }
+    case 'hammer':
+      // Kopf und Stiel sind nicht fest: der Schlag ist eine Ballregel (hammer.ts)
+      return [
+        { type: 'box', role: 'wall', pos: at(0.4, HAMMER_ARM), size: [0.6, 0.9, 0.5], quat, visual: null },
+        { type: 'zone', effect: 'hammer', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [HAMMER_R * 2 + 0.4, HAMMER_R * 2 + 0.4], color: 0, strength: phase, height: [-0.1, 0.65], visual: null },
+        deco(hammerModel(HAMMER_R, HAMMER_ARM, phase)),
+      ];
     case 'turntable': {
       const speed = 2.4 * (Math.floor(Math.abs(item.yaw) * 100) % 2 ? 1 : -1);
       return [
@@ -286,6 +308,8 @@ export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'y
 }
 
 const TURNTABLE_R = 1.3;
+/** So weit steht der Sockel des Hammers hinter der Stelle, auf die er schlägt */
+const HAMMER_ARM = 1.9;
 
 /** Rohr mit 90-Grad-Bogen: vorne (+z) hinein, rechts (+x) heraus, und umgekehrt */
 function pipePieces(item: Pick<PlacedItem, 'normal' | 'pos'>, at: (h: number, fwd?: number, side?: number) => Vec3, q: THREE.Quaternion, deco: (m: THREE.Object3D) => Piece): Piece[] {

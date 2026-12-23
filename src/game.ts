@@ -4,11 +4,11 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import * as CANNON from 'cannon-es';
 import type { HoleDef, SurfaceId } from './course';
 import { buildHole, buildPieces, CUP_DEPTH, CUP_R, GROUND_Y, updateMovers, type BuiltHole, type BuiltTrack, type Mover, type SurfaceMaterials, type Zone } from './course/build';
-import { ANYWHERE_ITEMS, isTerrain, itemPieces, KEEP_FREE, previewPieces, TERRAIN_ITEMS, TERRAIN_LENGTH } from './course/items';
+import { ANYWHERE_ITEMS, isTerrain, itemPieces, itemQuat, KEEP_FREE, previewPieces, TERRAIN_ITEMS, TERRAIN_LENGTH } from './course/items';
 import { Effects } from './effects';
 import { sfx } from './sound';
 import { ballMaterial, DEFAULT_SKIN } from './skins';
-import { edgeTexture, locateOnTrack, patchOverlay, trackPointAt } from './course/terrain';
+import { edgeTexture, locateOnTrack, patchOverlay, trackFrameAt, trackPointAt } from './course/terrain';
 import type { ActiveEffect } from './hud-effects';
 import { setDesign } from './course/designs';
 import { catModel, mysteryBoxModel, setReflections, type PowerKind } from './course/models';
@@ -23,6 +23,11 @@ import { Preload, type Ready } from './preload';
 import { SlowMo } from './slowmo';
 import { GhostMotion } from './online/motion';
 import { colorTexture, ownerRing, spinBall, TubeRide } from './gadgets';
+import { HammerBeats, HammerHits } from './hammer';
+import { Shield } from './shield';
+import { WAVE_LENGTH, WAVE_MAX, WaveField, waveFits } from './wave';
+import { Wear } from './wear';
+import { Holds, type Hold } from './holds';
 import { ambience } from './ambience';
 import { Crossfade } from './crossfade';
 import { Crowd } from './crowd';
@@ -101,10 +106,14 @@ export interface GameEvents {
   /** Bananenschale ablegen (für alle als Gegenstand) */
   onDropBanana?: (pos: Vec3, normal: Vec3) => void;
   onFreecam?: (on: boolean) => void;
+  /** Bau-Phase: wo der eigene Gegenstand gerade steht, null = keiner in der Hand */
+  onHold?: (hold: Hold | null) => void;
   /** Zähler für die Ehrungen am Spielende */
   onStat?: (key: StatKey, amount?: number) => void;
   /** Eigener Ball ist von der Bahn geflogen, nachdem dieser Gegenstand ihn im selben Schlag erwischt hat */
   onTrap?: (item: PlacedItem) => void;
+  /** Eigener Ball hat einen aufgestellten Gegenstand berührt, höchstens einmal pro Schlag und Gegenstand */
+  onWear?: (item: PlacedItem) => void;
   /** Zeitlupe am Loch beginnt oder endet */
   onSlowmo?: (on: boolean) => void;
   /** Eigener Schlag ist zu Ende (Ball liegt, ist drin oder im Aus) */
@@ -135,9 +144,11 @@ const REC_MAX = 900;
 /** Wiederholungen dauern höchstens so lange (Sekunden), längere laufen schneller */
 export const REPLAY_MAX = 7;
 
-/** 7 Power-Ups und 5 Anti-Ups, jedes gleich wahrscheinlich */
-const POWER_KINDS: PowerKind[] = ['power', 'banana', 'lob', 'magnet', 'turbo', 'angel', 'brake', 'cat', 'shaky', 'jelly', 'fog', 'lead'];
+/** 8 Power-Ups und 5 Anti-Ups, jedes gleich wahrscheinlich */
+const POWER_KINDS: PowerKind[] = ['power', 'banana', 'lob', 'magnet', 'turbo', 'angel', 'shield', 'brake', 'cat', 'shaky', 'jelly', 'fog', 'lead'];
 const RESPAWN = 25;
+/** Zonen, die auch auf einen fliegenden Ball wirken */
+const AIR_ZONES = new Set<Zone['effect']>(['wind', 'magnet', 'beer', 'mine', 'pipe', 'fakebox']);
 
 interface Pickup {
   idx: number;
@@ -178,6 +189,7 @@ interface Placed {
   built: BuiltHole;
   patch: { track: number; d0: number; d1: number; surface: Surface; item: PlacedItem } | null;
   field: TankField | null;
+  wave: WaveField | null;
   /** Belag-Netze, deren Reihenfolge von der Liste abhängt (neuere oben) */
   overlays: { mesh: THREE.Mesh; units: number }[];
 }
@@ -279,6 +291,25 @@ export class Game {
   private brakeReady = false;
   /** Schutzengel: das nächste Aus kostet nichts */
   private angel = false;
+  /** Schild: die nächste Falle wirkt nicht */
+  private shield = new Shield(BALL_R, {
+    bodies: (id) => this.placed.get(id)?.built.bodies ?? [],
+    onUse: () => {
+      this.emitPowerups();
+      sfx.play('sparkle');
+      this.ev.onFun?.('Schild! Keine Wirkung');
+    },
+  });
+  private hammerHits = new HammerHits();
+  private hammerBeats = new HammerBeats();
+  /** Wellenböden, Zeit darauf im laufenden Schlag und Neigung unter dem Ball (null = nicht auf einer Welle) */
+  private waves: { field: WaveField; item: PlacedItem }[] = [];
+  private waveTime = 0;
+  private onWave: { normal: THREE.Vector3; item: PlacedItem } | null = null;
+  /** Kratzer und Beulen an aufgestellten Gegenständen */
+  readonly wear = new Wear();
+  /** Gegenstände, die im laufenden Schlag schon einen Kratzer bekommen haben */
+  private scratched = new Set<string>();
   /** Fahrt durch ein Rohr */
   private tube: TubeRide | null = null;
   /** Zeit auf Drehscheiben im laufenden Schlag */
@@ -348,6 +379,17 @@ export class Game {
     patchPreview: THREE.Object3D | null;
     onPlace: (p: { pos: Vec3; normal: Vec3; yaw: number }) => void } | null = null;
   private buildTarget = new THREE.Vector3();
+  /** Was die Mitspieler in der Bau-Phase gerade in der Hand halten */
+  readonly holds = new Holds({
+    scene: this.scene,
+    model: (type) => this.makePreview(type),
+    patch: (type, pos, yaw) => {
+      const p = isTerrain(type) ? this.patchAt(pos, type) : null;
+      return p ? { key: this.patchKey(type, p, yaw), make: () => this.patchPreview(type, p, yaw) } : null;
+    },
+    turn: (type, normal, yaw) => itemQuat(ANYWHERE_ITEMS.includes(type) ? [0, 1, 0] : normal, yaw),
+    free: freeGeometry,
+  });
   /** Strecken-Editor aktiv */
   private edit: EditHooks | null = null;
   private raycaster = new THREE.Raycaster();
@@ -505,7 +547,9 @@ export class Game {
     this.world.addBody(this.ball);
     // Bandenklang bei jedem Aufprall (auch wenn er in einem frühen Teilschritt passiert)
     this.ball.addEventListener('collide', (e: { body: CANNON.Body; contact: CANNON.ContactEquation }) => {
-      this.trap = this.itemOfBody.get(e.body) ?? this.trap;
+      const item = this.itemOfBody.get(e.body);
+      if (this.shield.blocks(item)) return;
+      this.touched(item);
       if (!this.bouncy.has(e.body) || this.moverBodies.has(e.body)) return;
       const hit = Math.abs(e.contact.getImpactVelocityAlongNormal());
       if (hit < 0.4) return;
@@ -524,7 +568,7 @@ export class Game {
     this.ballMesh.add(this.ballHint);
     this.scene.add(this.ballMesh);
 
-    this.ballMesh.add(this.dirt.mesh);
+    this.ballMesh.add(this.dirt.mesh, this.shield.bubble);
     this.scene.add(this.aimArrow.mesh, this.club.group, this.ghostArrow.mesh, this.ghostClub.group, this.landing.mesh, this.marks.mesh, this.lastAim.mesh, this.wet.marks.mesh);
     // Farbige Punkte für die Ansicht von oben, dort sind die Bälle selbst zu klein
     this.dots = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 16, sizeAttenuation: false, vertexColors: true, map: dotTexture(), transparent: true, depthTest: false, fog: false }));
@@ -551,6 +595,7 @@ export class Game {
     for (const b of p.built.bodies) this.world.removeBody(b);
     this.itemsGroup.remove(p.built.group);
     freeGeometry(p.built.group);
+    this.wear.removed(id);
   }
 
   private clearItems() {
@@ -561,16 +606,42 @@ export class Game {
    * Eis/Sand-Stück für einen Punkt: volle Breite, etwa 1/5 des Abschnitts lang, mittig um den Punkt.
    * null = Punkt liegt auf keiner Strecke.
    */
-  patchAt(pos: Vec3): { track: number; d0: number; d1: number } | null {
+  patchAt(pos: Vec3, type?: ItemType): { track: number; d0: number; d1: number } | null {
     const loc = locateOnTrack(this.tracks, new THREE.Vector3(...pos));
     if (!loc) return null;
     const samples = this.tracks[loc.track].samples;
     const inSeg = samples.filter((x) => x.seg === loc.sample.seg);
     const segLen = inSeg[inSeg.length - 1].dist - inSeg[0].dist;
-    const L = THREE.MathUtils.clamp(segLen * TERRAIN_LENGTH.share, TERRAIN_LENGTH.min, TERRAIN_LENGTH.max);
+    const L = type === 'wave' ? WAVE_LENGTH : THREE.MathUtils.clamp(segLen * TERRAIN_LENGTH.share, TERRAIN_LENGTH.min, TERRAIN_LENGTH.max);
     const total = samples[samples.length - 1].dist;
     const c = THREE.MathUtils.clamp(loc.sample.dist, L / 2, total - L / 2);
-    return { track: loc.track, d0: c - L / 2, d1: c + L / 2 };
+    const patch = { track: loc.track, d0: c - L / 2, d1: c + L / 2 };
+    return type === 'wave' && !this.waveFits(patch) ? null : patch;
+  }
+
+  /** Wellen nur auf flachen Stücken, Abschlag und Loch bleiben frei */
+  private waveFits({ track, d0, d1 }: { track: number; d0: number; d1: number }) {
+    if (d0 < 0 || !waveFits(this.tracks[track], d0, d1)) return false;
+    return ![this.hole?.start, this.hole?.cup].some((p) => {
+      const loc = p && locateOnTrack(this.tracks, new THREE.Vector3(...p));
+      return loc && loc.track === track && loc.sample.dist > d0 - 1 && loc.sample.dist < d1 + 1;
+    });
+  }
+
+  /** Läuft eine Welle, die mit yaw aufgestellt wurde, Richtung Loch (1) oder zurück (-1)? */
+  private waveDir(patch: { track: number; d0: number; d1: number }, yaw: number): 1 | -1 {
+    const { fwd } = trackFrameAt(this.tracks[patch.track], (patch.d0 + patch.d1) / 2);
+    return -Math.sin(yaw) * fwd.x - Math.cos(yaw) * fwd.z >= 0 ? 1 : -1;
+  }
+
+  private patchKey(type: ItemType, p: { track: number; d0: number; d1: number }, yaw: number) {
+    return `${p.track}:${p.d0.toFixed(1)}${type === 'wave' ? this.waveDir(p, yaw) : ''}`;
+  }
+
+  /** Vorschau eines Untergrunds beim Aufstellen */
+  private patchPreview(type: ItemType, p: { track: number; d0: number; d1: number }, yaw: number): THREE.Object3D {
+    const track = this.tracks[p.track];
+    return type === 'wave' ? new WaveField(track, p.d0, p.d1, this.waveDir(p, yaw), 0).group : patchOverlay(track, p.d0, p.d1, TERRAIN_ITEMS[type]!, 0.75);
   }
 
   /** Farbe des Spielers, der einen Gegenstand gebaut hat (null = keinen Ring zeigen) */
@@ -588,16 +659,40 @@ export class Game {
     this.indexItems();
   }
 
+  /** Ein Ball hat den Gegenstand getroffen: eine Spur mehr */
+  wearItem(id: string) {
+    const p = this.placed.get(id);
+    if (!p) return;
+    this.wear.add(id);
+    p.wave?.setWorn(this.wear.of(id));
+  }
+
+  /** Spuren von einem Mitspieler übernehmen (Wiedereinstieg) */
+  loadWear(all: Record<string, number>) {
+    this.wear.load(all);
+    for (const [id, p] of this.placed) p.wave?.setWorn(this.wear.of(id));
+  }
+
+  /** Der Gegenstand hat den eigenen Ball erwischt. contact = false: nur von Weitem (Wind, Magnet) */
+  private touched(item: PlacedItem | undefined, contact = true) {
+    if (!item) return;
+    this.trap = item;
+    if (!contact || this.scratched.has(item.id)) return;
+    this.scratched.add(item.id);
+    this.ev.onWear?.(item);
+  }
+
   private buildItem(item: PlacedItem, key: string): Placed {
     const built = buildPieces(itemPieces(item), this.surfaceMats);
     for (const b of built.bodies) this.world.addBody(b);
     this.itemsGroup.add(built.group);
-    const out: Placed = { item, key, built, patch: null, field: null, overlays: [] };
+    const out: Placed = { item, key, built, patch: null, field: null, wave: null, overlays: [] };
     // Eis/Sand: Stück der Strecke in voller Breite
     const surface = TERRAIN_ITEMS[item.type];
-    const patch = surface ? this.patchAt(item.pos) : null;
+    const patch = surface ? this.patchAt(item.pos, item.type) : null;
     // Eine falsche Kiste erkennt nur, wer sie aufgestellt hat
     const color = item.type === 'fakebox' && item.owner !== this.playerId ? null : this.ownerColor(item.owner);
+    if (!surface) this.wear.built(item.id, built.group);
     if (color && !surface) built.group.add(ownerRing(item, color));
     if (!surface || !patch) return out;
     out.patch = { ...patch, surface: SURFACES[surface], item };
@@ -606,7 +701,14 @@ export class Game {
       out.overlays.push({ mesh, units });
       built.group.add(mesh);
     };
-    add(patchOverlay(tr, patch.d0, patch.d1, surface), -4);
+    if (item.type === 'wave') {
+      const wave = (out.wave = new WaveField(tr, patch.d0, patch.d1, this.waveDir(patch, item.yaw), item.pos[0] * 3.1 + item.pos[2] * 1.7));
+      wave.setWorn(this.wear.of(item.id));
+      built.group.add(wave.group);
+    } else {
+      add(patchOverlay(tr, patch.d0, patch.d1, surface), -4);
+      this.wear.built(item.id, built.group);
+    }
     // Markierungsstreifen an beiden Enden
     for (const [a, b] of [[patch.d0, patch.d0 + 0.3], [patch.d1 - 0.3, patch.d1]]) add(patchOverlay(tr, a, b, 'grass', 1, edgeTexture(item.type === 'tanks')), -5);
     if (color) for (const [a, b] of [[patch.d0 + 0.35, patch.d0 + 0.45], [patch.d1 - 0.45, patch.d1 - 0.35]]) add(patchOverlay(tr, a, b, 'grass', 1, colorTexture(color)), -5);
@@ -625,11 +727,12 @@ export class Game {
     this.movers = [...this.baseMovers];
     this.zones = [...this.baseZones];
     this.patches = [];
+    this.waves = [];
     this.tankFields = [];
     this.itemOfBody.clear();
     this.itemOfZone.clear();
     let i = 0;
-    for (const { item, built, patch, field, overlays } of this.placed.values()) {
+    for (const { item, built, patch, field, wave, overlays } of this.placed.values()) {
       for (const [b, s] of built.surfaceOf) this.surfaceOf.set(b, s);
       for (const b of built.bouncy) this.bouncy.add(b);
       for (const b of built.bodies) this.itemOfBody.set(b, item);
@@ -638,6 +741,7 @@ export class Game {
       this.zones.push(...built.zones);
       if (patch) this.patches.push(patch);
       if (field) this.tankFields.push(field);
+      if (wave) this.waves.push({ field: wave, item });
       // überlappende Stücke: neueres oben
       for (const o of overlays) {
         o.mesh.renderOrder = i;
@@ -645,6 +749,7 @@ export class Game {
       }
       i++;
     }
+    this.hammerBeats.set(this.zones);
     this.moverBodies = new Set(this.movers.map((m) => m.body));
     this.millBodies = new Map();
     for (const m of this.movers) if (m.piece.motion === 'spin' || m.piece.motion === 'flip') this.millBodies.set(m.body, m.piece.motion === 'spin' ? MILL_PUNCH : FLIP_PUNCH);
@@ -658,9 +763,10 @@ export class Game {
     this.itemsGroup.traverse((o) => {
       if (typeof o.userData.update === 'function') this.anims.push(o.userData.update);
     });
-    this.build?.preview.traverse((o) => {
-      if (typeof o.userData.update === 'function') this.anims.push(o.userData.update);
-    });
+    for (const g of [this.build?.preview, this.build?.patchPreview])
+      g?.traverse((o) => {
+        if (typeof o.userData.update === 'function') this.anims.push(o.userData.update);
+      });
   }
 
   /** Bau-Phase: Gegenstand mit der Maus auf die Strecke stellen. null beendet die Bau-Phase. */
@@ -669,6 +775,7 @@ export class Game {
       this.scene.remove(this.build.preview);
       freeGeometry(this.build.preview);
       this.setPatchPreview(null);
+      this.ev.onHold?.(null);
     }
     this.build = null;
     this.setFogFar(this.edit ? 260 : 0);
@@ -881,14 +988,14 @@ export class Game {
     this.build.hit = { pos: [h.point.x, h.point.y, h.point.z], normal: [n.x, n.y, n.z] };
     this.build.preview.visible = true;
     // Untergründe nur auf Strecken
-    this.setPatchPreview(isTerrain(this.build.type) && h.object.userData.track !== undefined ? this.patchAt(this.build.hit.pos) : null);
+    this.setPatchPreview(isTerrain(this.build.type) && h.object.userData.track !== undefined ? this.patchAt(this.build.hit.pos, this.build.type) : null);
     this.refreshPreview();
   }
 
   /** Bei Eis/Sand das betroffene Stück halbdurchsichtig anzeigen (wandert mit der Maus) */
   private setPatchPreview(patch: { track: number; d0: number; d1: number } | null) {
     const b = this.build;
-    const key = patch ? `${patch.track}:${patch.d0.toFixed(1)}` : null;
+    const key = b && patch ? this.patchKey(b.type, patch, b.yaw) : null;
     if (!b || b.patchKey === key) return;
     if (b.patchPreview) {
       this.scene.remove(b.patchPreview);
@@ -896,11 +1003,12 @@ export class Game {
     }
     b.patchPreview = null;
     b.patchKey = key;
-    const surface = TERRAIN_ITEMS[b.type];
-    if (!patch || !surface) return;
-    b.patchPreview = patchOverlay(this.tracks[patch.track], patch.d0, patch.d1, surface, 0.75);
-    b.patchPreview.renderOrder = 100;
-    this.scene.add(b.patchPreview);
+    if (patch) {
+      b.patchPreview = this.patchPreview(b.type, patch, b.yaw);
+      b.patchPreview.renderOrder = 100;
+      this.scene.add(b.patchPreview);
+    }
+    this.collectAnims();
   }
 
   private refreshPreview() {
@@ -915,6 +1023,7 @@ export class Game {
       (isTerrain(b.type)
         ? b.patchKey !== null
         : n.y > (ANYWHERE_ITEMS.includes(b.type) ? 0.5 : 0.75) && p.distanceTo(start) > KEEP_FREE.start && p.distanceTo(cup) > KEEP_FREE.cup);
+    if (!this.edit) this.ev.onHold?.({ type: b.type, pos: b.hit.pos, normal: b.hit.normal, yaw: b.yaw });
     b.preview.position.copy(p);
     b.preview.quaternion
       .setFromUnitVectors(new THREE.Vector3(0, 1, 0), ANYWHERE_ITEMS.includes(b.type) ? new THREE.Vector3(0, 1, 0) : n)
@@ -1052,6 +1161,7 @@ export class Game {
       this.fade.hold(this.renderer.domElement);
     }
     this.hidden.clear();
+    this.holds.clear();
     this.removePodium();
     this.menuMode = false;
     this.buildPhase = false;
@@ -1111,6 +1221,8 @@ export class Game {
     this.bananaReady = false;
     this.brakeReady = false;
     this.angel = false;
+    this.shield.active = false;
+    this.shield.release();
     this.catOn = false;
     this.removeCat();
     this.shaky = 0;
@@ -1274,10 +1386,14 @@ export class Game {
     this.prevPos.copy(p);
     this.ballMesh.position.set(p.x, p.y, p.z);
     this.trap = null;
+    this.shield.release();
+    this.scratched.clear();
     this.moving = false;
     this.tube = null;
     this.rim = null;
     this.spinTime = 0;
+    this.waveTime = 0;
+    this.onWave = null;
     this.dirt.clear();
     // nichts vom letzten Flug mitnehmen (Ölspur, Raketenrauch, Zonen)
     this.physAcc = 0;
@@ -1456,9 +1572,10 @@ export class Game {
 
   /** Namen über den Bällen der Mitspieler */
   private updateTags() {
+    const el = this.renderer.domElement;
+    if (this.buildPhase) return this.tags.update(this.holds.tags(), this.camera, el.clientWidth, el.clientHeight, (this.scene.fog as THREE.Fog).far);
     if (this.build || this.replay) return this.tags.hide();
     const targets = [...this.ghosts].filter(([, g]) => g.mesh.visible && g.name && g.fade < 0.5).map(([id, g]) => ({ id, name: g.name, color: g.color, pos: g.mesh.position }));
-    const el = this.renderer.domElement;
     this.tags.update(targets, this.camera, el.clientWidth, el.clientHeight, (this.scene.fog as THREE.Fog).far);
   }
 
@@ -1719,6 +1836,8 @@ export class Game {
     this.bananaReady = held === 'banana';
     this.brakeReady = held === 'brake';
     this.spinTime = 0;
+    this.waveTime = 0;
+    this.scratched.clear();
     if (held && !this.bananaReady && !this.brakeReady) this.held = null;
     this.emitPowerups();
     this.idle = 0;
@@ -1977,7 +2096,16 @@ export class Game {
     this.fx.update(dt * slow);
     for (const a of this.anims) a(t);
     for (const a of this.holeAnims) a(t);
+    this.holds.update(t, dt);
     this.updateTanks(t, dt);
+    this.wear.update();
+    this.shield.update();
+    this.hammerBeats.update(t, (at) => {
+      const far = this.ballMesh.position.distanceTo(at);
+      if (far > 16) return;
+      sfx.play('thud', 1 - far / 18);
+      this.fx.spray.burst(at.clone(), groundSpray(this.look.theme.id), 1.3);
+    });
     this.updatePickups(t);
     if (!this.hole || this.sunk || this.buildPhase) updateMovers(this.movers, t);
     if (this.replay) {
@@ -2100,14 +2228,18 @@ export class Game {
     // Eigene feste Teilschritte: cannon bricht sonst bei langsamen Rechnern Teilschritte ab
     // und die Physik läuft langsamer als die echte Zeit (der Ball wirkt dann träge).
     for (let i = 0; i < STEPS_PER_TICK; i++) {
-      const before = this.ball.velocity.clone();
+      const before = this.ball.velocity.clone(), spin = this.ball.angularVelocity.clone();
       this.world.step(PHYS_STEP);
+      if (this.shield.takeUndo()) {
+        this.ball.velocity.copy(before);
+        this.ball.angularVelocity.copy(spin);
+      }
       // Nach jedem Teilschritt prüfen: Eine Bande berührt der Ball oft nur für einen einzigen
       this.applyBounce(before, false);
       this.applyLanding(before);
       for (const c of this.world.contacts) {
         const other = c.bi === this.ball ? c.bj : c.bj === this.ball ? c.bi : null;
-        if (other && this.moverBodies.has(other)) touching.add(other);
+        if (other && this.moverBodies.has(other) && !this.shield.through(other)) touching.add(other);
       }
     }
     // Bewegte Hindernisse stoßen mehrere Teilschritte lang, ihr Schwung wird erst danach ausgewertet
@@ -2120,8 +2252,44 @@ export class Game {
     }
     this.moverContacts = touching;
     this.collideGhosts();
-    this.updateBall(TICK);
+    this.rideWaves(t);
+    this.updateBall(TICK, t);
     this.updateCat(TICK);
+  }
+
+  /** Wellenboden: die Oberfläche hebt den Ball an und schiebt ihn mit */
+  private rideWaves(t: number) {
+    this.onWave = null;
+    const p = this.ball.position, v = this.ball.velocity;
+    for (const { field, item } of this.waves) {
+      const c = field.contact(p, t);
+      // liegt der Ball, bleibt er auf der Oberfläche; rollt er, darf er über einen Kamm springen
+      if (!c || c.gap > BALL_R + (this.moving ? 0.02 : 0.2)) continue;
+      const n = c.normal;
+      const rest = !this.moving || this.waveTime > WAVE_MAX;
+      if (c.gap < BALL_R || rest) {
+        const push = BALL_R - c.gap;
+        p.set(p.x + n.x * push, p.y + n.y * push, p.z + n.z * push);
+        // Tempo auf die Oberfläche zu
+        const hit = c.speed - (v.x * n.x + v.y * n.y + v.z * n.z);
+        if (rest) v.setZero();
+        else if (hit > 0) {
+          const k = hit * (hit > 2.2 ? 1.42 : 1);
+          if (hit > 2.2) sfx.play('thud', Math.min(1, hit / 10));
+          v.set(v.x + n.x * k, v.y + n.y * k, v.z + n.z * k);
+        }
+      }
+      this.onWave = { normal: n, item };
+      if (rest) continue;
+      this.waveTime += TICK;
+      this.slowTime = 0;
+      this.reversals = 0;
+      // langsame Bälle nimmt die Welle mit, damit niemand in einem Tal hängen bleibt
+      if (v.x * c.along.x + v.z * c.along.z < 1) {
+        v.x += c.along.x * 1.2 * TICK;
+        v.z += c.along.z * 1.2 * TICK;
+      }
+    }
   }
 
   /** Ball rollt durch ein Rohr: keine Stöße, bis er am anderen Ende herauskommt */
@@ -2180,7 +2348,9 @@ export class Game {
     for (const f of this.tankFields) {
       const hit = f.update(t, dt, ball);
       if (hit && ball) {
-        this.trap = this.itemOfField(f) ?? this.trap;
+        const item = this.itemOfField(f);
+        if (this.shield.blocks(item)) continue;
+        this.touched(item);
         const v = this.ball.velocity;
         v.x += hit.x * 5;
         v.z += hit.z * 5;
@@ -2213,7 +2383,9 @@ export class Game {
         d.addScaledVector(tank.up, -h);
         const dist = d.length();
         if (dist >= TANK_R + BALL_R || dist < 1e-4) continue;
-        this.trap = this.itemOfField(f) ?? this.trap;
+        const item = this.itemOfField(f);
+        if (this.shield.blocks(item)) continue;
+        this.touched(item);
         const n = d.divideScalar(dist);
         const vn = v.x * n.x + v.y * n.y + v.z * n.z;
         if (vn < 0) {
@@ -2319,6 +2491,18 @@ export class Game {
     });
   }
 
+  /** Nächste Überraschungskiste vor dem eigenen Ball: Meter bis zum Loch, null = keine */
+  get nextBox(): number | null {
+    if (!this.route || this.sunk) return null;
+    const mine = this.distanceLeft();
+    let best: number | null = null;
+    for (const pk of this.pickups) {
+      const left = pk.model.visible ? this.route.remaining(pk.pos) : Infinity;
+      if (left < mine && left > (best ?? 0)) best = left;
+    }
+    return best;
+  }
+
   private collectPickups() {
     if (this.sunk || !this.hole) return;
     const p = this.ball.position;
@@ -2341,6 +2525,9 @@ export class Game {
       } else if (pk.kind === 'angel') {
         this.angel = true;
         this.ev.onFun?.('Schutzengel eingesammelt');
+      } else if (pk.kind === 'shield') {
+        this.shield.active = true;
+        this.ev.onFun?.('Schild eingesammelt');
       } else if (pk.kind === 'shaky') {
         this.shaky = 3;
         this.ev.onFun?.('Zitterhand! 3 Schläge');
@@ -2373,6 +2560,7 @@ export class Game {
     const active: ActiveEffect[] = [];
     if (this.held) active.push({ kind: this.held });
     if (this.angel) active.push({ kind: 'angel' });
+    if (this.shield.active) active.push({ kind: 'shield' });
     if (this.catOn) active.push({ kind: 'cat' });
     if (this.shaky > 0) active.push({ kind: 'shaky', shots: this.shaky });
     if (this.jelly > 0 || this.jellyNow) active.push({ kind: 'jelly', shots: this.jelly });
@@ -2492,7 +2680,7 @@ export class Game {
     playCupEffect(this.fx, this.styleOf(null).cup, new THREE.Vector3(this.cup.x, this.cup.y + 0.1, this.cup.z));
   }
 
-  private updateBall(dt: number) {
+  private updateBall(dt: number, t: number) {
     const p = this.ball.position;
     const v = this.ball.velocity;
     this.ballMesh.position.set(p.x, p.y, p.z);
@@ -2603,11 +2791,25 @@ export class Game {
       const key = z.tag ?? z;
       const entered = !this.zonesIn.has(key);
       inNow.add(key);
-      const caught = () => {
-        this.trap = this.itemOfZone.get(z) ?? this.trap;
-      };
-      if (z.effect === 'wind') {
+      const item = this.itemOfZone.get(z);
+      const caught = (contact = true) => this.touched(item, contact);
+      if (z.effect === 'hammer') {
+        const hit = this.hammerHits.apply(z, p, v, BALL_R, t, () => this.shield.blocks(item));
+        if (!hit) continue;
         caught();
+        kick();
+        if (hit === 'slam') {
+          this.cancelCharge();
+          this.ev.onFun?.('Zack!');
+          this.ev.onStat?.('mover');
+        } else sfx.play('wall', 0.6);
+        continue;
+      }
+      // Schild: nur wenn die Zone jetzt wirklich wirken würde
+      const works = (ground || AIR_ZONES.has(z.effect)) && !(z.tag && this.usedTags.has(z.tag)) && !(z.effect === 'magnet' && Math.hypot(local.x, local.z) > z.halfW);
+      if (works && this.shield.blocks(item)) continue;
+      if (z.effect === 'wind') {
+        caught(false);
         // wie ein Booster vom Ventilator weg, wirkt auch in der Luft: kann Bälle von der Strecke pusten
         const along = v.x * z.dir.x + v.z * z.dir.z;
         if (along < 8.8 * z.gain) {
@@ -2623,7 +2825,7 @@ export class Game {
         const d = Math.hypot(local.x, local.z);
         if (d > z.halfW || d < 0.4) continue;
         zoneActive = true;
-        caught();
+        caught(false);
         if (entered) sfx.play('magnet', 0.7);
         const a = ((z.strength ?? 6) * (1 - d / z.halfW) * dt) / d;
         v.x -= (p.x - z.center.x) * a;
@@ -2857,6 +3059,7 @@ export class Game {
         this.reversals = 0;
         this.lastDir = null;
         this.trap = null;
+        this.shield.settle(this.ball, this.world.contacts, (id) => this.lyingIn(id));
         this.lastRest.copy(p);
         this.endShot(false);
         this.shotFx = null;
@@ -2876,6 +3079,15 @@ export class Game {
     if (performance.now() - this.lastSend > 80) this.sendBall();
 
     this.updateArrow(p);
+  }
+
+  /** Liegt der eigene Ball im Wirkungsbereich eines Gegenstands? */
+  private lyingIn(id: string): boolean {
+    const p = this.placed.get(id);
+    if (!p) return false;
+    if (p.built.zones.some((z) => this.zonesIn.has(z.tag ?? z))) return true;
+    const loc = p.patch && locateOnTrack(this.tracks, this.ballMesh.position);
+    return !!loc && loc.track === p.patch!.track && loc.sample.dist >= p.patch!.d0 && loc.sample.dist <= p.patch!.d1;
   }
 
   /** Mitspieler hat eingelocht: sein Ton, und das Publikum reagiert */
@@ -3016,7 +3228,7 @@ export class Game {
         other = c.bi;
         n = c.ni.clone();
       } else continue;
-      if (Math.abs(n.y) > 0.5 || !this.bouncy.has(other) || (this.moverBodies.has(other) && !this.millBodies.has(other)) !== movers) continue; // nur Banden, kein Boden
+      if (Math.abs(n.y) > 0.5 || this.shield.through(other) || !this.bouncy.has(other) || (this.moverBodies.has(other) && !this.millBodies.has(other)) !== movers) continue; // nur Banden, kein Boden
       const surf = this.surfaceOf.get(other);
       if (!surf) continue;
       n.y = 0;
@@ -3059,7 +3271,7 @@ export class Game {
     if (before.y > -2.2) return;
     for (const c of this.world.contacts) {
       const isBall = c.bi === this.ball || c.bj === this.ball;
-      if (!isBall) continue;
+      if (!isBall || this.shield.through(c.bi) || this.shield.through(c.bj)) continue;
       const ny = c.bi === this.ball ? -c.ni.y : c.ni.y;
       if (ny < 0.5) continue;
       // Geschwindigkeit entlang der Normale umkehren und dämpfen
@@ -3074,6 +3286,12 @@ export class Game {
   private groundNormal = new CANNON.Vec3(0, 1, 0);
   private groundSurface(): Surface | null {
     let best: Surface | null = null;
+    if (this.onWave) {
+      const n = this.onWave.normal;
+      this.groundNormal.set(n.x, n.y, n.z);
+      this.touched(this.onWave.item);
+      return SURFACES.grass;
+    }
     for (const c of this.world.contacts) {
       let other: CANNON.Body;
       let ny: number;
@@ -3084,7 +3302,7 @@ export class Game {
         other = c.bi;
         ny = c.ni.y;
       } else continue;
-      if (ny < 0.35) continue;
+      if (ny < 0.35 || this.shield.through(other)) continue;
       let s = this.surfaceOf.get(other);
       // Eis/Sand-Stücke auf der Strecke
       if (s && this.patches.length && this.tracks.some((t) => t.floorBodies.has(other))) {
@@ -3092,8 +3310,9 @@ export class Game {
         if (loc)
           for (const p of this.patches)
             if (p.track === loc.track && loc.sample.dist >= p.d0 && loc.sample.dist <= p.d1) {
+              if (this.shield.blocks(p.item)) continue;
               s = p.surface;
-              this.trap = p.item;
+              this.touched(p.item);
             }
       }
       if (s && (!best || s.rollDecel > best.rollDecel)) {
@@ -3110,6 +3329,13 @@ export class Game {
     if (this.topView && !this.replay && !this.freecam && !this.build) return this.updateTopView(dt);
     if (this.tube && !this.replay && !this.freecam && !ghost && !this.edit) return this.updateTubeView(dt);
     let target = this.replay ? this.replay.mesh.position : this.build || this.edit ? this.buildTarget : this.freecam ? this.freecam : ghost && ghost.mesh.visible ? ghost.mesh.position : this.ballMesh.position;
+    // Selbst fertig gebaut: den anderen dabei zusehen
+    const watched = this.buildPhase && !this.build && !this.freecam ? this.holds.focus() : null;
+    if (watched) {
+      target = watched;
+      this.camDist = Math.max(this.camDist, 9);
+      this.pitch = Math.max(this.pitch, 0.6);
+    }
     const own = target === this.ballMesh.position;
     const eased = this.updatePeek(dt, own);
     if (eased) target = target.clone().lerp(this.cup, eased);
@@ -3201,9 +3427,7 @@ export class Game {
 
   /** Ganze Bahn von oben */
   private updateTopView(dt: number) {
-    const points = [this.cup, new THREE.Vector3(...this.hole!.start), ...this.tracks.flatMap((t) => t.samples.map((s) => s.center))];
-    for (const o of this.placeable) points.push(...boxCorners(o));
-    const o = overview(points, this.camera.fov, this.camera.aspect);
+    const o = overview(this.outline(), this.camera.fov, this.camera.aspect);
     const at = o.center.clone();
     at.y += o.height;
     this.camera.position.lerp(at, Math.min(1, dt * 6));
@@ -3212,6 +3436,54 @@ export class Game {
     this.camera.up.set(0, 1, 0);
     this.setFogFar(o.height * 4);
     this.placeSun(o.center);
+  }
+
+  /** Alles, was von oben zu sehen sein muss: Bahn, Loch und Bodenplatten */
+  private outline(): THREE.Vector3[] {
+    const points = [this.cup, new THREE.Vector3(...this.hole!.start), ...this.tracks.flatMap((t) => t.samples.map((s) => s.center))];
+    for (const o of this.placeable) points.push(...boxCorners(o));
+    return points;
+  }
+
+  /** Foto der ganzen Bahn von oben, ohne Bälle und Himmel */
+  aerial(width: number, height: number): { picture: HTMLCanvasElement; camera: THREE.PerspectiveCamera } {
+    const camera = new THREE.PerspectiveCamera(28, width / height, 10, 2000);
+    const o = overview(this.outline(), camera.fov, camera.aspect);
+    camera.position.copy(o.center).y += o.height;
+    camera.up.copy(o.up);
+    camera.lookAt(o.center);
+    camera.updateMatrixWorld();
+    const hide = [this.backdrop.sky, this.backdrop.weather, this.fx.group, this.pickupGroup, this.ballMesh, this.aimArrow.mesh, this.club.group, this.landing.mesh, this.dots, ...[...this.ghosts.values()].map((x) => x.mesh)].filter((x) => x.visible);
+    for (const x of hide) x.visible = false;
+    const fog = this.scene.fog as THREE.Fog;
+    const old = { near: fog.near, far: fog.far, ratio: this.renderer.getPixelRatio() };
+    fog.near = o.height * 4;
+    fog.far = o.height * 8;
+    // Schatten für die ganze Bahn statt nur um den Ball
+    const shadow = this.sun.shadow.camera;
+    const half = o.height * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+    const far = shadow.far;
+    this.placeSun(o.center);
+    this.sun.position.addScaledVector(SUN_DIR.clone().normalize(), half);
+    Object.assign(shadow, { left: -half, right: half, top: half, bottom: -half, far: half * 3 });
+    shadow.updateProjectionMatrix();
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(width, height, false);
+    this.renderer.render(this.scene, camera);
+    const picture = document.createElement('canvas');
+    picture.width = width;
+    picture.height = height;
+    picture.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0, width, height);
+    // alles wieder wie vorher
+    this.renderer.setPixelRatio(old.ratio);
+    this.resize();
+    const s = SHADOW_HALF;
+    Object.assign(shadow, { left: -s, right: s, top: s, bottom: -s, far });
+    shadow.updateProjectionMatrix();
+    fog.near = old.near;
+    fog.far = old.far;
+    for (const x of hide) x.visible = true;
+    return { picture, camera };
   }
 
   /** Licht folgt dem Ziel, aber nur in ganzen Schattenpixeln */

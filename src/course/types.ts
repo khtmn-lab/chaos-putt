@@ -81,9 +81,10 @@ export interface ZonePiece {
    * surface = anderer Untergrund, boost = beschleunigt in Pfeilrichtung,
    * launch = schleudert nach oben, launchpad = schießt schräg nach oben in Pfeilrichtung,
    * magnet = zieht zur Mitte, wind = wie ein leichter Booster in Pfeilrichtung (auch in der Luft),
-   * turn = Drehscheibe (strength in rad/s), pipe = Rohr (path), fakebox = Falle, die wie eine Kiste aussieht
+   * turn = Drehscheibe (strength in rad/s), pipe = Rohr (path), fakebox = Falle, die wie eine Kiste aussieht,
+   * hammer = Riesenhammer (strength = Phase im Takt)
    */
-  effect: 'surface' | 'boost' | 'launch' | 'launchpad' | 'magnet' | 'wind' | 'mine' | 'beer' | 'conveyor' | 'banana' | 'turn' | 'pipe' | 'fakebox';
+  effect: 'surface' | 'boost' | 'launch' | 'launchpad' | 'magnet' | 'wind' | 'mine' | 'beer' | 'conveyor' | 'banana' | 'turn' | 'pipe' | 'fakebox' | 'hammer';
   surface?: SurfaceId;
   pos: Vec3;
   /** Flächennormale (für schräge Untergründe) */
@@ -178,6 +179,8 @@ export interface HoleDef {
   items?: PlacedItem[];
   /** Fest eingebaute Gegenstände eigener Strecken: erst beim Aufbau erzeugt, damit sie das Design der Landschaft haben */
   fixtures?: () => Piece[];
+  /** Hafenbecken: Umriss [x, z] einer Wasserfläche, über der die Bahn auf Stegen liegt */
+  basin?: [number, number][];
   /** Von Hand gesetzte Deko neben der Bahn */
   deco?: DecoSpot[];
 }
@@ -202,6 +205,8 @@ export interface CourseDef {
   party?: { rounds: number; /** Rundenzahl beim Erstellen wählbar */ choose?: boolean };
   /** Kampagne oder eigene Strecke: alle Löcher spielen fest in dieser Landschaft (id aus scenery/themes.ts) */
   theme?: string;
+  /** Landschaften, die zu dieser Strecke nicht passen (ids aus scenery/themes.ts) */
+  avoid?: string[];
   /** Selbst gebaut (Strecken-Editor) */
   custom?: boolean;
   /** Löcher werden für jede Runde neu ausgelost (mix.ts) */
@@ -237,6 +242,8 @@ export type ItemType =
   | 'fan'
   | 'conveyor'
   | 'tanks'
+  | 'hammer'
+  | 'wave'
   | 'turntable'
   | 'flipper'
   | 'pipe'

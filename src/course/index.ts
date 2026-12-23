@@ -1,6 +1,7 @@
 import { getCampaign } from './campaign';
 import { CHAOS } from './chaos';
 import { GIPFEL } from './gipfel';
+import { HAFEN } from './hafen';
 import { CLASSIC } from './classic';
 import { MIX } from './mix';
 import { BONUS } from './bonus';
@@ -17,6 +18,7 @@ export const COURSES: Record<string, CourseDef> = {
   [WELLEN.id]: WELLEN,
   [CHAOS.id]: CHAOS,
   [GIPFEL.id]: GIPFEL,
+  [HAFEN.id]: HAFEN,
   [MIX.id]: MIX,
   [EINSTIEG.id]: EINSTIEG,
 };

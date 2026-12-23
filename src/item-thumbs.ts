@@ -7,6 +7,7 @@ import { edgeTexture, patchOverlay } from './course/terrain';
 import { sampleTrack } from './course/track';
 import type { ItemType, TrackPiece } from './course/types';
 import { tankModel } from './course/models';
+import { WaveField } from './wave';
 
 const W = 300, H = 180;
 const cache = new Map<string, string>();
@@ -16,9 +17,14 @@ const FRAME: Partial<Record<ItemType, [number, number]>> = { bomb: [0.75, 0.5], 
 
 /** Eis, Sand & Co.: ein kurzes Stück Strecke mit dem Belag */
 function patchModel(type: ItemType) {
-  const piece: TrackPiece = { type: 'track', width: 3, points: [[0, 0, 1.2], [0, 0, 0], [0, 0, -1.2]], segments: [{ kind: 'flat' }, { kind: 'flat' }] };
+  const half = type === 'wave' ? 3 : 1.2;
+  const piece: TrackPiece = { type: 'track', width: 3, points: [[0, 0, half], [0, 0, 0], [0, 0, -half]], segments: [{ kind: 'flat' }, { kind: 'flat' }] };
   const track = { piece, samples: sampleTrack(piece), floorBodies: new Set<never>() };
   const g = new THREE.Group();
+  if (type === 'wave') {
+    g.add(new WaveField(track, 0, half * 2, 1, 0).group, patchOverlay(track, 0.15, 0.45, 'grass', 1, edgeTexture(false)), patchOverlay(track, half * 2 - 0.45, half * 2 - 0.15, 'grass', 1, edgeTexture(false)));
+    return g;
+  }
   const edge = edgeTexture(type === 'tanks');
   g.add(patchOverlay(track, 0.3, 2.1, TERRAIN_ITEMS[type]!), patchOverlay(track, 0, 0.3, 'grass', 1, edge), patchOverlay(track, 2.1, 2.4, 'grass', 1, edge));
   if (type === 'tanks') {

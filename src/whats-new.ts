@@ -20,6 +20,7 @@ const NEWS: { id: number; date: string; items: string[] }[] = [
       'Neue Klänge und mehr Musik',
       'Weltkarte, Sammelalbum und neue Löcher',
       'Strecken gemeinsam bauen',
+      'Chaos-Hafen, Riesenhammer, Wellenboden und Schild',
       'Stechen bei Gleichstand',
       'Schöneres Licht, Wasser und Gras',
     ],
