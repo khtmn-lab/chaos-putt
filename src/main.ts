@@ -1,4 +1,7 @@
 import './frame';
+import { watchCrashes } from './watch/crashes';
+import { TechPage } from './watch/tech';
+import { watchUsage } from './watch/usage';
 import { THEMES } from './scenery/themes';
 import { renderEffects, type ActiveEffect } from './hud-effects';
 import { sfx } from './sound';
@@ -84,6 +87,7 @@ import {
   randomRoomCode,
   Room,
   saveRound,
+  sendUsage,
   type LobbyListing,
   type LobbyMeta,
   type PlayerInfo,
@@ -93,7 +97,7 @@ import {
 const COLORS = ['#ff4d6d', '#4dabff', '#ffd23f', '#5ee07a', '#c77dff', '#ff8c42', '#ffffff', '#3de0d0'];
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const SCREENS = ['home', 'play', 'campaign', 'album', 'drill', 'profile', 'friends', 'ball', 'account', 'manage', 'records', 'stats', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor', 'friend', 'plate', 'trophies', 'lexicon', 'updates'] as const;
+const SCREENS = ['home', 'play', 'campaign', 'album', 'drill', 'profile', 'friends', 'ball', 'account', 'manage', 'records', 'stats', 'tech', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor', 'friend', 'plate', 'trophies', 'lexicon', 'updates'] as const;
 let paused = false;
 type Screen = (typeof SCREENS)[number];
 
@@ -635,7 +639,7 @@ function showTrophies(friend: boolean) {
 document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
   el.addEventListener('click', () => {
     const target = el.dataset.go as Screen;
-    if (!['home', 'profile', 'friends', 'ball', 'account', 'manage', 'records', 'stats', 'friend', 'plate', 'trophies', 'lexicon', 'updates'].includes(target) && !requireName(() => el.click())) return;
+    if (!['home', 'profile', 'friends', 'ball', 'account', 'manage', 'records', 'stats', 'tech', 'friend', 'plate', 'trophies', 'lexicon', 'updates'].includes(target) && !requireName(() => el.click())) return;
     if (target === 'home' || target === 'profile' || target === 'ball') afterName = null;
     if (target === 'create') lobbyForm.create(`${myName()}s Lobby`);
     show(target);
@@ -650,6 +654,7 @@ document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
     if (target === 'trophies') showTrophies('friend' in el.dataset);
     if (target === 'records') recordsPage.show();
     if (target === 'stats') statsPage.show(from?.id === 'ball' ? 'achievements' : undefined);
+    if (target === 'tech') void techPage.show();
     if (target === 'friends') friendsOnline.show();
     if (target === 'account') $<HTMLInputElement>('account-name').focus();
     if (target === 'create' || target === 'solo') refreshCustomSelects();
@@ -819,6 +824,14 @@ renderChip();
 
 const statsPage = new StatsPage((id, hole) => requireName(() => playPractice(id, hole)) && playPractice(id, hole));
 const recordsPage = new Records();
+const techPage = new TechPage(() => {
+  show('tech');
+  void techPage.show();
+});
+if (import.meta.env.PROD) {
+  watchCrashes(() => (inGame ? `${course.id} · ${course.party ? 'Runde' : 'Loch'} ${sourceOf().hole + 1}${phase === 'build' ? ' (Bauen)' : ''}${room ? ' · online' : ''}` : ''));
+  watchUsage(sendUsage);
+}
 initAccount({
   name: () => nameInput.value.trim(),
   done: (name) => {

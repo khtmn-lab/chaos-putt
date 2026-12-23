@@ -6,6 +6,7 @@ import { supabase } from '../net';
 import * as check from '../validate';
 import { sanitizeDoc, type CourseDoc, type EdHole } from './format';
 import { merge3, same } from './merge';
+import { countMessage } from '../watch/usage';
 
 export const MAX_BUILDERS = 4;
 /** So viele frühere Stände merkt sich der Besitzer, um verspätete Änderungen einzuordnen */
@@ -101,7 +102,10 @@ export class CoBuild {
     }
     this.channel = supabase.channel(`build-${code}`, { config: { broadcast: { self: false }, presence: { key: me.id } } });
     this.channel
-      .on('presence', { event: 'sync' }, () => this.onPeople())
+      .on('presence', { event: 'sync' }, () => {
+        countMessage();
+        this.onPeople();
+      })
       .on('broadcast', { event: 'edit' }, this.on(check.coEdit, (m) => me.owner && this.hold(() => this.onEdit(m))))
       .on('broadcast', { event: 'sync' }, this.on(check.byeMsg, (id) => me.owner && this.hold(() => this.sendFull(id))))
       .on('broadcast', { event: 'doc' }, this.on(check.coDoc, (m) => !me.owner && this.hold(() => this.onDoc(m))))
@@ -124,13 +128,16 @@ export class CoBuild {
 
   private on<T>(parse: (v: unknown) => T | null, handle: (m: T) => unknown) {
     return ({ payload }: { payload?: unknown }) => {
+      countMessage();
       const m = this.closed ? null : parse(payload);
       if (m !== null) handle(m);
     };
   }
 
   private send(event: string, payload: object) {
-    if (this.connected) void this.channel.send({ type: 'broadcast', event, payload });
+    if (!this.connected) return;
+    countMessage();
+    void this.channel.send({ type: 'broadcast', event, payload });
   }
 
   get owner() {

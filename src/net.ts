@@ -5,6 +5,7 @@ import type { ShotRecord } from './game';
 import type { HelloMsg, StateMsg } from './online/snapshot';
 import type { TrapMsg } from './traps';
 import * as check from './validate';
+import { countMessage } from './watch/usage';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -192,6 +193,7 @@ export class Room {
     });
     this.channel
       .on('presence', { event: 'sync' }, () => {
+        countMessage();
         const state = this.channel.presenceState<PlayerInfo>();
         const list: PlayerInfo[] = [];
         for (const [key, metas] of Object.entries(state)) {
@@ -244,6 +246,7 @@ export class Room {
   /** Nachricht erst prüfen, dann weitergeben; ungültige fallen weg */
   private on<T>(parse: (v: unknown) => T | null, handle: (m: T) => void) {
     return ({ payload }: { payload?: unknown }) => {
+      countMessage();
       const m = parse(payload);
       if (m !== null) handle(m);
     };
@@ -300,7 +303,9 @@ export class Room {
 
   /** Während einer Unterbrechung geht nichts raus; danach gleicht src/online/snapshot.ts alles ab */
   private send(event: string, payload: object) {
-    if (this.connected) void this.channel.send({ type: 'broadcast', event, payload });
+    if (!this.connected) return;
+    countMessage();
+    void this.channel.send({ type: 'broadcast', event, payload });
   }
 
   start(participants: string[], seed: number) {
@@ -451,6 +456,11 @@ export function randomRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   // 32 Zeichen, darum trifft jedes Byte jedes Zeichen gleich oft
   return Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => chars[b % chars.length]).join('');
+}
+
+/** Verbrauch melden, siehe src/watch/usage.ts */
+export async function sendUsage(n: number): Promise<boolean> {
+  return !!supabase && !(await supabase.rpc('count_messages', { p_count: n })).error;
 }
 
 /** Speichert das Endergebnis einer Runde, bonus = abgezogene Fallen-Punkte (optional, nur wenn Supabase konfiguriert ist). */
