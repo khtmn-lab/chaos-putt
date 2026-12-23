@@ -8,6 +8,8 @@ export interface BallStyle {
   cup?: string;
   /** Schläger, siehe clubs.ts */
   club?: string;
+  /** Einloch-Ton, siehe cup-sounds.ts */
+  tone?: string;
 }
 
 export interface TrailDef {

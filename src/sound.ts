@@ -1,12 +1,14 @@
 // Lustige Soundeffekte, komplett im Browser erzeugt (Web Audio, keine Dateien).
 // Lautstärke 0..1 wird gespeichert (ESC-Menü).
 import { MOMENTS, type MomentSound } from './moments';
+import { Reverb, type Space } from './reverb';
 import { noise, tone, env, type Synth } from './synth';
+import { TONES, type CupSound } from './tones';
+import { WALLS, type WallSound } from './wall-sounds';
 
 export type SoundName =
   | 'putt'
   | 'cup'
-  | 'wall'
   | 'boing'
   | 'bonk'
   | 'whoosh'
@@ -35,11 +37,18 @@ export type SoundName =
   | 'suspense'
   | 'screech'
   | 'tube'
-  | MomentSound;
+  | MomentSound
+  | WallSound
+  | CupSound;
+
+/** So laut bleibt alles, wenn ein anderer Tab offen ist */
+const AWAY = 0.25;
 
 class Sfx {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private final: GainNode | null = null;
+  private reverb: Reverb | null = null;
   private last = new Map<SoundName, number>();
   volume = Number(localStorage.getItem('cp-volume') ?? '0.6');
 
@@ -53,12 +62,34 @@ class Sfx {
   muted = false;
   setMuted(on: boolean) {
     this.muted = on;
-    if (this.master) this.master.gain.value = on ? 0 : this.volume;
+    this.level(0.02);
   }
 
-  /** Ausgang für alles, was mit der Effekt-Lautstärke läuft (null bis zur ersten Nutzeraktion) */
+  /** Spiel liegt in einem Tab im Hintergrund: leiser, und der Ball rollt dort nicht hörbar weiter */
+  private away = false;
+  setAway(on: boolean) {
+    this.away = on;
+    if (on) this.setRoll(0, null);
+    this.level(on ? 0.25 : 0.12);
+  }
+
+  private level(ease: number) {
+    if (this.master) this.master.gain.value = this.volume;
+    this.final?.gain.setTargetAtTime(this.muted ? 0 : this.away ? AWAY : 1, this.ctx!.currentTime, ease);
+  }
+
+  /** Gemeinsamer Ausgang für Effekte, Umgebung und Musik (null bis zur ersten Nutzeraktion) */
   get output() {
-    return this.master;
+    return this.final;
+  }
+
+  /** Was hier zusätzlich hineingeht, hallt im aktuellen Raum nach */
+  get echo() {
+    return this.reverb?.input ?? null;
+  }
+
+  setSpace(space: Space) {
+    this.reverb?.set(space);
   }
 
   /** Browser erlauben Ton erst nach einer Nutzeraktion */
@@ -68,8 +99,13 @@ class Sfx {
       if (!AC) return;
       this.ctx = new AC();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : this.volume;
-      this.master.connect(this.ctx.destination);
+      this.master.gain.value = this.volume;
+      this.final = this.ctx.createGain();
+      this.final.gain.value = this.muted ? 0 : this.away ? AWAY : 1;
+      this.final.connect(this.ctx.destination);
+      this.reverb = new Reverb(this.ctx, this.final);
+      this.master.connect(this.final);
+      this.master.connect(this.reverb.input);
       for (const fn of this.unlockHandlers.splice(0)) fn();
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
@@ -173,6 +209,8 @@ class Sfx {
 
 const SOUNDS: Record<SoundName, Synth> = {
   ...MOMENTS,
+  ...WALLS,
+  ...TONES,
   // Schläger trifft Ball
   putt: (c, o, t, s) => {
     // Putter trifft Ball: kurzes, trockenes "Tock" mit etwas Körper
@@ -184,12 +222,6 @@ const SOUNDS: Record<SoundName, Synth> = {
   cup: (c, o, t) => {
     tone(c, o, t, 'sine', 260, 140, 0.12, 0.45);
     [0, 0.07, 0.12, 0.155].forEach((d, i) => noise(c, o, t + d, 0.03, 0.22 / (i + 1), 'bandpass', 3200 - i * 300, 2200, 3, 0.001));
-  },
-  // Holzbande: kurzes, kräftiges Klopfen
-  wall: (c, o, t, s) => {
-    tone(c, o, t, 'triangle', 420, 190, 0.09, 0.7 * s);
-    tone(c, o, t, 'sine', 160, 90, 0.12, 0.6 * s);
-    noise(c, o, t, 0.06, 0.45 * s, 'bandpass', 1400, 600, 1.5);
   },
   // Fahnenstange: heller Metallklang
   pole: (c, o, t, s) => {
@@ -343,3 +375,4 @@ const SOUNDS: Record<SoundName, Synth> = {
 
 export const sfx = new Sfx();
 for (const ev of ['pointerdown', 'keydown', 'touchstart'] as const) window.addEventListener(ev, () => sfx.unlock(), { passive: true });
+document.addEventListener('visibilitychange', () => sfx.setAway(document.hidden));
