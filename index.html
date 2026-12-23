@@ -142,6 +142,10 @@
         </div>
       </div>
       <div class="field">
+        <span class="field-label">Schläger</span>
+        <div id="clubs" class="style-tiles"></div>
+      </div>
+      <div class="field">
         <span class="field-label">Schweif</span>
         <div id="trails" class="style-tiles"></div>
       </div>
@@ -445,6 +449,7 @@
         <button id="practice-start" class="btn btn-primary">Spiel starten</button>
       </div>
       <div class="power"><div id="power-fill"></div><i id="power-mark" hidden></i></div>
+      <div id="power-num" aria-hidden="true"></div>
       <div id="tip" hidden></div>
     </section>
 
@@ -478,6 +483,7 @@
         <div class="setting"><label for="ui-size">Anzeige</label><input id="ui-size" type="range" min="80" max="160" step="10" /><output id="ui-size-value"></output></div>
         <div class="setting"><span>Schatten</span><div class="segmented compact" id="shadows"><button data-value="on">An</button><button data-value="off">Aus</button></div></div>
         <div class="setting"><span>Auflösung</span><div class="segmented compact" id="resolution"><button data-value="high">Hoch</button><button data-value="low">Niedrig</button></div></div>
+        <div class="setting"><span>Wackeln bei Explosionen</span><div class="segmented compact" id="shake"><button data-value="on">An</button><button data-value="off">Aus</button></div></div>
       </div>
       <div class="settings-panel" data-panel="controls">
         <div class="setting"><label for="look-speed">Umschauen</label><input id="look-speed" type="range" min="30" max="200" step="5" /><output id="look-speed-value"></output></div>

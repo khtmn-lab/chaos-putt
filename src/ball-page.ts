@@ -2,6 +2,7 @@
 import './ball-page.css';
 import { achievementCount } from './achievements';
 import { CUP_EFFECTS, cupImage, TRAILS, trailImage, type BallStyle } from './ball-effects';
+import { CLUBS, clubImage, clubOf } from './clubs';
 import { cleanLetters, DEFAULT_OWN, isOwn, ownId, parseOwn, PATTERNS, type OwnBall, type OwnId } from './own-ball';
 import { skinPreview } from './skins';
 import { loadStats } from './stats';
@@ -19,7 +20,7 @@ export const trailOpen = (id: string) => (TRAILS.find((t) => t.id === id)?.needs
 /** Gewählter Stil; ein (nicht mehr) freier Schweif fällt auf den Standard zurück */
 export function storedStyle(): BallStyle {
   const trail = localStorage.getItem('cp-trail') ?? TRAILS[0].id;
-  return { trail: trailOpen(trail) ? trail : TRAILS[0].id, cup: localStorage.getItem('cp-cup') ?? CUP_EFFECTS[0].id };
+  return { trail: trailOpen(trail) ? trail : TRAILS[0].id, cup: localStorage.getItem('cp-cup') ?? CUP_EFFECTS[0].id, club: clubOf(localStorage.getItem('cp-club')).id };
 }
 
 interface Hooks {
@@ -28,7 +29,7 @@ interface Hooks {
   colors: string[];
   /** Eigenes Design geändert und gewählt */
   own: (id: OwnId) => void;
-  /** Schweif oder Effekt geändert */
+  /** Schweif, Effekt oder Schläger geändert */
   style: () => void;
   toast: (msg: string) => void;
 }
@@ -100,6 +101,7 @@ export class BallPage {
         return tile(trailImage(t, hooks.color()), t.name, t.id === style.trail, hint, () => (hint ? hooks.toast(`${t.name}: ${count}/${t.needs} Erfolge`) : set('cp-trail', t.id)));
       }),
     );
+    $('clubs').replaceChildren(...CLUBS.map((c) => tile(clubImage(c), c.name, c.id === style.club, null, () => set('cp-club', c.id))));
     $('cup-effects').replaceChildren(...CUP_EFFECTS.map((c) => tile(cupImage(c.id), c.name, c.id === style.cup, null, () => set('cp-cup', c.id))));
   }
 }

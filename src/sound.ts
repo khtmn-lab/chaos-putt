@@ -31,6 +31,7 @@ export type SoundName =
   | 'click'
   | 'roll'
   | 'pole'
+  | 'rim'
   | 'suspense'
   | 'screech'
   | 'tube'
@@ -193,6 +194,11 @@ const SOUNDS: Record<SoundName, Synth> = {
   // Fahnenstange: heller Metallklang
   pole: (c, o, t, s) => {
     [1250, 2900, 4400].forEach((f, i) => tone(c, o, t, 'sine', f, f * 0.99, 0.5 - i * 0.12, (0.2 - i * 0.05) * s));
+  },
+  // Kreisen am Lochrand: hohles Rattern, das schneller wird
+  rim: (c, o, t, s) => {
+    for (let i = 0, at = 0; i < 9; i++, at += 0.075 - i * 0.004) tone(c, o, t + at, 'triangle', 330 + (i % 2) * 70, 240, 0.05, (0.34 - i * 0.02) * s);
+    noise(c, o, t, 0.55, 0.14 * s, 'bandpass', 700, 1100, 4);
   },
   // Trampolin
   boing: (c, o, t, s) => {
