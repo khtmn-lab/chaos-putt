@@ -66,7 +66,7 @@ export function buildFestival(kind: Festival, built: BuiltHole, world: World, tr
         last = s.dist;
         let top: THREE.Vector3 | null = null;
         for (const off of [0.9, 1.3, 0.65]) {
-          const x = s.center.x + s.right.x * side * (t.piece.width / 2 + off), z = s.center.z + s.right.z * side * (t.piece.width / 2 + off);
+          const x = s.center.x + s.right.x * side * (s.width / 2 + off), z = s.center.z + s.right.z * side * (s.width / 2 + off);
           // der Blick vom Abschlag bleibt frei
           if (Math.hypot(x - start[0], z - start[2]) < 5) break;
           if (world.clearance(x, z) < 0.1 || !world.free(x, z, -0.6)) continue;
@@ -159,7 +159,7 @@ export function buildFestival(kind: Festival, built: BuiltHole, world: World, tr
         // schaut den Spielern entgegen
         const back = new THREE.Vector3(0, 1, 0).cross(s.right);
         for (const off of [1.3, 1.9, 0.95, 2.6]) {
-          const x = s.center.x + s.right.x * side * (t.piece.width / 2 + off), z = s.center.z + s.right.z * side * (t.piece.width / 2 + off);
+          const x = s.center.x + s.right.x * side * (s.width / 2 + off), z = s.center.z + s.right.z * side * (s.width / 2 + off);
           if (world.clearance(x, z) < 0.35 || !world.free(x, z, 0.6)) continue;
           const y = world.ground(x, z), stand = Math.max(0, Math.min(0.9, s.center.y - 0.35 - y)), k = 0.95 + rand() * 0.35;
           // steht auf einer Kiste, damit das Gesicht über die Bande schaut

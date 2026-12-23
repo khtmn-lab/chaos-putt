@@ -711,7 +711,7 @@ export function* sceneryParts(def: HoleDef, built: BuiltHole, { theme, seed, lig
       t.samples.forEach((s, i) => {
         for (const side of [-1, 1])
           for (let k = 0; k < 3; k++) {
-            const r = mulberry(hash(seed, 92, ti, i, side, k)), off = side * (t.piece.width / 2 + 0.28 + r() ** 1.6 * 1.1);
+            const r = mulberry(hash(seed, 92, ti, i, side, k)), off = side * (s.width / 2 + 0.28 + r() ** 1.6 * 1.1);
             foot(s.center.x + s.right.x * off, s.center.z + s.right.z * off, r);
           }
       }),
