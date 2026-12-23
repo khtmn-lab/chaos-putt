@@ -124,8 +124,8 @@ const PLACES: Record<string, { beds: Bed[]; calls: Call[] }> = {
   desert: { beds: [wind(0.08, 340)], calls: [{ play: CICADA, every: [4, 12], gain: 0.022 }, { play: EAGLE, every: [18, 45], gain: 0.05 }] },
   sakura: { beds: [{ type: 'bandpass', f: 1500, q: 0.7, gain: 0.028, swell: 5, depth: 0.25, sweep: 0.15 }], calls: [{ play: DRIP, every: [0.5, 2.5], gain: 0.035 }, { play: UGUISU, every: [8, 20], gain: 0.05 }, { play: BAMBOO, every: [16, 28], gain: 0.09 }] },
   night: { beds: [wind(0.035, 300)], calls: [{ play: CRICKET, every: [1.2, 3.5], gain: 0.028 }, { play: OWL, every: [14, 36], gain: 0.075 }, { play: SHIMMER, every: [9, 24], gain: 0.06 }] },
-  volcano: { beds: [{ type: 'lowpass', f: 120, gain: 0.34, swell: 8, depth: 0.4 }, { type: 'bandpass', f: 500, q: 0.6, gain: 0.025, swell: 5, depth: 0.5 }], calls: [{ play: BLOB, every: [0.8, 3], gain: 0.12 }, { play: CRACKLE, every: [2, 7], gain: 0.05 }, { play: FAR_BOOM, every: [18, 45], gain: 0.25 }] },
-  reef: { beds: [{ type: 'lowpass', f: 260, gain: 0.2, swell: 10, depth: 0.45, sweep: 0.3 }], calls: [{ play: BUBBLES, every: [1.5, 6], gain: 0.06 }, { play: WHALE, every: [20, 50], gain: 0.09 }] },
+  volcano: { beds: [{ type: 'lowpass', f: 120, gain: 0.17, swell: 8, depth: 0.4 }, { type: 'bandpass', f: 500, q: 0.6, gain: 0.025, swell: 5, depth: 0.5 }], calls: [{ play: BLOB, every: [0.8, 3], gain: 0.12 }, { play: CRACKLE, every: [2, 7], gain: 0.05 }, { play: FAR_BOOM, every: [18, 45], gain: 0.25 }] },
+  reef: { beds: [{ type: 'lowpass', f: 260, gain: 0.11, swell: 10, depth: 0.45, sweep: 0.3 }], calls: [{ play: BUBBLES, every: [1.5, 6], gain: 0.06 }, { play: WHALE, every: [20, 50], gain: 0.09 }] },
 };
 
 class Ambience {

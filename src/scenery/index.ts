@@ -149,8 +149,9 @@ function signSpot(def: HoleDef, world: World): Scenery['sign'] {
   const [sx, , sz] = def.start;
   const yaw = def.startYaw ?? Math.atan2(sx - def.cup[0], sz - def.cup[2]);
   const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-  for (const ahead of [3, 2.2, 3.8, 1.4, 0.4])
-    for (let side = 1; side < 5.5; side += 0.2)
+  // zuletzt weiter weg suchen (breite Bahnen)
+  for (const [ahead, near, far] of [[3, 1, 5.5], [2.2, 1, 5.5], [3.8, 1, 5.5], [1.4, 1, 5.5], [0.4, 1, 5.5], [5, 1, 10], [8, 1, 10], [-1, 1, 10]])
+    for (let side = near; side < far; side += 0.2)
       for (const s of [-1, 1]) {
         const x = sx + fx * ahead - fz * side * s, z = sz + fz * ahead + fx * side * s;
         if (world.clearance(x, z) < 0.35 || world.clearance(x - fz * 0.7, z + fx * 0.7) < 0.1 || world.clearance(x + fz * 0.7, z - fx * 0.7) < 0.1) continue;
