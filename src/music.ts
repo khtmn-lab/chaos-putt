@@ -1,58 +1,11 @@
 // Hintergrundmusik, komplett im Browser erzeugt (Web Audio, keine Dateien).
-// Zwei Stücke: ruhig im Menü, fröhlich und flott im Spiel. Eigene Lautstärke (ESC-Menü).
+// Ruhig im Menü, im Spiel ein eigenes Stück je Landschaft (songs.ts). Eigene Lautstärke (ESC-Menü).
+import { hasSong, SONGS, type Lead, type Song, type SongName } from './songs';
 import { sfx } from './sound';
 
+/** game = Stück der aktuellen Landschaft */
 export type TrackName = 'menu' | 'game' | 'none';
 
-interface Song {
-  bpm: number;
-  /** Akkorde (MIDI-Grundtöne der Stufen), je ein Takt */
-  chords: number[][];
-  bass: boolean;
-  drums: 'soft' | 'groove';
-  lead: 'bell' | 'marimba';
-  pad: boolean;
-  seed: number;
-}
-
-const SONGS: Record<Exclude<TrackName, 'none'>, Song> = {
-  // Fmaj7 – Em7 – Dm7 – Cmaj7, entspannt
-  menu: {
-    bpm: 88,
-    chords: [
-      [53, 57, 60, 64],
-      [52, 55, 59, 62],
-      [50, 53, 57, 60],
-      [48, 52, 55, 59],
-    ],
-    bass: true,
-    drums: 'soft',
-    lead: 'bell',
-    pad: true,
-    seed: 3,
-  },
-  // C – Am – F – G, verspielt
-  game: {
-    bpm: 116,
-    chords: [
-      [48, 52, 55, 60],
-      [45, 48, 52, 57],
-      [41, 45, 48, 53],
-      [43, 47, 50, 55],
-      [48, 52, 55, 60],
-      [45, 48, 52, 57],
-      [41, 45, 48, 53],
-      [43, 47, 50, 55],
-    ],
-    bass: true,
-    drums: 'groove',
-    lead: 'marimba',
-    pad: false,
-    seed: 11,
-  },
-};
-
-const PENTA = [0, 2, 4, 7, 9];
 const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
 
 class Music {
@@ -60,8 +13,9 @@ class Music {
   private ctx: AudioContext | null = null;
   private out: GainNode | null = null;
   private trackGain: GainNode | null = null;
-  private current: TrackName = 'none';
+  private current: SongName | 'none' = 'none';
   private wanted: TrackName = 'none';
+  private landscape: SongName = 'meadow';
   private timer = 0;
   private step = 0;
   private nextTime = 0;
@@ -74,13 +28,29 @@ class Music {
   setVolume(v: number) {
     this.volume = Math.max(0, Math.min(1, v));
     localStorage.setItem('cp-music', String(this.volume));
-    if (this.out && this.ctx) this.out.gain.setTargetAtTime(this.volume * 0.5, this.ctx.currentTime, 0.1);
+    this.setMuted(false);
+  }
+
+  private muted = false;
+  setMuted(on: boolean) {
+    this.muted = on;
+    if (this.out && this.ctx) this.out.gain.setTargetAtTime(on ? 0 : this.volume * 0.5, this.ctx.currentTime, on ? 0.02 : 0.1);
   }
 
   /** Stück wechseln (sanft überblendet) */
   play(name: TrackName) {
     this.wanted = name;
-    if (this.ctx) this.switchTo(name);
+    if (this.ctx) this.switchTo(this.song);
+  }
+
+  /** Landschaft des aktuellen Lochs: bestimmt das Stück im Spiel */
+  setLandscape(id: string) {
+    this.landscape = hasSong(id) ? id : 'meadow';
+    this.play(this.wanted);
+  }
+
+  private get song() {
+    return this.wanted === 'game' ? this.landscape : this.wanted;
   }
 
   private start() {
@@ -88,7 +58,7 @@ class Music {
     if (!ctx || this.ctx) return;
     this.ctx = ctx;
     this.out = ctx.createGain();
-    this.out.gain.value = this.volume * 0.5;
+    this.out.gain.value = this.muted ? 0 : this.volume * 0.5;
     // etwas Hall über eine einfache Echo-Schleife
     const delay = ctx.createDelay();
     delay.delayTime.value = 0.32;
@@ -100,11 +70,11 @@ class Music {
     this.out.connect(delay);
     delay.connect(fb).connect(delay);
     delay.connect(wet).connect(ctx.destination);
-    this.switchTo(this.wanted);
+    this.switchTo(this.song);
     this.timer = window.setInterval(() => this.schedule(), 25);
   }
 
-  private switchTo(name: TrackName) {
+  private switchTo(name: SongName | 'none') {
     const ctx = this.ctx!;
     if (name === this.current) return;
     if (this.trackGain) {
@@ -127,7 +97,7 @@ class Music {
   private schedule() {
     const ctx = this.ctx;
     if (!ctx || !this.trackGain || this.current === 'none' || ctx.state !== 'running') return;
-    const song = SONGS[this.current];
+    const song: Song = SONGS[this.current];
     const sixteenth = 60 / song.bpm / 4;
     // nicht nachholen, wenn der Tab lange im Hintergrund war
     if (this.nextTime < ctx.currentTime - 0.2) this.nextTime = ctx.currentTime + 0.05;
@@ -144,51 +114,87 @@ class Music {
     const bar = Math.floor(step / 16) % song.chords.length;
     const pos = step % 16;
     const chord = song.chords[bar];
-    if (song.pad && pos === 0) for (const n of chord) pad(ctx, out, t, midi(n + 12), len * 16);
-    if (song.bass) {
-      const pattern = song.drums === 'groove' ? [0, 6, 8, 11, 14] : [0, 8];
-      if (pattern.includes(pos)) bass(ctx, out, t, midi(chord[0] - 12 + (pos === 11 ? 7 : 0)), len * (song.drums === 'groove' ? 1.6 : 6));
+    // wiegender Rhythmus: jedes zweite Achtel etwas später
+    if (song.swing && pos % 4 === 2) t += len * song.swing * 2;
+    if (song.pad && pos === 0) for (const n of chord) pad(ctx, out, t, midi(n + 12), len * 16, song.pad);
+    if (song.bass.at.includes(pos)) {
+      // kurz vor Taktende die Quinte
+      const low = song.classic || chord[0] > 45 ? chord[0] - 12 : chord[0];
+      bass(ctx, out, t, midi(low + (pos === 11 ? 7 : 0)), len * song.bass.len);
     }
-    if (song.drums === 'groove') {
-      if (pos === 0 || pos === 8) kick(ctx, out, t);
-      if (pos === 4 || pos === 12) snare(ctx, out, t);
-      if (pos % 2 === 0) hat(ctx, out, t, pos % 4 === 2 ? 0.07 : 0.035);
-    } else {
-      if (pos === 0) kick(ctx, out, t, 0.35);
-      if (pos % 4 === 2) hat(ctx, out, t, 0.025);
+    drums(ctx, out, t, song.drums, pos);
+    // Begleitung
+    const comp = song.comp;
+    if (comp?.at.includes(pos)) {
+      const play = LEADS[comp.by];
+      if (comp.roll) play(ctx, out, t, midi(chord[comp.at.indexOf(pos) % 4] + 12), comp.gain);
+      else for (const n of chord.slice(1)) play(ctx, out, t, midi(n + 12), comp.gain);
     }
-    // Akkord-Begleitung (Arpeggio)
-    if (song.lead === 'bell' && pos % 2 === 0) bell(ctx, out, t, midi(chord[(pos / 2) % 4] + 12), 0.05);
-    if (song.lead === 'marimba' && (pos === 2 || pos === 10)) for (const n of chord.slice(1)) marimba(ctx, out, t, midi(n + 12), 0.04);
-    // Melodie
+    // Melodie, macht in jedem vierten Durchgang Pause
     const m = this.melody[step % this.melody.length];
-    if (m !== null && m !== undefined) {
-      if (song.lead === 'bell') bell(ctx, out, t, midi(m), 0.07);
-      else marimba(ctx, out, t, midi(m), 0.11);
-    }
+    if (m === null || m === undefined || (!song.classic && Math.floor(step / this.melody.length) % 4 === 3)) return;
+    LEADS[song.lead](ctx, out, t, midi(m), song.leadGain);
   }
 }
 
 /** Wiederkehrende Melodie aus der Pentatonik, passend zu den Akkorden */
 function makeMelody(song: Song) {
+  if (!song.classic) return makeTune(song);
   let seed = song.seed;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const bars = song.chords.length;
   const notes: (number | null)[] = [];
-  const density = song.lead === 'bell' ? 0.28 : 0.45;
+  const density = song.density;
   for (let b = 0; b < bars; b++) {
     for (let i = 0; i < 16; i++) {
       const strong = i % 4 === 0;
       if (rnd() < (strong ? density + 0.25 : density * 0.6)) {
-        const deg = PENTA[Math.floor(rnd() * PENTA.length)];
+        const deg = song.scale[Math.floor(rnd() * song.scale.length)];
         // C-Dur-Pentatonik passt über alle Akkorde beider Stücke
-        notes.push(72 + deg - (rnd() < 0.3 ? 12 : 0));
+        notes.push(song.root + deg - (rnd() < 0.3 ? 12 : 0));
       } else notes.push(null);
     }
   }
   // zweite Hälfte wiederholt die erste leicht abgewandelt → klingt nach einem Lied
   const half = Math.floor(notes.length / 2);
   if (bars >= 8) for (let i = 0; i < half; i++) if (rnd() < 0.7) notes[half + i] = notes[i];
+  return notes;
+}
+
+/**
+ * Melodie aus kleinen Motiven: Sie wandert in Schritten durch die Tonleiter, trifft auf betonten Zeiten
+ * einen Akkordton und wiederholt den Rhythmus der ersten beiden Takte. Dadurch bleibt sie im Ohr.
+ */
+function makeTune(song: Song) {
+  let seed = song.seed;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 5; i++) rnd();
+  const steps: number[] = [];
+  for (let o = -1; o <= 1; o++) for (const d of song.scale) steps.push(song.root + o * 12 + d);
+  const mid = song.scale.length;
+  const rhythms = [0, 1].map(() => Array.from({ length: 8 }, (_, i) => rnd() < (i === 0 ? 0.95 : i % 2 ? song.density * 0.75 : song.density + 0.25)));
+  const notes: (number | null)[] = [];
+  let at = mid + 2;
+  song.chords.forEach((chord, bar) => {
+    const last = bar % 4 === 3;
+    for (let i = 0; i < 8; i++) {
+      // vierter Takt endet mit langem Ton
+      if (!rhythms[bar % 2][i] || (last && i > 4)) {
+        notes.push(null, null);
+        continue;
+      }
+      const jump = rnd();
+      at += jump < 0.4 ? 1 : jump < 0.8 ? -1 : jump < 0.9 ? 2 : -2;
+      // zurück zur Mitte, wenn es zu hoch oder tief wird
+      if (at > mid + song.scale.length) at -= 3;
+      if (at < mid - 2) at += 3;
+      if (i % 4 === 0) {
+        const fits = (k: number) => chord.some((n) => (steps[k] - n) % 12 === 0);
+        at = [0, 1, -1, 2, -2].map((d) => at + d).find((k) => steps[k] !== undefined && fits(k)) ?? at;
+      }
+      notes.push(steps[at], null);
+    }
+  });
   return notes;
 }
 
@@ -213,10 +219,10 @@ function osc(ctx: AudioContext, type: OscillatorType, f: number, t: number, dur:
   o.stop(t + dur + 0.05);
 }
 
-function pad(ctx: AudioContext, out: AudioNode, t: number, f: number, dur: number) {
+function pad(ctx: AudioContext, out: AudioNode, t: number, f: number, dur: number, peak: number) {
   const g = ctx.createGain();
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.linearRampToValueAtTime(0.035, t + dur * 0.3);
+  g.gain.linearRampToValueAtTime(peak, t + dur * 0.3);
   g.gain.linearRampToValueAtTime(0.0001, t + dur);
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
@@ -248,6 +254,69 @@ function marimba(ctx: AudioContext, out: AudioNode, t: number, f: number, peak: 
   const g2 = envGain(ctx, out, t, peak * 0.4, 0.002, 0.08);
   osc(ctx, 'sine', f * 4, t, 0.1, g2);
 }
+
+/** Gezupfte Saite (Gitarre, Koto) */
+function pluck(ctx: AudioContext, out: AudioNode, t: number, f: number, peak: number) {
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(Math.min(9000, f * 9), t);
+  lp.frequency.exponentialRampToValueAtTime(f * 1.5, t + 0.35);
+  lp.connect(envGain(ctx, out, t, peak, 0.003, 0.9));
+  osc(ctx, 'sawtooth', f, t, 0.95, lp);
+  osc(ctx, 'triangle', f, t, 0.95, lp, 5);
+}
+
+/** Flöte mit leichtem Vibrato und etwas Atem */
+function flute(ctx: AudioContext, out: AudioNode, t: number, f: number, peak: number) {
+  const g = envGain(ctx, out, t, peak, 0.07, 0.6);
+  const o = ctx.createOscillator();
+  o.type = 'triangle';
+  o.frequency.value = f;
+  const vib = ctx.createOscillator(), depth = ctx.createGain();
+  vib.frequency.value = 5.2;
+  depth.gain.setValueAtTime(0, t);
+  depth.gain.linearRampToValueAtTime(f * 0.009, t + 0.3);
+  vib.connect(depth).connect(o.frequency);
+  o.connect(g);
+  for (const x of [o, vib]) {
+    x.start(t);
+    x.stop(t + 0.75);
+  }
+  const air = noiseSrc(ctx), bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = f * 2;
+  bp.Q.value = 2;
+  air.connect(bp).connect(envGain(ctx, out, t, peak * 0.25, 0.03, 0.2));
+  air.start(t);
+  air.stop(t + 0.3);
+}
+
+/** Steeldrum: Grundton mit singenden Obertönen */
+function steel(ctx: AudioContext, out: AudioNode, t: number, f: number, peak: number) {
+  osc(ctx, 'sine', f, t, 0.7, envGain(ctx, out, t, peak, 0.004, 0.6), 4);
+  osc(ctx, 'sine', f * 2.005, t, 0.5, envGain(ctx, out, t, peak * 0.55, 0.025, 0.4));
+  osc(ctx, 'sine', f * 3.02, t, 0.2, envGain(ctx, out, t, peak * 0.2, 0.003, 0.14));
+}
+
+/** Akkordeon, Schalmei */
+function reed(ctx: AudioContext, out: AudioNode, t: number, f: number, peak: number) {
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = Math.min(3200, f * 4);
+  lp.connect(envGain(ctx, out, t, peak, 0.03, 0.42));
+  osc(ctx, 'square', f, t, 0.5, lp, -6);
+  osc(ctx, 'sawtooth', f, t, 0.5, lp, 7);
+}
+
+/** Glasharfe: langsam anschwellend */
+function glass(ctx: AudioContext, out: AudioNode, t: number, f: number, peak: number) {
+  const g = envGain(ctx, out, t, peak, 0.09, 1.5);
+  osc(ctx, 'sine', f, t, 1.6, g, -5);
+  osc(ctx, 'sine', f, t, 1.6, g, 6);
+  osc(ctx, 'sine', f * 2, t, 0.8, envGain(ctx, out, t, peak * 0.2, 0.05, 0.7));
+}
+
+const LEADS: Record<Lead, (ctx: AudioContext, out: AudioNode, t: number, f: number, peak: number) => void> = { bell, marimba, pluck, flute, steel, reed, glass };
 
 let noiseBuf: AudioBuffer | null = null;
 function noiseSrc(ctx: AudioContext) {
@@ -290,6 +359,56 @@ function hat(ctx: AudioContext, out: AudioNode, t: number, peak: number) {
   s.connect(hp).connect(envGain(ctx, out, t, peak, 0.001, 0.04));
   s.start(t);
   s.stop(t + 0.06);
+}
+
+/** Trommel mit fallender Tonhöhe (Bongo, Taiko, Hufe) */
+function drum(ctx: AudioContext, out: AudioNode, t: number, f: number, peak: number, len: number) {
+  const o = ctx.createOscillator();
+  o.frequency.setValueAtTime(f, t);
+  o.frequency.exponentialRampToValueAtTime(f * 0.62, t + len);
+  o.connect(envGain(ctx, out, t, peak, 0.002, len));
+  o.start(t);
+  o.stop(t + len + 0.1);
+}
+
+function drums(ctx: AudioContext, out: AudioNode, t: number, kind: Song['drums'], pos: number) {
+  switch (kind) {
+    case 'groove':
+      if (pos === 0 || pos === 8) kick(ctx, out, t);
+      if (pos === 4 || pos === 12) snare(ctx, out, t);
+      if (pos % 2 === 0) hat(ctx, out, t, pos % 4 === 2 ? 0.07 : 0.035);
+      break;
+    case 'soft':
+      if (pos === 0) kick(ctx, out, t, 0.35);
+      if (pos % 4 === 2) hat(ctx, out, t, 0.025);
+      break;
+    case 'shaker':
+      if (pos === 0 || pos === 10) kick(ctx, out, t, 0.3);
+      if (pos % 2 === 0) hat(ctx, out, t, pos % 4 === 0 ? 0.045 : 0.025);
+      break;
+    case 'sleigh':
+      if (pos === 0 || pos === 8) kick(ctx, out, t, 0.28);
+      // Schellen: mehrere hohe Töne kurz hintereinander
+      if (pos % 4 === 0) for (const f of [5200, 6700, 8100]) osc(ctx, 'sine', f, t, 0.1, envGain(ctx, out, t, 0.012, 0.003, 0.1));
+      if (pos % 4 === 0) hat(ctx, out, t, 0.04);
+      break;
+    case 'bongo':
+      if (pos === 0 || pos === 8) kick(ctx, out, t, 0.36);
+      if ([3, 6, 11].includes(pos)) drum(ctx, out, t, 330, 0.16, 0.12);
+      if ([4, 12, 14].includes(pos)) drum(ctx, out, t, 220, 0.2, 0.16);
+      if (pos % 2 === 0) hat(ctx, out, t, 0.028);
+      break;
+    case 'trot':
+      // Hufschlag: klack-klack-klack
+      if (pos % 4 === 0) drum(ctx, out, t, 520, 0.12, 0.05);
+      if (pos % 4 === 2 || pos % 4 === 3) drum(ctx, out, t, 700, 0.07, 0.04);
+      if (pos === 0) kick(ctx, out, t, 0.3);
+      break;
+    case 'taiko':
+      if ([0, 6, 12].includes(pos)) drum(ctx, out, t, 96, 0.42, 0.34);
+      if ([3, 9, 14, 15].includes(pos)) drum(ctx, out, t, 170, 0.14, 0.14);
+      break;
+  }
 }
 
 export const music = new Music();

@@ -1,5 +1,6 @@
 // Kleine Grafik-Effekte: Explosion (Mine/Bombe), Raketen-Rauch, Ölspur.
 import * as THREE from 'three';
+import { Spray } from './spray';
 
 interface Particle {
   obj: THREE.Mesh;
@@ -21,8 +22,14 @@ const discGeo = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
 
 export class Effects {
   group = new THREE.Group();
+  /** Spritzer und Staub je nach Untergrund */
+  spray = new Spray();
   private parts: Particle[] = [];
   private decals: { obj: THREE.Mesh; life: number }[] = [];
+
+  constructor() {
+    this.group.add(this.spray.group);
+  }
 
   private add(p: Particle) {
     this.parts.push(p);
@@ -97,18 +104,6 @@ export class Effects {
     }
   }
 
-  /** Staubwolke (Landung, kräftiger Schlag) */
-  dust(pos: THREE.Vector3, amount = 1) {
-    const n = Math.round(6 * amount);
-    for (let i = 0; i < n; i++) {
-      const m = new THREE.Mesh(puffGeo, new THREE.MeshLambertMaterial({ color: 0xe8dcc0, transparent: true, opacity: 0.7, depthWrite: false, flatShading: true }));
-      m.position.copy(pos);
-      m.scale.setScalar(0.04);
-      const a = (i / n) * Math.PI * 2;
-      this.add({ obj: m, vel: new THREE.Vector3(Math.cos(a) * 0.9, 0.25, Math.sin(a) * 0.9), life: 0, max: 0.5, grow: 0.25, gravity: 0, fade: true });
-    }
-  }
-
   /** Grasschnipsel und Ring beim Schlag */
   hit(pos: THREE.Vector3, dir: THREE.Vector3, power: number) {
     const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false }));
@@ -167,6 +162,7 @@ export class Effects {
   }
 
   clear() {
+    this.spray.clear();
     for (const p of this.parts) {
       this.group.remove(p.obj);
       (p.obj.material as THREE.Material).dispose();
@@ -176,6 +172,7 @@ export class Effects {
   }
 
   update(dt: number) {
+    this.spray.update(dt);
     for (let i = this.parts.length - 1; i >= 0; i--) {
       const p = this.parts[i];
       p.life += dt;

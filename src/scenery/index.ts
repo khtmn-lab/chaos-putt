@@ -3,8 +3,10 @@
 import * as THREE from 'three';
 import { GROUND_Y, type BuiltHole } from '../course/build';
 import type { HoleDef } from '../course/types';
+import { buildAnimals, type Live, type World } from './animals';
 import { hash, mulberry } from './geo';
 import { landmark } from './landmarks';
+import { buildPeople, type People } from './people';
 import { prop, type PropKind } from './plants';
 import type { SceneryPick, Theme } from './themes';
 
@@ -133,13 +135,36 @@ function caustics(m: THREE.Material) {
   m.customProgramCacheKey = () => 'caustics';
 }
 
+/** Schild am Abschlag: neben der Bahn, ein Stück vor dem Ball und gut im Bild */
+function signSpot(def: HoleDef, world: World): Scenery['sign'] {
+  const [sx, , sz] = def.start;
+  const yaw = def.startYaw ?? Math.atan2(sx - def.cup[0], sz - def.cup[2]);
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  for (const ahead of [3, 2.2, 3.8, 1.4, 0.4])
+    for (let side = 1; side < 5.5; side += 0.2)
+      for (const s of [-1, 1]) {
+        const x = sx + fx * ahead - fz * side * s, z = sz + fz * ahead + fx * side * s;
+        if (world.clearance(x, z) < 0.35 || world.clearance(x - fz * 0.7, z + fx * 0.7) < 0.1 || world.clearance(x + fz * 0.7, z - fx * 0.7) < 0.1) continue;
+        // schaut zur Kamera hinter dem Ball
+        return { x, y: world.ground(x, z), z, yaw: Math.atan2(sx - fx * 3 - x, sz - fz * 3 - z) };
+      }
+  return null;
+}
+
 /** Kantenlänge der Kacheln, in die Pflanzen aufgeteilt werden (nur sichtbare werden gezeichnet) */
 const TILE = 64;
 
 export interface Scenery {
   group: THREE.Group;
   terrain: THREE.Mesh;
-  update: (t: number) => void;
+  /** ball = eigener Ball, dem das Publikum nachschaut */
+  update: (t: number, ball?: THREE.Vector3) => void;
+  /** Publikum am Grün (nicht im Editor) */
+  people: People | null;
+  /** Platz für das Schild am Abschlag, y = Boden */
+  sign: { x: number; y: number; z: number; yaw: number } | null;
+  /** Liegt hier ein Teich, das Meer oder Lava? y = Oberfläche */
+  liquidAt: (x: number, z: number) => { kind: 'water' | 'lava'; y: number } | null;
   dispose: () => void;
 }
 
@@ -258,7 +283,38 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     return null;
   };
 
+  // Schild, Publikum und Tiere: zuerst Platz sichern, dann wächst der Rest darum herum
+  let sign: Scenery['sign'] = null;
+  let people: People | null = null;
+  const alive: Live[] = [];
+  const ponds: { x: number; z: number; r: number; y: number }[] = [];
+  /** Auslauf der Tiere: hier stehen keine Bäume und Büsche */
+  const meadows: Spot[] = [];
+  const roomy = (x: number, z: number, r: number) => isFree(x, z, r) && meadows.every((t) => Math.hypot(t.x - x, t.z - z) > t.r + r * 0.4);
+  const world: World = {
+    find: (r, minD, maxD, space) => {
+      for (let i = 0; i < 60; i++) {
+        const s = spots[Math.floor(r() * spots.length)];
+        const a = r() * Math.PI * 2, l = s.r + minD + r() * (maxD - minD);
+        const x = s.x + Math.cos(a) * l, z = s.z + Math.sin(a) * l, d = clearance(x, z);
+        if (d >= minD && d <= maxD && isFree(x, z, space)) return { x, z };
+      }
+      return null;
+    },
+    ground: (x, z) => heightAt(x, z, clearance(x, z)) - 0.02,
+    clearance,
+    reserve: (x, z, r) => void meadows.push({ x, z, r }),
+    material: MAT.still,
+    single: MAT.single,
+    glow: MAT.glow,
+  };
+
   if (!light) {
+    sign = signSpot(def, world);
+    if (sign) taken.push({ x: sign.x, z: sign.z, r: 1 });
+    people = buildPeople(theme.id, seed, def.cup, def.start, { ...world, reserve: (x, z, r) => void taken.push({ x, z, r }) });
+    alive.push(people);
+
     const placeLandmark = (kind: Parameters<typeof landmark>[0], minD: number, maxD: number, y?: number) => {
       const lm = landmark(kind);
       const s = findSpot(minD, maxD, lm.r);
@@ -312,6 +368,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
       }
       const water = new THREE.Mesh(g, pond.glow ? lavaMat(pond.water) : waterMat(pond.water, 1));
       water.position.set(s.x, y + 0.05, s.z);
+      ponds.push({ x: s.x, z: s.z, r: r * 0.95, y: y + 0.05 });
       water.receiveShadow = true;
       group.add(water);
       const palms = pond.rim === 'palm';
@@ -344,6 +401,12 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
       taken.push({ ...s, r: 1.3 });
       put(theme.wayside[Math.floor(rand() * theme.wayside.length)], s.x, s.z, s.d, 0.95 + rand() * 0.15, rand, s.yaw + (rand() - 0.5) * 0.3);
     }
+    alive.push(buildAnimals(theme.id, seed, world));
+  }
+
+  for (const a of alive) {
+    group.add(a.group);
+    owned.push(a);
   }
 
   // Schwärme kreisen neben der Bahn, nie darüber
@@ -409,12 +472,12 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     if (d < 4.6) return;
     const [dense, sparse] = theme.forest;
     const p = (sparse + (dense - sparse) * woods(x, z)) * smooth(d, 3, 9) * (1 - 0.45 * smooth(d, 45, 90));
-    if (r() > p || !isFree(x, z, 1.1) || !dry(heightAt(x, z, d))) return;
+    if (r() > p || !roomy(x, z, 1.1) || !dry(heightAt(x, z, d))) return;
     put(choose(theme.trees, r), x, z, d, ((d < 9 ? 0.7 : 0.85) + r() * 0.5) * (theme.treeScale ?? 1), r);
   });
   // Unterholz
   scatter(2.3, 2, light ? 20 : 45, (x, z, d, r) => {
-    if (d < 1.6 || r() > 0.34 * thin * (1 - 0.6 * smooth(d, 14, 40)) || !isFree(x, z, 0.7) || !dry(heightAt(x, z, d))) return;
+    if (d < 1.6 || r() > 0.34 * thin * (1 - 0.6 * smooth(d, 14, 40)) || !roomy(x, z, 0.7) || !dry(heightAt(x, z, d))) return;
     put(choose(theme.under, r), x, z, d, 0.65 + r() * 0.65, r);
   });
   if (!light) {
@@ -448,7 +511,16 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   return {
     group,
     terrain,
-    update: (t) => {
+    people,
+    sign,
+    liquidAt: (x, z) => {
+      const p = ponds.find((o) => Math.hypot(o.x - x, o.z - z) < o.r);
+      if (p) return { kind: theme.pond?.glow ? 'lava' : 'water', y: p.y };
+      return isIsland && heightAt(x, z, clearance(x, z)) < GROUND_Y + SEA ? { kind: 'water', y: GROUND_Y + SEA } : null;
+    },
+    update: (t, ball) => {
+      if (ball) people?.watch(ball);
+      for (const a of alive) a.update(t % 10000);
       wind.value = t % 10000;
       for (const s of spins) s.o.rotation.z = -(t * s.speed) % (Math.PI * 2);
       for (const f of swim) f(wind.value);
