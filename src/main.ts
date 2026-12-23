@@ -12,7 +12,7 @@ import './style.css';
 import { CAMPAIGNS, COURSES, mixRound, isBonusId, DEFAULT_COURSE, getCourse, hasCourse, hardId, isCampaignId, isCustomId, isHardId, type CourseDef, type HoleSource } from './course';
 import { fillCampaignSelect, isHardOpen, openCampaign, saveCampaignHole, savePracticeHole } from './campaign';
 import { foundBalls, saveFound } from './hidden';
-import { canPractice, renderPractice } from './practice';
+import { bestScores, canPractice, renderPractice } from './practice';
 import { getAccount, onAccount, playedWith } from './account/api';
 import { localBest, progressChanged, saveBest } from './account/sync';
 import { initAccount, isRanked, Records } from './account/ui';
@@ -76,6 +76,7 @@ import { notify } from './online/notice';
 import { Practice } from './online/practice';
 import { Roster } from './online/roster';
 import { Playoff } from './online/playoff';
+import { submitTape, watchTapes } from './referee/submit';
 import { myId, rememberKick, savedAt, savedRoom, saveRoom, wasKicked, type SavedRoom } from './online/session';
 import { RoomSync, type Snapshot } from './online/snapshot';
 import { BUILD, watchVersion } from './online/version';
@@ -832,6 +833,7 @@ if (import.meta.env.PROD) {
   watchCrashes(() => (inGame ? `${course.id} · ${course.party ? 'Runde' : 'Loch'} ${sourceOf().hole + 1}${phase === 'build' ? ' (Bauen)' : ''}${room ? ' · online' : ''}` : ''));
   watchUsage(sendUsage);
 }
+watchTapes();
 initAccount({
   name: () => nameInput.value.trim(),
   done: (name) => {
@@ -1936,6 +1938,7 @@ function holeDone(strokes: number, how: 'cup' | 'max' | 'time' = 'cup') {
     else saveCampaignHole(from.course, from.hole, myRecord(), !room);
   } else if (ranked) saveBest(from.course, from.hole, myRecord()[holeIndex]);
   else if (!testing && !extra && hasCourseRecords(course)) saveCourseBest(course, holeIndex, myRecord()[holeIndex]);
+  if (ranked && how === 'cup') submitTape(from.course, from.hole, strokes, bestScores(from.course)[from.hole], game.tape.take());
   if (!testing) lifetime.hole(strokes, par, how === 'cup', game.themeId, holeMax(), ranked ? holeKey(from.course, from.hole) : undefined);
   const isRecord = how === 'cup' && !testing && !extra && beatsRecord(from.course, from.hole, strokes);
   showHoleInfo();

@@ -14,6 +14,8 @@ export interface FriendScore {
   name: string;
   best: (number | null)[];
   total: number | null;
+  /** Eigene Löcher, die der Server noch nicht nachgerechnet hat */
+  open: number[];
 }
 
 let account: Account | null = null;
@@ -119,17 +121,18 @@ export async function listFriends(): Promise<Account[] | null> {
 /** Eigene Ergebnisse und die der Freunde auf einem Kurs, null = nicht angemeldet oder keine Verbindung */
 export async function friendScores(course: string): Promise<FriendScore[] | null> {
   if (!supabase || !account) return null;
-  if (course.startsWith('custom:')) return (await courseScores(course, account.id))?.map((s) => ({ ...s, total: null })) ?? null;
+  if (course.startsWith('custom:')) return (await courseScores(course, account.id))?.map((s) => ({ ...s, total: null, open: [] })) ?? null;
   const { data, error } = await supabase.rpc('friend_scores', { p_course: course });
   if (error) {
     console.warn('Bestenliste:', error.message);
     return null;
   }
-  return (data as { id: string; name: string; best: unknown; total: unknown }[]).map((r) => ({
+  return (data as { id: string; name: string; best: unknown; total: unknown; open?: unknown }[]).map((r) => ({
     id: r.id,
     name: r.name,
     best: mergeBest(r.best, null),
     total: typeof r.total === 'number' && r.total > 0 && r.total < 1000 ? r.total : null,
+    open: Array.isArray(r.open) ? r.open.filter(Number.isInteger) : [],
   }));
 }
 

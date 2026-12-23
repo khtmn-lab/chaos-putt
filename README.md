@@ -141,6 +141,15 @@ Zu sehen ist beides im Spiel unter **Profil → Technik**, aber nur für Account
 insert into private.admins select id from public.profiles where name_key = 'name';
 ```
 
+## Rekorde nachspielen
+
+Freunde sehen in der Bestenliste nur Ergebnisse, die der Server nachgerechnet hat (Migration `20261223220000_checked_scores.sql`, Edge Function `referee`).
+
+- `src/referee/tape.ts` zeichnet auf, wo und wie schnell jeder Schlag beginnt. Weil die Physik in festen Takten läuft, ergibt das immer denselben Weg. Was der Zufall oder ein Mitspieler am Ball ändert, muss die Aufzeichnung kennen: Neue Effekte mit `Math.random()` brauchen in `game.ts` direkt danach `this.tape.mark()` und in `judge.ts` (`kick`) eine Regel, wie stark der Stoß sein darf.
+- `src/referee/submit.ts` schickt neue Bestwerte an die Function, auch später, falls gerade keine Verbindung oder kein Account da ist.
+- `src/referee/judge.ts` rechnet nach. `npm run build` baut daraus `dist/referee.js` (das Spiel ohne Bild und Ton). Die Function lädt die Datei von GitHub Pages, passt also nach jedem Update von selbst zur Physik.
+- Wer von einem Mitspieler angerempelt wurde, bekommt für dieses Loch keinen geprüften Rekord. Geteilte Strecken und das Profil eines Freundes werden nicht geprüft.
+
 ## Aufbau
 
 - `src/course/` – alles rund um Bahnen:

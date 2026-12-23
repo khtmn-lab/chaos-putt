@@ -9,6 +9,7 @@ body.signed-in .signed-out, body:not(.signed-in) .signed-in { display: none !imp
 .records-table .record { width: 40%; }
 .records-table .record b { display: inline-block; min-width: 1.6em; color: var(--accent-2); font-size: 1.05rem; }
 .records-table .mine { color: var(--accent-2); }
+.records-table .open { opacity: 0.5; }
 .records-table .sum td { font-weight: 800; }
 .friend-form { display: flex; gap: 10px; }
 #records .mode-select, #records-login { background: var(--panel); }
