@@ -23,8 +23,9 @@
 .campaign-dots i { width: 10px; height: 10px; border-radius: 50%; background: rgba(255, 255, 255, 0.25); }
 .campaign-dots i.done { background: #fff; }
 .campaign-dots i.gold { background: #f3c64f; }
-.campaign-restart { position: absolute; right: 10px; bottom: 10px; padding: 5px 12px; border-radius: 10px; font-weight: 800; background: rgba(16, 32, 25, 0.85); border: 1px solid var(--line); }
-.campaign-restart:hover { background: #24412f; }
+.campaign-actions { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 6px; }
+.campaign-actions button { padding: 5px 10px; border-radius: 10px; font-weight: 800; background: rgba(16, 32, 25, 0.85); border: 1px solid var(--line); }
+.campaign-actions button:hover { background: #24412f; }
 
 /* Medaillen: Münzen mit Fahne */
 .medal { flex: none; }

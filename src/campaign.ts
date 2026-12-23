@@ -37,6 +37,24 @@ export function campaignProgress(id: string): Progress {
   };
 }
 
+function saveAll(all: Record<string, Progress>) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(all));
+  } catch {
+    // Speicher voll oder gesperrt: dann eben ohne Fortschritt
+  }
+  progressChanged();
+}
+
+/** Beim Üben zählt nur das beste Ergebnis des Lochs, die angefangene Runde bleibt, wie sie ist */
+export function savePracticeHole(id: string, hole: number, strokes: number) {
+  const all = loadAll();
+  const p = campaignProgress(id);
+  p.best[hole] = Math.min(p.best[hole] ?? Infinity, strokes);
+  all[id] = p;
+  saveAll(all);
+}
+
 /** Ergebnis eines Lochs merken. played = alle bisherigen Löcher dieser Runde, solo = kann später fortgesetzt werden */
 export function saveCampaignHole(id: string, hole: number, played: number[], solo: boolean) {
   const all = loadAll();
@@ -46,12 +64,7 @@ export function saveCampaignHole(id: string, hole: number, played: number[], sol
   if (done.length === 9) p.total = Math.min(p.total ?? Infinity, done.reduce((a, b) => a + b, 0));
   if (solo) p.run = done.length < 9 ? done : undefined;
   all[id] = p;
-  try {
-    localStorage.setItem(KEY, JSON.stringify(all));
-  } catch {
-    // Speicher voll oder gesperrt: dann eben ohne Fortschritt
-  }
-  progressChanged();
+  saveAll(all);
 }
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -74,15 +87,19 @@ function card(c: CourseDef): string {
       <span class="campaign-dots" role="img" aria-label="${p.best.filter((b) => b != null).length} von 9 Löchern gespielt">${dots}</span>
     </button>
     ${medal ? `<span class="campaign-medal">${medalIcon(medal)}</span>` : ''}
-    ${p.run ? `<button class="campaign-restart" data-restart="${c.id}" aria-label="${c.name} neu starten">Neu</button>` : ''}
+    <span class="campaign-actions">
+    ${p.best.some((b) => b != null) ? `<button data-practice="${c.id}" aria-label="${c.name} üben">Üben</button>` : ''}
+    ${p.run ? `<button data-restart="${c.id}" aria-label="${c.name} neu starten">Neu</button>` : ''}
+    </span>
   </li>`;
 }
 
 /** Karten in die Liste zeichnen. play bekommt die Schläge der schon gespielten Löcher. */
-export function renderCampaigns(list: HTMLElement, play: (id: string, run: number[]) => void) {
+export function renderCampaigns(list: HTMLElement, play: (id: string, run: number[]) => void, practice: (id: string) => void) {
   list.innerHTML = CAMPAIGNS.map(card).join('');
   list.querySelectorAll<HTMLElement>('[data-id]').forEach((b) => (b.onclick = () => play(b.dataset.id!, campaignProgress(b.dataset.id!).run ?? [])));
   list.querySelectorAll<HTMLElement>('[data-restart]').forEach((b) => (b.onclick = () => play(b.dataset.restart!, [])));
+  list.querySelectorAll<HTMLElement>('[data-practice]').forEach((b) => (b.onclick = () => practice(b.dataset.practice!)));
 }
 
 export function fillCampaignSelect(select: HTMLSelectElement) {
