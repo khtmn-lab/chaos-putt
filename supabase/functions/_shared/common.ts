@@ -1,4 +1,4 @@
-// Gemeinsame Teile der Functions signup und account
+// Gemeinsame Teile der Functions signup, account und referee
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 
 const MIN_PASSWORD = 8;
@@ -43,7 +43,7 @@ export const serviceClient = () => createClient(Deno.env.get('SUPABASE_URL')!, D
 export const publicClient = () => createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
 
 /** Prüft Herkunft, Methode und Größe und liest das JSON. Ist response gesetzt, ist die Anfrage damit beantwortet. */
-export async function open(req: Request) {
+export async function open(req: Request, maxBody = MAX_BODY) {
   const origin = req.headers.get('origin') ?? '';
   const headers = {
     'Access-Control-Allow-Origin': ORIGINS.includes(origin) ? origin : ORIGINS[0],
@@ -59,9 +59,9 @@ export async function open(req: Request) {
   if (req.method === 'OPTIONS') return stop(new Response('ok', { headers }));
   if (req.method !== 'POST') return stop(reply(405, { error: 'failed' }));
   if (origin && !ORIGINS.includes(origin)) return stop(reply(403, { error: 'failed' }));
-  if (!(Number(req.headers.get('content-length') ?? 0) <= MAX_BODY)) return stop(reply(413, { error: 'failed' }));
+  if (!(Number(req.headers.get('content-length') ?? 0) <= maxBody)) return stop(reply(413, { error: 'failed' }));
   const text = await req.text();
-  if (text.length > MAX_BODY) return stop(reply(413, { error: 'failed' }));
+  if (text.length > maxBody) return stop(reply(413, { error: 'failed' }));
   try {
     const body = JSON.parse(text);
     if (body && typeof body === 'object') return { body: body as Record<string, unknown>, reply, response: null };

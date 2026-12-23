@@ -19,6 +19,8 @@ import { SURFACES, type Surface } from './course/surfaces';
 import { longRoute, type Route } from './course/route';
 import { NameTags } from './nametags';
 import { itemModel, itemThumb } from './item-thumbs';
+import { BallBroadphase } from './broadphase';
+import { Recorder, roundClock } from './referee/tape';
 import { Preload, type Ready } from './preload';
 import { SlowMo } from './slowmo';
 import { GhostMotion } from './online/motion';
@@ -545,6 +547,7 @@ export class Game {
       angularDamping: 0.5,
     });
     this.world.addBody(this.ball);
+    this.world.broadphase = new BallBroadphase(this.ball, BALL_R);
     // Bandenklang bei jedem Aufprall (auch wenn er in einem frühen Teilschritt passiert)
     this.ball.addEventListener('collide', (e: { body: CANNON.Body; contact: CANNON.ContactEquation }) => {
       const item = this.itemOfBody.get(e.body);
@@ -1058,6 +1061,7 @@ export class Game {
 
   /** Im laufenden Loch von hier weiterspielen (nach loadHole), auf Wunsch mit Blick zum Loch */
   resume(p: Vec3, strokes: number, faceCup = false) {
+    this.tape.drop();
     this.strokes = strokes;
     this.sunk = false;
     this.inCup = false;
@@ -1263,6 +1267,7 @@ export class Game {
     this.slowmo.reset();
     this.tags.hide();
     this.route = longRoute(def, built.tracks);
+    this.tape.begin();
 
     // Ball auf den Start
     this.strokes = 0;
@@ -1401,6 +1406,8 @@ export class Game {
     this.rocketTimer = 0;
     this.airTime = 0;
     this.slowTime = 0;
+    this.reversals = 0;
+    this.lastDir = null;
     this.zonesIn.clear();
   }
 
@@ -1491,6 +1498,7 @@ export class Game {
       const push = BALL_R * 2 - d + 0.002;
       me.x += n.x * push;
       me.z += n.z * push;
+      this.tape.mark();
       this.moving = true;
       this.slowTime = 0;
       this.ev.onHit?.(id, [+(k * n.x).toFixed(3), 0, +(k * n.z).toFixed(3)]);
@@ -1850,6 +1858,7 @@ export class Game {
     this.slowTime = 0;
     this.reversals = 0;
     this.lastDir = null;
+    if (!sfx.silent) this.tape.shot(this.ball, this.shotFx);
     this.strokes++;
     this.ev.onStroke(this.strokes);
     this.endShot(false);
@@ -2176,6 +2185,8 @@ export class Game {
     if ((!this.moving || this.sunk) && this.drag === 'none') this.next.work();
   }
 
+  /** Aufzeichnung des Lochs, damit der Server einen Rekord nachrechnen kann */
+  readonly tape = new Recorder();
   /** Noch nicht gerechnete Zeit, immer kleiner als ein Takt */
   private physAcc = 0;
   /** Ball vor dem letzten Takt */
@@ -2211,7 +2222,10 @@ export class Game {
         break;
       }
       this.physAcc = Math.max(0, this.physAcc - TICK);
-      this.step(t - this.physAcc);
+      const at = roundClock(t - this.physAcc);
+      this.tape.before(this.ball, this.moving, this.movers.length ? at : null);
+      this.step(at);
+      this.tape.after(this.ball, this.moving);
     }
   }
 
@@ -2357,6 +2371,8 @@ export class Game {
         v.y = Math.max(0, v.y) + 2.5;
         this.moving = true;
         this.slowTime = 0;
+        this.reversals = 0;
+        this.lastDir = null;
         this.cancelCharge();
         this.fx.explode(ball, 0.35);
         this.rattle(ball, 0.6);
@@ -2386,6 +2402,7 @@ export class Game {
         const item = this.itemOfField(f);
         if (this.shield.blocks(item)) continue;
         this.touched(item);
+        this.tape.mark();
         const n = d.divideScalar(dist);
         const vn = v.x * n.x + v.y * n.y + v.z * n.z;
         if (vn < 0) {
@@ -2403,6 +2420,8 @@ export class Game {
         }
         this.moving = true;
         this.slowTime = 0;
+        this.reversals = 0;
+        this.lastDir = null;
       }
   }
 
@@ -2705,6 +2724,7 @@ export class Game {
       if (wet && !sfx.silent) this.wet.soak();
       if (this.angel) {
         this.angel = false;
+        this.tape.saved();
         this.emitPowerups();
         sfx.play('sparkle');
         this.ev.onFun?.('Schutzengel! Kein Strafschlag');
@@ -2850,7 +2870,10 @@ export class Game {
           caught();
           // ab in die Stratosphäre
           v.set((Math.random() - 0.5) * 1.5, 34, (Math.random() - 0.5) * 1.5);
+          this.tape.mark();
           kick();
+          this.reversals = 0;
+          this.lastDir = null;
           this.rocketTimer = 2.2;
           this.fx.explode(z.center.clone(), 1);
           this.rattle(z.center, 1);
@@ -2878,6 +2901,7 @@ export class Game {
         caught();
         const a = Math.random() * Math.PI * 2;
         v.set(Math.cos(a) * 4.5, 5, Math.sin(a) * 4.5);
+        this.tape.mark();
         kick();
         this.fx.explode(z.center.clone(), 0.6);
         this.rattle(z.center, 0.7);
@@ -2927,6 +2951,7 @@ export class Game {
           const sp = Math.max(2.5, hs * 1.4);
           v.x = (vx / hs) * sp;
           v.z = (vz / hs) * sp;
+          this.tape.mark();
           kick();
           sfx.play('slip');
           this.ev.onFun?.('Ausgerutscht!');
@@ -2967,6 +2992,7 @@ export class Game {
       v.y += 0.9 + Math.random() * 1.1;
       v.x += (Math.random() - 0.5) * 1.2;
       v.z += (Math.random() - 0.5) * 1.2;
+      this.tape.mark();
       sfx.play('boing', 0.25);
     }
     this.collideTanks();

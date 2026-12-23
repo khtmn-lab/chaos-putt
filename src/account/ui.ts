@@ -175,7 +175,7 @@ export class Records {
     const course = getCourse(id);
     const progress = isCampaignId(id) ? campaignProgress(id) : { best: id.startsWith('custom:') ? courseBest(id) : localBest(id), total: undefined };
     // Der eigene Stand im Browser ist immer der neueste
-    const me: FriendScore = { id: account?.id ?? '', name: account?.name ?? 'Du', best: progress.best, total: progress.total ?? null };
+    const me: FriendScore = { id: account?.id ?? '', name: account?.name ?? 'Du', best: progress.best, total: progress.total ?? null, open: scores?.find((s) => s.id === account?.id)?.open ?? [] };
     const all = [me, ...(scores ?? []).filter((s) => s.id !== me.id)];
 
     const body = $('records-rows');
@@ -192,7 +192,9 @@ export class Records {
     };
     records(all, course.holes.length).forEach((r, i) => {
       const h = course.holes[i];
-      row(`${i + 1}. ${h.name}`, h.par, me.best[i], r?.strokes ?? null, r?.holders ?? []);
+      const tr = row(`${i + 1}. ${h.name}`, h.par, me.best[i], r?.strokes ?? null, r?.holders ?? []);
+      // Freunde sehen das Ergebnis erst, wenn der Server es nachgerechnet hat
+      if (me.open.includes(i)) Object.assign(tr.cells[2], { className: 'open', title: 'Wird geprüft' });
     });
     if (isCampaignId(id)) {
       const total = Math.min(...all.map((s) => s.total ?? Infinity));

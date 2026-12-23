@@ -4,7 +4,7 @@
   "description": "Chaos Putt – Online-Minigolf für Freunde im Browser",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && vite build -c vite.referee.config.ts",
     "preview": "vite preview"
   },
   "license": "UNLICENSED",

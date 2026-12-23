@@ -2,6 +2,7 @@
 // dadurch läuft ohne Account und ohne Verbindung alles genauso.
 import { supabase } from '../net';
 import { COURSE_BEST } from '../editor/records';
+import { CHECKED, QUEUE } from '../referee/submit';
 import { mergeStats, STATS_KEY } from '../stats-data';
 
 /** Woher der lokale Stand kommt: ohne Account gespielt, noch nicht hochgeladen, oder schon abgeglichen */
@@ -164,7 +165,7 @@ async function run(): Promise<boolean> {
 }
 
 function clearLocal() {
-  for (const key of [...Object.keys(KEYS), COURSE_BEST, OWNER, DIRTY]) localStorage.removeItem(key);
+  for (const key of [...Object.keys(KEYS), COURSE_BEST, QUEUE, CHECKED, OWNER, DIRTY]) localStorage.removeItem(key);
 }
 
 export function startSync(id: string): Promise<boolean> {
