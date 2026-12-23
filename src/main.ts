@@ -19,6 +19,7 @@ import { holeKey } from './fear-hole';
 import { Editor } from './editor/editor';
 import { CourseBrowser, fillCourseSelect } from './editor/courses';
 import { courseToDef, type CustomCourse } from './editor/format';
+import { hasCourseRecords, saveCourseBest } from './editor/records';
 import { countPlay, ensureCourse, loadLocal, publish, registerLocal, saveLocal } from './editor/store';
 import { CLASSIC } from './course/classic';
 import { normalId } from './course/campaign';
@@ -37,6 +38,7 @@ import { coursePreview } from './previews';
 import { ProgressBar } from './progress';
 import { keyOf } from './keys';
 import { Settings } from './settings';
+import { forceFestival } from './scenery/festival';
 import { Tips } from './tips';
 import { HoldSender } from './holds';
 import { hideMemory, showMemory } from './memory-picture';
@@ -326,12 +328,14 @@ let testing: { course: CustomCourse; hole: number } | null = null;
 
 const editor = new Editor(game, $('editor'), {
   exit: () => {
+    stopTest();
     showMenuScene();
     show('courses');
     courseBrowser.show();
   },
   test: (c, hole) => testCourse(c, hole),
   toast: (msg) => toast(msg, true),
+  me: () => ({ id: myId, name: myName(), color: myColor }),
 });
 
 const lobbyForm = new LobbyForm();
@@ -344,6 +348,11 @@ const courseBrowser = new CourseBrowser($('courses'), {
     lobbyForm.create(`${myName()}s Lobby`);
     selectMode('mode', 'mode-custom', id, true);
   },
+  records: (id) => {
+    show('records');
+    setBack('records', 'courses');
+    recordsPage.showShared(id).catch((e) => toast((e as Error).message, true));
+  },
   author: () => myName(),
   toast: (msg) => toast(msg, true),
 });
@@ -352,6 +361,14 @@ function openEditor(c: CustomCourse, hole = 0) {
   leaveRoom();
   show('editor');
   editor.open(c, hole);
+}
+
+/** Über einen Link bei jemandem mitbauen */
+function joinBuild(code: string) {
+  if (!requireName(() => joinBuild(code))) return;
+  show('home');
+  toast('Verbinde …', true);
+  editor.join(code, (c) => openEditor(c));
 }
 
 /** Bahn aus dem Editor allein ausprobieren */
@@ -363,15 +380,20 @@ function testCourse(c: CustomCourse, hole: number) {
   toast('Esc: zurück zum Editor', true);
 }
 
-function backToEditor() {
+function stopTest() {
   if (!testing) return;
-  const { course: c, hole } = testing;
   testing = null;
   endReplay();
   inGame = false;
   phase = 'play';
   game.startBuild(null);
   setSpectate(null);
+}
+
+function backToEditor() {
+  if (!testing) return;
+  const { course: c, hole } = testing;
+  stopTest();
   show('editor');
   editor.open(c, hole);
 }
@@ -547,6 +569,8 @@ function show(screen: Screen) {
   document.body.classList.toggle('playing', screen === 'hud');
   document.body.classList.toggle('editing', screen === 'editor');
   if (screen !== 'editor' && editor.isOpen) editor.close();
+  // Bei der Testfahrt (hud) bauen die anderen weiter
+  if (screen !== 'editor' && screen !== 'hud') editor.leaveTogether();
   music.play(screen === 'hud' ? 'game' : 'menu');
   ambience.setActive(screen === 'hud');
   if (screen === 'browse') watchDirectory();
@@ -1768,8 +1792,9 @@ function holeDone(strokes: number, how: 'cup' | 'max' | 'time' = 'cup') {
     if (drill || course.mix) savePracticeHole(from.course, from.hole, myRecord()[holeIndex]);
     else saveCampaignHole(from.course, from.hole, myRecord(), !room);
   } else if (ranked) saveBest(from.course, from.hole, myRecord()[holeIndex]);
+  else if (!testing && hasCourseRecords(course)) saveCourseBest(course, holeIndex, myRecord()[holeIndex]);
   if (!testing) lifetime.hole(strokes, par, how === 'cup', game.themeId, ranked ? holeKey(from.course, from.hole) : undefined);
-  const isRecord = how === 'cup' && ranked && beatsRecord(from.course, from.hole, strokes);
+  const isRecord = how === 'cup' && !testing && beatsRecord(from.course, from.hole, strokes);
   showHoleInfo();
   room?.sendScore({ id: myId, hole: holeIndex, strokes });
   const best = game.getBestShot();
@@ -2259,8 +2284,13 @@ if (isRoomCode(linkCode) && onlineAvailable) {
 
 // Link auf eine geteilte Strecke (?course=<id>)
 const linkCourse = params.get('course');
+// Einladung zum gemeinsamen Bauen (?build=<code>)
+const linkBuild = params.get('build');
 if (!isRoomCode(linkCode) || !onlineAvailable) {
-  if (linkCourse && /^[0-9a-f-]{36}$/i.test(linkCourse)) {
+  if (linkBuild && /^[a-z0-9]{12}$/.test(linkBuild) && onlineAvailable) {
+    history.replaceState(null, '', location.pathname);
+    joinBuild(linkBuild);
+  } else if (linkCourse && /^[0-9a-f-]{36}$/i.test(linkCourse)) {
     show('courses');
     courseBrowser.show(linkCourse);
     history.replaceState(null, '', location.pathname);
@@ -2274,6 +2304,7 @@ if (params.has('debug')) Object.assign(window, { cp: {
       pickScenery,
       campaignScenery,
       BALL_PLACES,
+      festival: forceFestival,
       courseIds: [...Object.keys(COURSES).filter((id) => !COURSES[id].mix), ...CAMPAIGNS.map((c) => c.id)],
       getCourse,
       music,

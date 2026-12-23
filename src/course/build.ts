@@ -6,6 +6,7 @@ import { buildTrackMeshes, K, profile, type TrackSample } from './track';
 import type { BoxPiece, HoleDef, MoundPiece, MoverPiece, Piece, SurfaceId, TrackPiece, ZonePiece } from './types';
 import { bumperModel, fuse, spinnerArm, spinnerBase } from './models';
 import { MAP } from './theme';
+import { lit } from '../gfx/glow';
 import { design } from './designs';
 import { decorate, flagMaterial, flushDecor, floorMaterial, railsAlong, wallMaterials } from './trim';
 
@@ -336,7 +337,7 @@ function buildEarth(p: BoxPiece, out: BuiltHole) {
 
 let _earthMat: THREE.MeshLambertMaterial | null = null;
 function earthMat() {
-  return (_earthMat ??= new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  return (_earthMat ??= lit(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
 }
 
 /** Erde: oben hell, unten dunkel */

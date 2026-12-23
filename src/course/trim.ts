@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { design } from './designs';
 import { applyPattern, type Mat } from './material';
 import { fuse } from './models';
+import { lit } from '../gfx/glow';
 
 const cache = new Map<string, THREE.Material>();
 function lam(d: Mat, pp: boolean, vertexColors = false) {
@@ -14,7 +15,7 @@ function lam(d: Mat, pp: boolean, vertexColors = false) {
       l.emissive.setHex(d.c);
       l.emissiveIntensity = d.shine;
     }
-    cache.set(key, (m = applyPattern(l, d, pp)));
+    cache.set(key, (m = lit(applyPattern(l, d, pp))));
   }
   return m;
 }

@@ -3,16 +3,22 @@
 import * as THREE from 'three';
 import { GROUND_Y, type BuiltHole } from '../course/build';
 import type { HoleDef } from '../course/types';
+import { glowBoost, glowing, lit, paintLights, type LightSpot } from '../gfx/glow';
+import { mood } from '../gfx/mood';
 import { buildAnimals, type Live, type World } from './animals';
 import { Basin, BASIN_Y } from './basin';
 import { DECO, decoFits } from './deco';
-import { hash, mulberry } from './geo';
+import { buildFestival, festival, type Tree } from './festival';
+import { hash, mulberry, type Geo } from './geo';
+import { bladeClump, bladeLook, clearPush, push, PUSH_GLSL, pushGrass, trackEdges } from './grass';
 import { groundDetail } from './ground';
 import { landmark, type LandmarkKind } from './landmarks';
 import { buildLife } from './life';
 import { buildPeople, type People } from './people';
 import { prop, type PropKind } from './plants';
+import { buildShafts } from './shafts';
 import type { SceneryPick, Theme } from './themes';
+import { buildSea, pondGeometry, pondMaterial, waterLily } from './water';
 
 export { Backdrop } from './backdrop';
 export { campaignScenery, EDITOR_SCENERY, editorScenery, pickScenery, THEMES, type SceneryPick } from './themes';
@@ -91,13 +97,16 @@ const plain = () => new THREE.MeshLambertMaterial({ vertexColors: true, side: TH
 const MAT = {
   still: plain(),
   sway: plain(),
+  /** Gras und Blumen: wie sway, weichen außerdem dem Ball aus */
+  soft: plain(),
   single: plain(),
-  glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
-  glowSingle: new THREE.MeshBasicMaterial({ vertexColors: true }),
+  glow: glowing(new THREE.MeshBasicMaterial({ vertexColors: true })),
+  glowSingle: glowing(new THREE.MeshBasicMaterial({ vertexColors: true })),
 };
-MAT.sway.onBeforeCompile = (s) => {
+const swaying = (soft: boolean) => (s: THREE.WebGLProgramParametersWithUniforms) => {
   s.uniforms.wind = wind;
-  s.vertexShader = `uniform float wind;\n${s.vertexShader}`.replace(
+  if (soft) s.uniforms.push = push;
+  s.vertexShader = `uniform float wind;\n${soft ? `uniform vec4 push[${push.value.length}];\n` : ''}${s.vertexShader}`.replace(
     '#include <begin_vertex>',
     `#include <begin_vertex>
     #ifdef USE_INSTANCING
@@ -105,16 +114,24 @@ MAT.sway.onBeforeCompile = (s) => {
       float bend = position.y * position.y * 0.006 + position.y * 0.012;
       transformed.x += sin(wind * 1.3 + ph) * bend;
       transformed.z += cos(wind * 1.1 + ph * 1.4) * bend * 0.7;
-    #endif`,
+    #endif
+    ${soft ? PUSH_GLSL : ''}`,
   );
+  // Halme sind flach: auch von hinten so hell wie von vorn
+  if (soft) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
 };
+MAT.sway.onBeforeCompile = swaying(false);
+MAT.soft.onBeforeCompile = swaying(true);
+MAT.soft.customProgramCacheKey = () => 'soft';
+for (const m of [MAT.still, MAT.sway, MAT.soft, MAT.single]) lit(m);
 
 /** Zähflüssige Lava: dunkle Krustenschollen auf heller Glut */
 function lava(m: THREE.Material) {
   m.onBeforeCompile = (s) => {
     s.uniforms.wind = wind;
+    s.uniforms.glowBoost = glowBoost;
     s.vertexShader = `varying vec2 vGround;\n${s.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position.xz;');
-    s.fragmentShader = `uniform float wind;\nvarying vec2 vGround;\n${s.fragmentShader}`.replace(
+    s.fragmentShader = `uniform float wind, glowBoost;\nvarying vec2 vGround;\n${s.fragmentShader}`.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
       {
@@ -123,6 +140,7 @@ function lava(m: THREE.Material) {
         float net = 1.0 - min(abs(sin(q.x)), abs(sin(q.y)));
         diffuseColor.rgb = mix(vec3(0.1, 0.025, 0.02), diffuseColor.rgb, smoothstep(0.3, 0.75, net));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.72, 0.2), smoothstep(0.82, 1.0, net));
+        diffuseColor.rgb *= mix(1.0, glowBoost, smoothstep(0.45, 0.95, net));
       }`,
     );
   };
@@ -166,6 +184,37 @@ function signSpot(def: HoleDef, world: World): Scenery['sign'] {
   return null;
 }
 
+/** Dichteste Einstellung für Pflanzen */
+export const MAX_PLANTS = 1.6;
+/** Diese Bäume stehen auch bei der luftigsten Einstellung */
+const ALWAYS = 0.4;
+/** Wie weit das Licht leuchtender Dinge reicht */
+const SHINE: Partial<Record<PropKind, number>> = { lamp: 3.4, torch: 3.2, brazier: 3.6, stoneLantern: 2.6, redLantern: 2.8, lavaRock: 2, crystal: 1.9, glowshroom: 1.8 };
+const hues = new WeakMap<Geo, THREE.Color>();
+/** Mittlere Farbe eines leuchtenden Teils, kräftig genug zum Beleuchten */
+function hue(g: Geo) {
+  let c = hues.get(g);
+  if (!c) {
+    c = new THREE.Color(0, 0, 0);
+    const a = g.attributes.color;
+    for (let i = 0; i < a.count; i++) c.add(new THREE.Color().fromBufferAttribute(a, i));
+    c.multiplyScalar(1 / Math.max(c.r, c.g, c.b, 0.001));
+    hues.set(g, c);
+  }
+  return c;
+}
+const clumps = new Map<string, Geo[]>();
+function bladesOf(themeId: string) {
+  let list = clumps.get(themeId);
+  const [dark, light] = bladeLook(themeId);
+  // drei für die Wiese, drei für die Kante der Bahn
+  if (!list) clumps.set(themeId, (list = [1, 2, 3, 4, 5, 6].map((s) => bladeClump(dark, light, s, s > 3))));
+  return list;
+}
+
+/** Blütenfarben der Seerosen */
+const LILIES: Record<string, [number, number]> = { meadow: [0xf6a8c4, 0xffffff], autumn: [0xf3d9a0, 0xfffaf0], sakura: [0xf07aa6, 0xffe0ec], night: [0x7f8fe8, 0xe4f4ff] };
+
 /** Kantenlänge der Kacheln, in die Pflanzen aufgeteilt werden (nur sichtbare werden gezeichnet) */
 const TILE = 64;
 
@@ -178,7 +227,9 @@ export interface Scenery {
   obstacles: Obstacle[];
   /** Höhe des Geländes */
   heightAt: (x: number, z: number) => number;
-  /** ball = eigener Ball, dem das Publikum nachschaut */
+  /** Pflanzendichte: 1 = normal, weniger = luftig, mehr = dicht (bis MAX_PLANTS) */
+  setDensity: (k: number) => void;
+  /** ball = eigener Ball, dem das Publikum nachschaut und das Gras ausweicht */
   update: (t: number, ball?: THREE.Vector3) => void;
   /** Publikum am Grün (nicht im Editor) */
   people: People | null;
@@ -245,15 +296,11 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   geo.computeVertexNormals();
   const terrain = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
   groundDetail(terrain.material, theme.id, wind, !!theme.underwater);
+  lit(terrain.material);
   terrain.receiveShadow = true;
   group.add(terrain);
   owned.push(geo, terrain.material);
 
-  const waterMat = (color: number, opacity: number) => {
-    const m = new THREE.MeshPhongMaterial({ color, transparent: opacity < 1, opacity, shininess: 90, specular: 0x99aabb });
-    owned.push(m);
-    return m;
-  };
   const lavaMat = (color: number) => {
     const m = new THREE.MeshBasicMaterial({ color });
     lava(m);
@@ -262,10 +309,11 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   };
   if (basin) {
     const g = basin.water();
-    const m = theme.pond?.glow ? lavaMat(theme.pond.water) : waterMat(0x2f8fa8, 0.92);
-    if (m instanceof THREE.MeshPhongMaterial) {
-      m.specular.setHex(0x3a4a55);
-      ripples(m);
+    let m: THREE.Material;
+    if (theme.pond?.glow) m = lavaMat(theme.pond.water);
+    else {
+      ripples((m = new THREE.MeshPhongMaterial({ color: 0x2f8fa8, transparent: true, opacity: 0.92, shininess: 90, specular: 0x3a4a55 })));
+      owned.push(m);
     }
     const water = new THREE.Mesh(g, m);
     water.receiveShadow = true;
@@ -277,20 +325,33 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   const isIsland = theme.shape === 'island';
   let sea: THREE.Mesh | null = null;
   if (isIsland) {
-    const g = new THREE.CircleGeometry(470, 48).rotateX(-Math.PI / 2);
-    owned.push(g);
-    sea = new THREE.Mesh(g, waterMat(0x2fb3c4, 0.8));
-    sea.position.set(center.x, GROUND_Y + SEA, center.y);
-    group.add(sea);
+    const m = (sea = buildSea(geo, GROUND_Y + SEA, center, theme, wind));
+    owned.push(m.geometry, m.material as THREE.Material);
+    group.add(m);
   }
 
   // ---------- Verteilen ----------
   /** Belegte Plätze (große Einzelstücke, Teiche, Deko am Rand) */
   const taken: Spot[] = keep.map(([x, z]) => ({ x, z, r: 0.5 }));
   const isFree = (x: number, z: number, r: number) => (!basin || basin.distance(x, z) > r + 0.8) && taken.every((t) => Math.hypot(t.x - x, t.z - z) > t.r + r);
-  const tiles = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.Material; shadow: boolean; m: THREE.Matrix4[]; tint: number[] }>();
+  const tiles = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.Material; shadow: boolean; m: THREE.Matrix4[]; tint: number[]; at: number[] }>();
+  /** Ab dieser Pflanzendichte steht das nächste Stück */
+  let rank = 0;
+  const lights: LightSpot[] = [];
+  /** Bäume nah an der Bahn, die bei jeder Dichte stehen */
+  const steady: (Tree & Obstacle)[] = [];
   const up = new THREE.Vector3(0, 1, 0);
   const obstacles: Obstacle[] = [];
+  const allObstacles: (Obstacle & { at: number })[] = [];
+  const block = (o: Obstacle) => void allObstacles.push({ ...o, at: rank });
+  const add = (id: string, g: THREE.BufferGeometry, mat: THREE.Material, shadow: boolean, m: THREE.Matrix4, tint: number) => {
+    const x = m.elements[12], z = m.elements[14], key = `${id}|${Math.floor(x / TILE)}|${Math.floor(z / TILE)}`;
+    let t = tiles.get(key);
+    if (!t) tiles.set(key, (t = { geo: g, mat, shadow, m: [], tint: [], at: [] }));
+    t.m.push(m);
+    t.tint.push(tint);
+    t.at.push(rank);
+  };
   const isTree = new Set<PropKind>(theme.trees.map(([k]) => k));
 
   const put = (kind: PropKind, x: number, z: number, d: number, scale: number, r: () => number, yaw = r() * Math.PI * 2, y = heightAt(x, z, d) - 0.05, far = d > 32 || !!light) => {
@@ -303,17 +364,15 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     if (d < 14 && isTree.has(kind)) {
       if (!list[v].boundingBox) list[v].computeBoundingBox();
       const b = list[v].boundingBox!;
-      obstacles.push({ x, z, r: ((b.max.x - b.min.x + b.max.z - b.min.z) / 4) * scale * 0.75, top: y + b.max.y * scale });
+      const o = { x, z, r: ((b.max.x - b.min.x + b.max.z - b.min.z) / 4) * scale * 0.75, top: y + b.max.y * scale };
+      block(o);
+      if (rank <= ALWAYS) steady.push({ ...o, geo: list[v], m, d });
     }
-    const add = (id: string, g: THREE.BufferGeometry, mat: THREE.Material, shadow: boolean) => {
-      const key = `${id}|${Math.floor(x / TILE)}|${Math.floor(z / TILE)}`;
-      let t = tiles.get(key);
-      if (!t) tiles.set(key, (t = { geo: g, mat, shadow, m: [], tint: [] }));
-      t.m.push(m);
-      t.tint.push(tint);
-    };
-    add(`${kind}${far ? 'f' : ''}${v}`, list[v], model.sway ? MAT.sway : MAT.still, !!model.shadow && d < 30);
-    if (model.glow) add(`${kind}*`, model.glow, MAT.glow, false);
+    add(`${kind}${far ? 'f' : ''}${v}`, list[v], model.sway ? (model.shadow ? MAT.sway : MAT.soft) : MAT.still, !!model.shadow && d < 30, m, tint);
+    if (model.glow) {
+      add(`${kind}*`, model.glow, MAT.glow, false, m, tint);
+      if (d < 16 && rank <= 1) lights.push({ x, z, r: (SHINE[kind] ?? 1.7) * scale, color: hue(model.glow) });
+    }
   };
   const choose = (mix: [PropKind, number][], r: () => number): PropKind => {
     let k = r() * mix.reduce((a, [, w]) => a + w, 0);
@@ -343,8 +402,13 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     body.castShadow = body.receiveShadow = true;
     g.add(body);
     if (!lm.body.boundingBox) lm.body.computeBoundingBox();
-    obstacles.push({ x, z, r: lm.r * 0.8 * size, top: y + lm.body.boundingBox!.max.y * size });
-    if (lm.glow) g.add(new THREE.Mesh(lm.glow, MAT.glowSingle));
+    block({ x, z, r: lm.r * 0.8 * size, top: y + lm.body.boundingBox!.max.y * size });
+    if (lm.glow) {
+      g.add(new THREE.Mesh(lm.glow, MAT.glowSingle));
+      if (!lm.glow.boundingBox) lm.glow.computeBoundingBox();
+      const at = lm.glow.boundingBox!.getCenter(new THREE.Vector3()).multiplyScalar(size).applyAxisAngle(up, yaw);
+      lights.push({ x: x + at.x, z: z + at.z, r: lm.r * size + 1.5, color: hue(lm.glow).clone().multiplyScalar(0.7) });
+    }
     if (lm.spin) {
       const rotor = new THREE.Mesh(lm.spin.geo, lm.spin.glow ? MAT.glowSingle : MAT.single);
       rotor.position.set(...lm.spin.at);
@@ -406,7 +470,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
       ...world,
       reserve: (x, z, r) => {
         taken.push({ x, z, r });
-        obstacles.push({ x, z, r: 1.1, top: def.cup[1] + 1.4 });
+        block({ x, z, r: 1.1, top: def.cup[1] + 1.4 });
       },
     });
     alive.push(people);
@@ -433,22 +497,18 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
       const s = findSpot(r + 1.2, r + 5, r + 0.6);
       if (!s) continue;
       taken.push({ ...s, r: r + 0.7 });
-      const shape = new THREE.Shape();
       const p1 = rand() * 6, p2 = rand() * 6;
       const edge = (a: number) => r * (1 + Math.sin(a * 2 + p1) * 0.13 + Math.sin(a * 3 + p2) * 0.07);
-      for (let k = 0; k <= 28; k++) {
-        const a = (k / 28) * Math.PI * 2;
-        shape[k ? 'lineTo' : 'moveTo'](Math.cos(a) * edge(a), -Math.sin(a) * edge(a));
-      }
-      const g = new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2);
-      owned.push(g);
+      const g = pondGeometry(edge), pm = pond.glow ? lavaMat(pond.water) : pondMaterial(theme, wind);
+      owned.push(g, pm);
+      if (pond.glow) lights.push({ x: s.x, z: s.z, r: r + 3.4, color: new THREE.Color(1, 0.34, 0.07) });
       // knapp über dem höchsten Geländepunkt am Ufer, damit nichts durchs Wasser ragt
       let y = -Infinity;
       for (let k = 0; k < 12; k++) {
         const x = s.x + Math.cos(k * 0.524) * r * 1.2, z = s.z + Math.sin(k * 0.524) * r * 1.2;
         y = Math.max(y, heightAt(x, z, clearance(x, z)));
       }
-      const water = new THREE.Mesh(g, pond.glow ? lavaMat(pond.water) : waterMat(pond.water, 1));
+      const water = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(g, pm);
       water.position.set(s.x, y + 0.05, s.z);
       ponds.push({ x: s.x, z: s.z, r: r * 0.95, y: y + 0.05 });
       water.receiveShadow = true;
@@ -464,7 +524,9 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
       if (pond.lilies !== undefined) {
         const lg = new THREE.CircleGeometry(0.26, 9, 0.3, Math.PI * 2 - 0.6).rotateX(-Math.PI / 2);
         const lm = new THREE.MeshLambertMaterial({ color: pond.lilies });
-        owned.push(lg, lm);
+        const [petal, tip] = LILIES[theme.id] ?? LILIES.meadow;
+        const bloom = waterLily(petal, tip);
+        owned.push(lg, lm, bloom);
         for (let k = 0; k < 7; k++) {
           const a = rand() * Math.PI * 2, e = edge(a) * (0.25 + rand() * 0.5);
           const m = new THREE.Mesh(lg, lm);
@@ -472,6 +534,13 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
           m.rotation.y = rand() * 6;
           m.scale.setScalar(0.7 + rand() * 0.6);
           group.add(m);
+          if (k % 2) continue;
+          const b = new THREE.Mesh(bloom, MAT.single);
+          b.position.copy(m.position);
+          b.rotation.y = k;
+          b.scale.setScalar(m.scale.x * 1.15);
+          b.castShadow = true;
+          group.add(b);
         }
       }
     }
@@ -577,35 +646,101 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     if (d < 4.6) return;
     const [dense, sparse] = theme.forest;
     const p = (sparse + (dense - sparse) * woods(x, z)) * smooth(d, 3, 9) * (1 - 0.45 * smooth(d, 45, 90));
-    if (r() > p || !roomy(x, z, 1.1) || keep.some(([kx, kz]) => Math.hypot(kx - x, kz - z) < 2.7) || !dry(heightAt(x, z, d))) return;
+    rank = r() / p;
+    if (rank > MAX_PLANTS || !roomy(x, z, 1.1) || keep.some(([kx, kz]) => Math.hypot(kx - x, kz - z) < 2.7) || !dry(heightAt(x, z, d))) return;
     put(choose(theme.trees, r), x, z, d, ((d < 9 ? 0.7 : 0.85) + r() * 0.5) * (theme.treeScale ?? 1), r);
   });
   // Unterholz
   scatter(2.3, 2, light ? 20 : 45, (x, z, d, r) => {
-    if (d < 1.6 || r() > 0.34 * thin * (1 - 0.6 * smooth(d, 14, 40)) || !roomy(x, z, 0.7) || !dry(heightAt(x, z, d))) return;
+    if (d < 1.6) return;
+    rank = r() / (0.34 * thin * (1 - 0.6 * smooth(d, 14, 40)));
+    if (rank > MAX_PLANTS || !roomy(x, z, 0.7) || !dry(heightAt(x, z, d))) return;
     put(choose(theme.under, r), x, z, d, 0.65 + r() * 0.65, r);
   });
   if (!light) {
     // Gras und Blumeninseln nah an der Bahn
     scatter(0.8, 3, 11, (x, z, d, r) => {
-      if (d < 0.3 || r() > 0.62 * (1 - smooth(d, 5, 11)) || !isFree(x, z, 0)) return;
+      if (d < 0.3) return;
+      rank = r() / Math.max(0.001, 0.62 * (1 - smooth(d, 5, 11)));
+      if (rank > MAX_PLANTS || !isFree(x, z, 0)) return;
       put(theme.grass, x, z, d, 0.8 + r() * 0.8, r);
     });
     scatter(0.75, 4, 12, (x, z, d, r) => {
       const patch = Math.sin(x * 0.55 + off) * Math.cos(z * 0.6 - off) + Math.sin((x - z) * 0.23 + off);
-      if (d < 0.5 || patch < 0.75 || r() > 0.6 || !isFree(x, z, 0)) return;
+      if (d < 0.5 || patch < 0.75) return;
+      rank = r() / 0.6;
+      if (rank > MAX_PLANTS || !isFree(x, z, 0)) return;
       const k = Math.abs(Math.floor(Math.sin(Math.floor(x / 7) * 3.1 + Math.floor(z / 7) * 5.7 + off) * 50));
       put(theme.patches[k % theme.patches.length], x, z, d, 0.8 + r() * 0.6, r);
     });
   }
 
+  if (!light) {
+    // Halme direkt am Bahnrand: oben an der Kante und unten, wo die Erde ins Gelände übergeht
+    const list = bladesOf(theme.id), [, , tall, share] = bladeLook(theme.id);
+    const blade = (x: number, y: number, z: number, yaw: number, size: number, r: () => number, v = Math.floor(r() * 3)) =>
+      add(`blade${v}`, list[v], MAT.soft, false, new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(up, yaw), new THREE.Vector3(size, size * tall, size)), 0.88 + r() * 0.2);
+    for (const e of trackEdges(def, built, seed)) {
+      rank = e.r() / share;
+      if (rank <= MAX_PLANTS) blade(e.x, e.y, e.z, e.yaw, e.size * (0.75 + e.r() * 0.45), e.r, 3 + Math.floor(e.r() * 3));
+    }
+    const foot = (x: number, z: number, r: () => number) => {
+      rank = r() / share;
+      if (rank > MAX_PLANTS) return;
+      const a = r() * Math.PI * 2, l = r() * 0.25, bx = x + Math.cos(a) * l, bz = z + Math.sin(a) * l, d = clearance(bx, bz);
+      if (d > -0.32 && isFree(bx, bz, 0)) blade(bx, heightAt(bx, bz, d) - 0.03, bz, r() * 6, 0.8 + r() * 0.6, r);
+    };
+    built.tracks.forEach((t, ti) =>
+      t.samples.forEach((s, i) => {
+        for (const side of [-1, 1])
+          for (let k = 0; k < 3; k++) {
+            const r = mulberry(hash(seed, 92, ti, i, side, k)), off = side * (t.piece.width / 2 + 0.28 + r() ** 1.6 * 1.1);
+            foot(s.center.x + s.right.x * off, s.center.z + s.right.z * off, r);
+          }
+      }),
+    );
+    def.pieces.forEach((p, pi) => {
+      if (p.type !== 'box' || p.role !== 'floor') return;
+      const [w, , d] = p.size, n = Math.round((w + d) * 2 * 6);
+      for (let i = 0; i < n; i++) {
+        const r = mulberry(hash(seed, 93, pi, i)), at = r() * (w + d) * 2, off = 0.28 + r() ** 1.6 * 0.9;
+        const [x, z] = at < w ? [at - w / 2, -d / 2 - off] : at < w * 2 ? [at - w * 1.5, d / 2 + off] : at < w * 2 + d ? [-w / 2 - off, at - w * 2 - d / 2] : [w / 2 + off, at - w * 2 - d * 1.5];
+        foot(p.pos[0] + x, p.pos[2] + z, r);
+      }
+    });
+    rank = 0;
+
+    const { lamps, shafts } = mood(theme.id);
+    // die Banden der Almhütte haben schon eigene Lichterketten
+    const party = buildFestival(festival(), built, world, steady, seed, def.start, theme.id !== 'winter', (x, z, r) => void taken.push({ x, z, r }));
+    if (party) {
+      group.add(party.group);
+      alive.push(party);
+      owned.push(party);
+      lights.push(...party.lights);
+    }
+    if (shafts) {
+      const beams = buildShafts(theme, steady, clearance, (x, z) => heightAt(x, z, clearance(x, z)), mulberry(seed ^ 0x51f7), shafts, wind);
+      if (beams) {
+        group.add(beams);
+        owned.push(beams.geometry, beams.material as THREE.Material);
+      }
+    }
+    paintLights(lights, party ? Math.max(lamps, 0.6) : lamps);
+  } else paintLights([], 0);
+  clearPush();
+
   const tint = new THREE.Color();
+  const beds: { mesh: THREE.InstancedMesh; at: number[] }[] = [];
   for (const t of tiles.values()) {
     const inst = new THREE.InstancedMesh(t.geo, t.mat, t.m.length);
-    t.m.forEach((m, i) => {
-      inst.setMatrixAt(i, m);
-      inst.setColorAt(i, tint.setScalar(t.tint[i]));
+    // was zuerst wegfällt, liegt hinten: die Dichte stellt nur noch die Anzahl um
+    const order = t.at.map((_, i) => i).sort((a, b) => t.at[a] - t.at[b]);
+    order.forEach((from, i) => {
+      inst.setMatrixAt(i, t.m[from]);
+      inst.setColorAt(i, tint.setScalar(t.tint[from]));
     });
+    beds.push({ mesh: inst, at: order.map((i) => t.at[i]) });
     inst.castShadow = t.shadow;
     inst.receiveShadow = t.mat !== MAT.glow;
     inst.computeBoundingSphere();
@@ -613,9 +748,21 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     owned.push(inst);
   }
 
+  const setDensity = (k: number) => {
+    for (const b of beds) {
+      const n = b.at.findIndex((v) => v > k);
+      b.mesh.count = n < 0 ? b.at.length : n;
+      b.mesh.visible = b.mesh.count > 0;
+    }
+    obstacles.length = 0;
+    obstacles.push(...allObstacles.filter((o) => o.at <= k));
+  };
+  setDensity(1);
+
   return {
     group,
     terrain,
+    setDensity,
     clearance,
     obstacles,
     heightAt: (x, z) => Math.max(heightAt(x, z, clearance(x, z)), basin && basin.distance(x, z) < 0 ? BASIN_Y : -Infinity),
@@ -628,7 +775,10 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
       return isIsland && heightAt(x, z, clearance(x, z)) < GROUND_Y + SEA ? { kind: 'water', y: GROUND_Y + SEA } : null;
     },
     update: (t, ball) => {
-      if (ball) people?.watch(ball);
+      if (ball) {
+        people?.watch(ball);
+        pushGrass(t, ball);
+      }
       for (const a of alive) a.update(t % 10000);
       wind.value = t % 10000;
       for (const s of spins) s.o.rotation[s.axis] = -(t * s.speed) % (Math.PI * 2);

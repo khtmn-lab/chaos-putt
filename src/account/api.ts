@@ -1,4 +1,5 @@
 // Anmelden, Registrieren, Freunde und deren Ergebnisse
+import { courseScores } from '../editor/records';
 import { supabase } from '../net';
 import { emailFor, nameKey } from './name';
 import { mergeBest, startSync, stopSync, syncNow } from './sync';
@@ -118,6 +119,7 @@ export async function listFriends(): Promise<Account[] | null> {
 /** Eigene Ergebnisse und die der Freunde auf einem Kurs, null = nicht angemeldet oder keine Verbindung */
 export async function friendScores(course: string): Promise<FriendScore[] | null> {
   if (!supabase || !account) return null;
+  if (course.startsWith('custom:')) return (await courseScores(course, account.id))?.map((s) => ({ ...s, total: null })) ?? null;
   const { data, error } = await supabase.rpc('friend_scores', { p_course: course });
   if (error) {
     console.warn('Bestenliste:', error.message);

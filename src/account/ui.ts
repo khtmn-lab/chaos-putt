@@ -3,6 +3,8 @@ import './account.css';
 import { CAMPAIGNS, COURSES, HARD_CAMPAIGNS, getCourse, isBonusId, isCampaignId } from '../course';
 import { campaignProgress } from '../campaign';
 import { changePassword, deleteAccount, friendScores, getAccount, onAccount, signIn, signOut, signUp, type FriendScore } from './api';
+import { courseBest, hasCourseRecords } from '../editor/records';
+import { ensureCourse, loadLocal } from '../editor/store';
 import { localBest } from './sync';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -136,8 +138,26 @@ export class Records {
     window.addEventListener('cp-progress', () => void this.load());
   }
 
-  show(course?: string) {
-    if (course) this.select.value = course;
+  show() {
+    this.select.querySelector('optgroup')?.remove();
+    void this.load();
+  }
+
+  /** Bestenliste einer geteilten Strecke, dazu die eigenen geteilten zur Auswahl */
+  async showShared(id: string) {
+    const picked = await ensureCourse(id);
+    if (!picked) return;
+    const own = loadLocal().flatMap((c) => (c.remoteId && !c.party ? [getCourse(`custom:${c.remoteId}`)] : []));
+    const group = el('optgroup');
+    group.label = 'Strecken';
+    for (const c of new Set([picked, ...own].filter(hasCourseRecords))) {
+      const o = el('option', '', c.name);
+      o.value = c.id;
+      group.append(o);
+    }
+    this.select.querySelector('optgroup')?.remove();
+    this.select.append(group);
+    this.select.value = id;
     void this.load();
   }
 
@@ -153,7 +173,7 @@ export class Records {
   private render(id: string, scores: FriendScore[] | null) {
     const account = getAccount();
     const course = getCourse(id);
-    const progress = isCampaignId(id) ? campaignProgress(id) : { best: localBest(id), total: undefined };
+    const progress = isCampaignId(id) ? campaignProgress(id) : { best: id.startsWith('custom:') ? courseBest(id) : localBest(id), total: undefined };
     // Der eigene Stand im Browser ist immer der neueste
     const me: FriendScore = { id: account?.id ?? '', name: account?.name ?? 'Du', best: progress.best, total: progress.total ?? null };
     const all = [me, ...(scores ?? []).filter((s) => s.id !== me.id)];
