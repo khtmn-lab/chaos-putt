@@ -1,6 +1,6 @@
-import { bumper, floor, spinner, straight, wall, walls } from './builder';
+import { bumper, floor, slopeWall, spinner, straight, walls } from './builder';
 import { gap, go, green, hole, left, right, room, thing } from './campaign/kit';
-import type { CourseDef } from './types';
+import type { CourseDef, Vec3 } from './types';
 
 export const CLASSIC: CourseDef = {
   id: 'classic',
@@ -76,5 +76,6 @@ export const CLASSIC: CourseDef = {
 };
 
 function rampWithWalls() {
-  return [...straight([0, 0, 0], [0, 0.9, -3], { width: 3.5, walls: 'none' }), wall(-1.75, 0, -1.75, -3, 1.3), wall(1.75, 0, 1.75, -3, 1.3)];
+  const a: Vec3 = [0, 0, 0], b: Vec3 = [0, 0.9, -3];
+  return [...straight(a, b, { width: 3.5, walls: 'none' }), slopeWall(-1.75, a, b), slopeWall(1.75, a, b)];
 }

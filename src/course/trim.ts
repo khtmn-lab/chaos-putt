@@ -101,8 +101,18 @@ export function flushDecor() {
   return g;
 }
 
-/** Schmuck auf den Banden. every = Abstand in m; length-Teile (Girlanden) reichen von Pfosten zu Pfosten */
-export function decorate(path: PathPoint[], h: number) {
+/** Pfosten einer Girlande ohne die Girlande selbst, für das Ende einer Reihe */
+function postOnly(o: THREE.Object3D) {
+  const posts = o.children.filter((c) => new THREE.Box3().setFromObject(c).max.x < 0.5);
+  return new THREE.Group().add(...posts);
+}
+
+/**
+ * Schmuck auf einem Stück Bande zwischen zwei Ecken. every = Abstand in m; length-Teile (Girlanden) reichen von Pfosten zu Pfosten.
+ * fromCorner / toCorner: Hier schließt eine andere Seite an. In der Ecke steht nur das erste Stück der nächsten Seite.
+ */
+export function decorate(path: PathPoint[], h: number, fromCorner = false, toCorner = false) {
+  const lead = fromCorner ? 0 : 0.15;
   const total = path[path.length - 1].dist - path[0].dist;
   const at = (d: number) => {
     let i = 1;
@@ -110,32 +120,40 @@ export function decorate(path: PathPoint[], h: number) {
     const a = path[i - 1], b = path[i], f = THREE.MathUtils.clamp((d - (a.dist - path[0].dist)) / Math.max(1e-6, b.dist - a.dist), 0, 1);
     return { p: a.p.clone().lerp(b.p, f), up: a.up, out: a.out };
   };
+  const span = total - lead - (toCorner ? 0 : 0.15);
   (design().ornaments ?? []).forEach((o, oi) => {
-    const n = Math.max(1, Math.round((total - 0.3) / o.every));
-    const step = (total - 0.3) / n;
-    const count = o.span ? n : n + 1;
-    if (o.span && total < o.every * 0.5) return;
+    const n = Math.max(1, Math.round(span / o.every));
+    const step = span / n;
+    // kurze Stücke neben einer Einfahrt: der Schmuck der Nachbarseiten reicht
+    if (!o.span && fromCorner && toCorner && total < 1.1) return;
+    if (o.span && !fromCorner && !toCorner && total < o.every * 0.5) return;
+    const count = toCorner ? n : n + 1;
     o.make.forEach((make, mi) => {
-      const key = `${oi}/${mi}`;
-      let b = batch.get(key);
-      if (!b) batch.set(key, (b = { model: fuse(make()), mats: [] }));
-      const mats = b.mats;
+      /** Girlande weglassen: am letzten Pfosten und auf ganz kurzen Stücken */
+      const bare = (i: number) => !!o.span && (i === n || step < o.every * 0.4);
+      const matsFor = (post: boolean) => {
+        const key = `${oi}/${mi}${post ? 'p' : ''}`;
+        let b = batch.get(key);
+        if (!b) batch.set(key, (b = { model: fuse(post ? postOnly(make()) : make()), mats: [] }));
+        return b.mats;
+      };
       for (let i = 0; i < count; i++) {
         if (i % o.make.length !== mi) continue;
-        const d = 0.15 + (i + (o.shift ?? 0)) * step;
+        const d = lead + (i + (o.shift ?? 0)) * step;
         if (d > total) continue;
         const a = at(d), e = at(Math.min(total, d + step));
         const y = a.up.clone(), base = a.p.clone().addScaledVector(y, h);
-        let x = o.span ? e.p.clone().addScaledVector(e.up, h).sub(base) : new THREE.Vector3().crossVectors(y, a.out);
-        const sx = o.span ? x.length() / o.every : 1;
+        const chain = o.span && !bare(i);
+        let x = chain ? e.p.clone().addScaledVector(e.up, h).sub(base) : new THREE.Vector3().crossVectors(y, a.out);
+        const sx = chain ? x.length() / o.every : 1;
         x.normalize();
         const z = new THREE.Vector3().crossVectors(x, y).normalize();
         // z zeigt immer nach außen
         if (z.dot(a.out) < 0 && !o.span) { x = x.negate(); z.negate(); }
         const s = o.vary ? 0.75 + (((i * 7919) % 13) / 13) * 0.5 : 1;
-        const m = new THREE.Matrix4().makeBasis(x, y, z).setPosition(base).multiply(new THREE.Matrix4().makeScale(o.span ? sx : s, s, s));
+        const m = new THREE.Matrix4().makeBasis(x, y, z).setPosition(base).multiply(new THREE.Matrix4().makeScale(chain ? sx : s, s, s));
         if (o.vary) m.multiply(new THREE.Matrix4().makeRotationY((i * 2.4) % 6.28));
-        mats.push(m);
+        matsFor(bare(i)).push(m);
       }
     });
   });

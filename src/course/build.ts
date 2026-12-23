@@ -2,12 +2,15 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { SURFACES, type Surface } from './surfaces';
-import { buildTrackMeshes, K, profile, type TrackSample } from './track';
+import { smoothstep } from 'three/src/math/MathUtils.js';
+import { buildTrackMeshes, hasWall, K, pipeLimit, profile, wallHeight, type TrackSample } from './track';
 import type { BoxPiece, HoleDef, MoundPiece, MoverPiece, Piece, SurfaceId, TrackPiece, ZonePiece } from './types';
 import { bumperModel, fuse, spinnerArm, spinnerBase } from './models';
 import { MAP } from './theme';
 import { lit } from '../gfx/glow';
 import { design } from './designs';
+import { buildWalls, HALF_T, WALL_DROP, type WallLine } from './joints';
+import { WALL_T } from './builder';
 import { decorate, flagMaterial, flushDecor, floorMaterial, railsAlong, wallMaterials } from './trim';
 
 /** Höhe des Geländes rund um die Bahnen (nur Grafik, der Ball fällt bei y < -1 ins Aus) */
@@ -100,8 +103,12 @@ function lambert(color: number) {
   return m;
 }
 
+/** Banden der Bahn, die gerade gebaut wird. Sie werden am Ende gemeinsam gezeichnet, siehe joints.ts */
+let wallLines: WallLine[] | null = null;
+
 export function buildHole(def: HoleDef, mats: SurfaceMaterials): BuiltHole {
   const out = emptyBuilt();
+  wallLines = [];
 
   const addBody = (body: CANNON.Body, surface: SurfaceId) => {
     body.material = mats[surface];
@@ -121,6 +128,8 @@ export function buildHole(def: HoleDef, mats: SurfaceMaterials): BuiltHole {
   }
   if (!cupFloor) console.warn(`[${def.name}] Kein flacher Boden unter dem Loch gefunden: Loch wird nur aufgemalt.`);
 
+  out.group.add(buildWalls(wallLines));
+  wallLines = null;
   out.group.add(flushDecor());
   buildFlag(def, out, !!cupFloor);
   return out;
@@ -155,6 +164,10 @@ function buildPiece(piece: Piece, out: BuiltHole, addBody: (b: CANNON.Body, s: S
     if (piece.visual === null) return;
 
     if (piece.role === 'wall' && !piece.color && surface === 'wall') {
+      if (wallLines && w === WALL_T) {
+        wallLines.push(boxLine(piece));
+        return;
+      }
       const geo = new THREE.BoxGeometry(w, h, d);
       const along = d >= w ? 2 : 0, gp = geo.attributes.position;
       const pp = new Float32Array(gp.count * 3);
@@ -176,9 +189,13 @@ function buildPiece(piece: Piece, out: BuiltHole, addBody: (b: CANNON.Body, s: S
       return;
     }
     const side = piece.role === 'floor' && surface === 'grass' && !piece.color ? floorMaterial(false) : lambert(piece.color ?? SURFACES[surface].color);
+    // unter dem Belag ist Erde wie an der Strecke
+    const edge = piece.role === 'floor' ? lambert(MAP.earthTop) : side;
     // Banden wie auf der langen Bahn: Seiten orange, Oberkante creme
     const topMat = piece.role === 'wall' && !piece.color && surface === 'wall' ? lambert(MAP.wallTop) : side;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [side, side, topMat, side, side, side]);
+    // Bodenplatten ragen 2 mm ineinander, damit zwischen ihnen kein dunkler Strich entsteht
+    const lap = piece.role === 'floor' ? 0.004 : 0;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w + lap, h, d + lap), [edge, edge, topMat, edge, edge, edge]);
     mesh.position.set(...piece.pos);
     if (piece.quat) mesh.quaternion.set(...piece.quat);
     mesh.receiveShadow = true;
@@ -214,6 +231,20 @@ function buildPiece(piece: Piece, out: BuiltHole, addBody: (b: CANNON.Body, s: S
   } else if (piece.type === 'deco') {
     out.group.add(piece.visual);
   }
+}
+
+/** Bande aus builder.ts als Linie von Ecke zu Ecke (der Körper ragt an beiden Enden um die halbe Dicke darüber hinaus) */
+function boxLine({ pos, size: [, h, d], quat }: BoxPiece): WallLine {
+  const q = quat ? new THREE.Quaternion(...quat) : new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+  const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+  const right = new THREE.Vector3().crossVectors(dir, up);
+  const top = new THREE.Vector3(...pos).addScaledVector(up, h / 2);
+  const reach = d / 2 - HALF_T;
+  // Zwischenpunkte halten die Rundhölzer und den Schmuck gleichmäßig
+  const n = Math.max(1, Math.ceil((reach * 2) / 0.35));
+  const points = Array.from({ length: n + 1 }, (_, i) => ({ top: top.clone().addScaledVector(dir, ((i / n) * 2 - 1) * reach), up, right, from: -HALF_T, to: HALF_T }));
+  return { points, height: h, out: 0 };
 }
 
 /** Welliges Grün: hohe Stellen heller, tiefe dunkler, damit man das Gefälle lesen kann */
@@ -398,7 +429,7 @@ function buildCupFloor(p: BoxPiece, def: HoleDef, out: BuiltHole, addBody: (b: C
   shape.holes.push(hole);
   const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 40 });
   geo.rotateX(-Math.PI / 2);
-  const mesh = new THREE.Mesh(geo, surface === 'grass' && !p.color ? floorMaterial(false) : lambert(p.color ?? SURFACES[surface].color));
+  const mesh = new THREE.Mesh(geo, [surface === 'grass' && !p.color ? floorMaterial(false) : lambert(p.color ?? SURFACES[surface].color), lambert(MAP.earthTop)]);
   mesh.position.y = y + h / 2 - h; // Oberkante = Bodenhöhe
   mesh.receiveShadow = true;
   out.group.add(mesh);
@@ -485,6 +516,9 @@ function buildFlag(def: HoleDef, out: BuiltHole, realCup: boolean) {
   out.group.add(flagGroup);
 }
 
+/** Zur Halfpipe hin läuft die Bande schmal aus, dort übernimmt der hochgezogene Rand */
+const wallThickness = (t: TrackPiece, s: TrackSample) => WALL_T * (1 - 0.8 * smoothstep(s.pipe, 0, pipeLimit(s, wallHeight(t))));
+
 function buildTrack(piece: TrackPiece, out: BuiltHole, addBody: (b: CANNON.Body, s: SurfaceId) => void) {
   const meshes = buildTrackMeshes(piece);
   const track: BuiltTrack = { piece, samples: meshes.samples, floorBodies: new Set() };
@@ -516,23 +550,13 @@ function buildTrack(piece: TrackPiece, out: BuiltHole, addBody: (b: CANNON.Body,
       addBody(body, 'wall');
       out.bouncy.add(body);
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(w.visPositions, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(w.visColors, 3));
-    geo.setIndex(w.visIndices);
-    geo.computeVertexNormals();
-    geo.setAttribute('pp', new THREE.Float32BufferAttribute(w.visPP, 3));
-    geo.addGroup(0, w.topFrom[0], 0);
-    geo.addGroup(w.topFrom[0], w.topFrom[1] - w.topFrom[0], 1);
-    geo.addGroup(w.topFrom[1], w.visIndices.length - w.topFrom[1], 0);
-    const mesh = new THREE.Mesh(geo, wallMaterials());
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    out.group.add(mesh);
-    const path = meshes.samples.slice(w.from, w.to + 1).map((s) => ({ p: s.center.clone().addScaledVector(s.right, w.side * (s.width / 2 + 0.1)), up: s.up, out: s.right.clone().multiplyScalar(w.side), dist: s.dist }));
-    const h = piece.wallHeight ?? 0.45;
-    out.group.add(railsAlong(path, h));
-      decorate(path, h);
+    const height = wallHeight(piece);
+    const points = meshes.samples.slice(w.from, w.to + 1).map((t) => {
+      const inner = -w.side * HALF_T, outer = inner + w.side * wallThickness(piece, t);
+      const top = t.center.clone().addScaledVector(t.right, w.side * (t.width / 2 + HALF_T)).addScaledVector(t.up, height);
+      return { top, up: t.up, right: t.right, from: Math.min(inner, outer), to: Math.max(inner, outer) };
+    });
+    wallLines?.push({ points, height, out: w.side });
   }
 }
 
@@ -589,21 +613,36 @@ function buildSkirts(t: TrackPiece, samples: TrackSample[], out: BuiltHole) {
     if (bridge) buildBridge(t, run, samples, out);
   }
   function skirtRun(run: TrackSample[]) {
-    for (const side of [-1, 1]) {
-      const pts = run.map((s) => {
-        const wall = !!t.segments[s.seg]?.walls && s.pipe < 0.05;
-        const edge = profile(s, side < 0 ? 0 : K - 1);
-        // unter der Bande ansetzen, damit sich Bande und Erde nicht überlagern (Flimmern)
-        if (wall) edge.addScaledVector(s.right, side * 0.2).addScaledVector(s.up, -0.32);
-        else edge.addScaledVector(s.up, -0.02);
-        return edge;
-      });
-      strip(pts);
-    }
-    // Enden
-    for (const s of [run[0], run[run.length - 1]]) {
-      const pts: THREE.Vector3[] = [];
-      for (let j = 0; j < K; j++) pts.push(profile(s, j).addScaledVector(s.up, -0.02));
+    /** Rand der Bahn an einer Stelle, unter einer Bande etwas weiter außen und dahinter versteckt */
+    const rim = (s: TrackSample, side: number, wall: boolean) => {
+      const edge = profile(s, side < 0 ? 0 : K - 1);
+      if (!wall) return edge.addScaledVector(s.up, -0.002);
+      return s.center.clone().addScaledVector(s.right, side * (s.width / 2 + wallThickness(t, s) - 0.01)).addScaledVector(s.up, 0.02 - WALL_DROP);
+    };
+    const walled = run.map((s, i) => {
+      // die letzte Reihe gehört schon zum nächsten Abschnitt, zählt hier aber noch zu diesem
+      const seg = i === run.length - 1 && i ? run[i - 1].seg : s.seg;
+      return hasWall(t, s, seg);
+    });
+    for (const side of [-1, 1])
+      strip(
+        run.flatMap((s, i) => {
+          const wall = walled[i];
+          // wo die Bande anfängt oder aufhört, springt der Sockel an derselben Stelle zurück
+          const before = i > 0 && walled[i - 1] !== wall ? [rim(s, side, !wall)] : [];
+          return [...before, rim(s, side, wall)];
+        }),
+      );
+    // Enden, bis unter die Banden
+    for (const i of [0, run.length - 1]) {
+      const s = run[i];
+      const pts = Array.from({ length: K }, (_, j) => profile(s, j).addScaledVector(s.up, -0.02));
+      if (walled[i]) {
+        // unter der Bande tiefer, sonst flimmert ihr Ende
+        const foot = (side: number) => s.center.clone().addScaledVector(s.right, (side * s.width) / 2).addScaledVector(s.up, 0.02 - WALL_DROP);
+        pts.unshift(rim(s, -1, true), foot(-1));
+        pts.push(foot(1), rim(s, 1, true));
+      }
       strip(pts);
     }
   }
@@ -628,7 +667,7 @@ function buildBridge(t: TrackPiece, run: TrackSample[], all: TrackSample[], out:
   const indices: number[] = [];
   run.forEach((s, i) => {
     for (const side of [-1, 1]) {
-      const v = s.center.clone().addScaledVector(s.right, side * (s.width / 2 + 0.2));
+      const v = s.center.clone().addScaledVector(s.right, side * (s.width / 2 + (hasWall(t, s) ? wallThickness(t, s) - 0.01 : 0)));
       positions.push(v.x, v.y - BRIDGE_T + 0.02, v.z);
     }
     if (i) indices.push(i * 2 - 2, i * 2, i * 2 - 1, i * 2 - 1, i * 2, i * 2 + 1);
@@ -644,7 +683,7 @@ function buildBridge(t: TrackPiece, run: TrackSample[], all: TrackSample[], out:
     if (s.dist - last < 3) continue;
     last = s.dist;
     for (const side of [-1, 1]) {
-      const v = s.center.clone().addScaledVector(s.right, side * (s.width / 2));
+      const v = s.center.clone().addScaledVector(s.right, side * (s.width / 2 - (hasWall(t, s) ? 0 : 0.15)));
       const top = v.y - BRIDGE_T;
       const blocked = all.some((o) => o.center.y < v.y - 0.8 && Math.hypot(o.center.x - v.x, o.center.z - v.z) < o.width / 2 + 0.35);
       if (blocked || top - GROUND_Y < 0.3) continue;

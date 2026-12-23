@@ -24,8 +24,8 @@ export interface TrackSample {
 export interface TrackMeshes {
   /** Boden-Netze, gruppiert nach Untergrund (jedes ein eigener Physik-Körper) */
   floors: { surface: SurfaceId; color?: number; positions: number[]; indices: number[]; colors: number[]; pp: number[] }[];
-  /** Banden: Innenfläche für die Physik, Volumen für die Grafik */
-  walls: { physPositions: number[]; physIndices: number[]; visPositions: number[]; visIndices: number[]; visColors: number[]; visPP: number[]; topFrom: number[]; from: number; to: number; side: 1 | -1 }[];
+  /** Banden: Innenfläche für die Physik, die Grafik entsteht in joints.ts */
+  walls: { physPositions: number[]; physIndices: number[]; from: number; to: number; side: 1 | -1 }[];
   samples: TrackSample[];
 }
 
@@ -53,23 +53,21 @@ export function sampleTrack(t: TrackPiece): TrackSample[] {
     }
   }
   // Halfpipe-Anteil weich überblenden
-  const raw = samples.map((s) => (t.segments[s.seg]?.kind === 'pipe' ? 1 : 0));
   const varied = t.segments.some((s) => s.width !== undefined);
-  const widths = samples.map((s) => t.segments[s.seg]?.width ?? t.width);
-  for (let i = 0; i < samples.length; i++) {
-    let sum = 0;
+  const total = dist;
+  const starts = t.segments.map((_, k) => samples.find((s) => s.seg === k)?.dist ?? total);
+  for (const s of samples) {
+    // Anteil jedes Abschnitts an dem Stück Strecke rund um diese Stelle
+    const from = Math.max(0, s.dist - BLEND / 2), to = Math.min(total, s.dist + BLEND / 2);
+    let pipe = 0;
     let wide = 0;
-    let n = 0;
-    for (let j = 0; j < samples.length; j++) {
-      if (Math.abs(samples[j].dist - samples[i].dist) <= BLEND / 2) {
-        sum += raw[j];
-        wide += widths[j];
-        n++;
-      }
-    }
-    const p = sum / n;
-    samples[i].pipe = p * p * (3 - 2 * p); // smoothstep
-    if (varied) samples[i].width = wide / n;
+    t.segments.forEach((seg, k) => {
+      const share = Math.max(0, Math.min(to, starts[k + 1] ?? total) - Math.max(from, starts[k])) / (to - from);
+      if (seg.kind === 'pipe') pipe += share;
+      wide += share * (seg.width ?? t.width);
+    });
+    s.pipe = pipe * pipe * (3 - 2 * pipe); // smoothstep
+    if (varied) s.width = wide;
   }
   return samples;
 }
@@ -84,6 +82,21 @@ export function profile(s: TrackSample, j: number): THREE.Vector3 {
   const h = (half - Math.cos(theta) * half) * s.pipe;
   return s.center.clone().addScaledVector(s.right, lateral).addScaledVector(s.up, h);
 }
+
+export const wallHeight = (t: TrackPiece) => t.wallHeight ?? 0.45;
+/** Halfpipe-Anteil, ab dem der hochgezogene Rand so hoch ist wie die Bande */
+export const pipeLimit = (s: TrackSample, h: number) => Math.min(1, h / (s.width / 2));
+
+/** Steht an dieser Stelle eine Bande? Zur Halfpipe hin so lange, bis der Rand der Rinne ihre Höhe erreicht */
+export function hasWall(t: TrackPiece, s: TrackSample, seg = s.seg): boolean {
+  const o = t.segments[seg];
+  if (!o || o.gap) return false;
+  const walls = o.kind === 'pipe' ? nextToWall(t, seg) : !!o.walls;
+  return walls && s.pipe < pipeLimit(s, wallHeight(t));
+}
+
+/** Grenzt der Halfpipe-Abschnitt an einen flachen mit Banden? */
+const nextToWall = (t: TrackPiece, seg: number) => [seg - 1, seg + 1].some((i) => t.segments[i]?.kind === 'flat' && !!t.segments[i].walls && !t.segments[i].gap);
 
 export function buildTrackMeshes(t: TrackPiece): TrackMeshes {
   const samples = sampleTrack(t);
@@ -102,16 +115,15 @@ export function buildTrackMeshes(t: TrackPiece): TrackMeshes {
     }
   }
 
-  // Banden: zusammenhängende Läufe mit walls=true und (fast) flachem Profil
-  const hasWall = (i: number) => !!t.segments[samples[i].seg]?.walls && !isGap(i) && samples[i].pipe < 0.05;
-  const wallH = t.wallHeight ?? 0.45;
+  // Banden: zusammenhängende Läufe mit walls=true
+  const wallH = wallHeight(t);
   let runStart = -1;
   for (let i = 0; i <= samples.length; i++) {
-    const on = i < samples.length && hasWall(i);
+    const on = i < samples.length && hasWall(t, samples[i]);
     if (on && runStart < 0) runStart = i;
     if (!on && runStart >= 0) {
-      // vor einer Lücke bis genau an die Kante bauen
-      const end = i < samples.length && isGap(i) ? i : i - 1;
+      // bis genau an die Grenze des Abschnitts bauen
+      const end = Math.min(i, samples.length - 1);
       if (end > runStart) {
         out.walls.push(wallRun(samples, runStart, end, wallH, 1));
         out.walls.push(wallRun(samples, runStart, end, wallH, -1));
@@ -166,67 +178,20 @@ function floorRun(samples: TrackSample[], from: number, to: number, surface: Sur
 
 
 function wallRun(samples: TrackSample[], from: number, to: number, h: number, side: 1 | -1) {
-  const WALL_SIDE = new THREE.Color(1, 1, 1), WALL_TOP = WALL_SIDE;
-  const T = 0.2;
   const physPositions: number[] = [];
   const physIndices: number[] = [];
-  const visPositions: number[] = [];
-  const visColors: number[] = [];
-  const visIndices: number[] = [];
-  const push = (arr: number[], v: THREE.Vector3) => arr.push(v.x, v.y, v.z);
-  // Querschnitt pro Probe: innen unten, innen oben, außen oben, außen unten
-  const rows: THREE.Vector3[][] = [];
   for (let i = from; i <= to; i++) {
     const s = samples[i];
-    const half = s.width / 2;
-    const edge = s.center.clone().addScaledVector(s.right, side * half);
-    const outer = s.center.clone().addScaledVector(s.right, side * (half + T));
-    const lowIn = edge.clone().addScaledVector(s.up, -0.3);
-    const highIn = edge.clone().addScaledVector(s.up, h);
-    rows.push([lowIn, highIn, outer.clone().addScaledVector(s.up, h), outer.clone().addScaledVector(s.up, -0.3)]);
-    push(physPositions, lowIn);
-    push(physPositions, highIn);
+    const edge = s.center.clone().addScaledVector(s.right, (side * s.width) / 2);
+    for (const y of [-0.3, h]) physPositions.push(...edge.clone().addScaledVector(s.up, y).toArray());
   }
-  const n = rows.length;
-  for (let r = 0; r < n - 1; r++) {
+  for (let r = 0; r < to - from; r++) {
     const a = r * 2, b = a + 1, c = a + 2, d = a + 3;
     // Innenfläche zeigt zur Fahrbahn
     if (side === 1) physIndices.push(a, b, c, b, d, c);
     else physIndices.push(a, c, b, b, c, d);
   }
-  // Grafik: jede Fläche mit eigenen Ecken (saubere, flache Schattierung), Deckel an den Enden
-  const visPP: number[] = [];
-  const topFrom: number[] = [];
-  const quadStrip = (f: number, color: THREE.Color) => {
-    if (f === 1) topFrom.push(visIndices.length);
-    const base = visPositions.length / 3;
-    for (const row of rows) {
-      push(visPositions, row[f]);
-      push(visPositions, row[(f + 1) % 4]);
-      const d = samples[from + rows.indexOf(row)].dist;
-      const hs = [-0.3, h, h + T, h + T + 0.3 + h];
-      visPP.push(d, hs[f] + 0.001, 0, d, hs[f + 1] + 0.001, 0);
-      visColors.push(color.r, color.g, color.b, color.r, color.g, color.b);
-    }
-    for (let r = 0; r < n - 1; r++) {
-      const a = base + r * 2, b = a + 1, c = a + 2, d = a + 3;
-      visIndices.push(a, c, b, b, c, d);
-    }
-  };
-  quadStrip(0, WALL_SIDE); // innen
-  quadStrip(1, WALL_TOP); // oben
-  topFrom.push(visIndices.length);
-  quadStrip(2, WALL_SIDE); // außen
-  for (const row of [rows[0], rows[n - 1]]) {
-    const base = visPositions.length / 3;
-    for (const v of row) {
-      push(visPositions, v);
-      visPP.push(0, v.y, 0);
-      visColors.push(WALL_SIDE.r, WALL_SIDE.g, WALL_SIDE.b);
-    }
-    visIndices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  }
-  return { physPositions, physIndices, visPositions, visIndices, visColors, visPP, topFrom, from, to, side };
+  return { physPositions, physIndices, from, to, side };
 }
 
 /** Höhe/Normal-Hilfe für Platzierungen außerhalb: nächstgelegene Probe */
