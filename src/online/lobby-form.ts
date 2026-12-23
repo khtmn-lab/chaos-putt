@@ -20,6 +20,7 @@ export function limitText(meta: LobbyMeta | undefined): string {
   const parts: string[] = [];
   if (meta?.time) parts.push(meta.time % 60 ? `${meta.time} s` : `${meta.time / 60} min`);
   if (meta?.strokes) parts.push(`höchstens ${meta.strokes} Schläge`);
+  if (meta?.noBump) parts.push('kein Rempeln');
   return parts.join(' · ');
 }
 
@@ -58,6 +59,7 @@ export class LobbyForm {
     choose('visibility', meta.isPublic ? 'public' : 'private');
     choose('max-players', String([2, 4, 6, 8].find((n) => n >= meta.maxPlayers) ?? 8));
     if (meta.rounds) choose('rounds', String(meta.rounds));
+    choose('bumps', meta.noBump ? 'off' : 'on');
     setLimit('limit-time', meta.time);
     setLimit('limit-strokes', meta.strokes);
   }

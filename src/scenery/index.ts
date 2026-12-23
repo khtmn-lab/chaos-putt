@@ -208,6 +208,8 @@ export interface Scenery {
   heightAt: (x: number, z: number) => number;
   /** Pflanzendichte: 1 = normal, weniger = luftig, mehr = dicht (bis MAX_PLANTS) */
   setDensity: (k: number) => void;
+  /** Ab jetzt zu sehen: Lampenlicht und Gras gelten immer nur für eine Landschaft */
+  enter: () => void;
   /** ball = eigener Ball, dem das Publikum nachschaut und das Gras ausweicht */
   update: (t: number, ball?: THREE.Vector3) => void;
   /** Publikum am Grün (nicht im Editor) */
@@ -219,7 +221,17 @@ export interface Scenery {
   dispose: () => void;
 }
 
-export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, light, keep = [] }: SceneryPick): Scenery {
+/** Landschaft am Stück bauen */
+export function buildScenery(def: HoleDef, built: BuiltHole, look: SceneryPick): Scenery {
+  const steps = sceneryParts(def, built, look);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** Dasselbe in kleinen Stücken: an jedem yield darf das Spiel ein Bild zeichnen (src/preload.ts) */
+export function* sceneryParts(def: HoleDef, built: BuiltHole, { theme, seed, light, keep = [] }: SceneryPick): Generator<void, Scenery> {
   const group = new THREE.Group();
   const owned: { dispose: () => void }[] = [];
   const spins: { o: THREE.Object3D; speed: number; axis: 'x' | 'y' | 'z' }[] = [];
@@ -257,6 +269,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   const wet = g3.clone().multiplyScalar(0.7);
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
+    if (i % 200 === 0) yield;
     const x = pos.getX(i) + center.x, z = pos.getZ(i) + center.y;
     const y = heightAt(x, z, clearance(x, z));
     pos.setXYZ(i, x, y - 0.02, z);
@@ -510,6 +523,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
       taken.push({ ...s, r: 1.3 });
       put(theme.wayside[Math.floor(rand() * theme.wayside.length)], s.x, s.z, s.d, 0.95 + rand() * 0.15, rand, s.yaw + (rand() - 0.5) * 0.3);
     }
+    yield;
     alive.push(buildAnimals(theme.id, seed, world));
     // Neben jedem Versteck wächst ein Busch: man muss schon hinschauen
     for (const [x, z] of keep) {
@@ -524,6 +538,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
       }
     }
   }
+  yield;
   if (!light) {
     alive.push(
       buildLife(theme.id, seed, world, {
@@ -581,11 +596,11 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   for (const f of swim) f(0);
 
   /** Raster ablaufen: pro Zelle eigener Zufall, dadurch bleibt der Wald beim Umbauen der Strecke stehen */
-  const scatter = (cell: number, salt: number, maxD: number, fn: (x: number, z: number, d: number, r: () => number) => void) => {
+  const scatter = function* (cell: number, salt: number, maxD: number, fn: (x: number, z: number, d: number, r: () => number) => void) {
     const m = Math.min(extent - 4, Math.max(size.x, size.y) / 2 + maxD + cell);
     const x0 = Math.floor((center.x - m) / cell), x1 = Math.ceil((center.x + m) / cell);
     const z0 = Math.floor((center.y - m) / cell), z1 = Math.ceil((center.y + m) / cell);
-    for (let i = x0; i <= x1; i++)
+    for (let i = x0; i <= x1; i++, yield)
       for (let j = z0; j <= z1; j++) {
         const r = mulberry(hash(seed, salt, i, j));
         const x = (i + 0.5 + (r() - 0.5) * 0.75) * cell, z = (j + 0.5 + (r() - 0.5) * 0.75) * cell;
@@ -600,7 +615,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   const thin = light ? 0.35 : 1;
 
   // Wald: am dichtesten im Ring um die Bahn, im Dunst weiter hinten lockerer
-  scatter(light ? 4.5 : 3.1, 1, light ? 45 : 110, (x, z, d, r) => {
+  yield* scatter(light ? 4.5 : 3.1, 1, light ? 45 : 110, (x, z, d, r) => {
     if (d < 4.6) return;
     const [dense, sparse] = theme.forest;
     const p = (sparse + (dense - sparse) * woods(x, z)) * smooth(d, 3, 9) * (1 - 0.45 * smooth(d, 45, 90));
@@ -609,7 +624,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     put(choose(theme.trees, r), x, z, d, ((d < 9 ? 0.7 : 0.85) + r() * 0.5) * (theme.treeScale ?? 1), r);
   });
   // Unterholz
-  scatter(2.3, 2, light ? 20 : 45, (x, z, d, r) => {
+  yield* scatter(2.3, 2, light ? 20 : 45, (x, z, d, r) => {
     if (d < 1.6) return;
     rank = r() / (0.34 * thin * (1 - 0.6 * smooth(d, 14, 40)));
     if (rank > MAX_PLANTS || !roomy(x, z, 0.7) || !dry(heightAt(x, z, d))) return;
@@ -617,13 +632,13 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   });
   if (!light) {
     // Gras und Blumeninseln nah an der Bahn
-    scatter(0.8, 3, 11, (x, z, d, r) => {
+    yield* scatter(0.8, 3, 11, (x, z, d, r) => {
       if (d < 0.3) return;
       rank = r() / Math.max(0.001, 0.62 * (1 - smooth(d, 5, 11)));
       if (rank > MAX_PLANTS || !isFree(x, z, 0)) return;
       put(theme.grass, x, z, d, 0.8 + r() * 0.8, r);
     });
-    scatter(0.75, 4, 12, (x, z, d, r) => {
+    yield* scatter(0.75, 4, 12, (x, z, d, r) => {
       const patch = Math.sin(x * 0.55 + off) * Math.cos(z * 0.6 - off) + Math.sin((x - z) * 0.23 + off);
       if (d < 0.5 || patch < 0.75) return;
       rank = r() / 0.6;
@@ -633,6 +648,8 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     });
   }
 
+  yield;
+  let lightGain = 0;
   if (!light) {
     // Halme direkt am Bahnrand: oben an der Kante und unten, wo die Erde ins Gelände übergeht
     const list = bladesOf(theme.id), [, , tall, share] = bladeLook(theme.id);
@@ -667,6 +684,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
       }
     });
     rank = 0;
+    yield;
 
     const { lamps, shafts } = mood(theme.id);
     // die Banden der Almhütte haben schon eigene Lichterketten
@@ -684,13 +702,13 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
         owned.push(beams.geometry, beams.material as THREE.Material);
       }
     }
-    paintLights(lights, party ? Math.max(lamps, 0.6) : lamps);
-  } else paintLights([], 0);
-  clearPush();
+    lightGain = party ? Math.max(lamps, 0.6) : lamps;
+  }
 
   const tint = new THREE.Color();
   const beds: { mesh: THREE.InstancedMesh; at: number[] }[] = [];
   for (const t of tiles.values()) {
+    yield;
     const inst = new THREE.InstancedMesh(t.geo, t.mat, t.m.length);
     // was zuerst wegfällt, liegt hinten: die Dichte stellt nur noch die Anzahl um
     const order = t.at.map((_, i) => i).sort((a, b) => t.at[a] - t.at[b]);
@@ -720,6 +738,10 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   return {
     group,
     terrain,
+    enter: () => {
+      paintLights(lights, lightGain);
+      clearPush();
+    },
     setDensity,
     clearance,
     obstacles,
