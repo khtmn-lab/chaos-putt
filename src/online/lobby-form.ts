@@ -24,6 +24,7 @@ export function limitText(meta: LobbyMeta | undefined): string {
   if (meta?.strokes) parts.push(`höchstens ${meta.strokes} Schläge`);
   if (meta?.build) parts.push(`${meta.build} s Bauzeit`);
   if (meta?.off) parts.push(`${meta.off.length} ${meta.off.length === 1 ? 'Gegenstand' : 'Gegenstände'} aus`);
+  if (meta?.noBump) parts.push('kein Rempeln');
   return parts.join(' · ');
 }
 
@@ -67,6 +68,7 @@ export class LobbyForm {
     if (meta.rounds) choose('rounds', String(meta.rounds));
     choose('build-time', String(meta.build ?? BUILD_TIME));
     this.items.set(meta.off);
+    choose('bumps', meta.noBump ? 'off' : 'on');
     setLimit('limit-time', meta.time);
     setLimit('limit-strokes', meta.strokes);
   }

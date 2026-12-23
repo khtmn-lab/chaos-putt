@@ -47,6 +47,10 @@ export interface LobbyMeta {
   build?: number;
   /** Gegenstände, die der Host abgewählt hat */
   off?: ItemType[];
+  /** Bälle stoßen nicht zusammen */
+  noBump?: boolean;
+  /** Wem die Leitung übergeben wurde. Fehlt er oder ist er weg, leitet, wer am längsten da ist */
+  host?: string;
 }
 
 export interface PlayerInfo {
@@ -118,7 +122,8 @@ export interface ScoreMsg {
 type Handlers = {
   onPlayers: (players: PlayerInfo[]) => void;
   onStart: (participants: string[], seed?: number, meta?: LobbyMeta) => void;
-  onHole: (index: number, items?: PlacedItem[]) => void;
+  /** tied = Stechen: nur diese Spieler spielen das Loch */
+  onHole: (index: number, items?: PlacedItem[], tied?: string[]) => void;
   onBuild: (round: number) => void;
   onPlace: (owner: string, item: PlacedItem | null) => void;
   /** Wo ein Mitspieler seinen Gegenstand gerade hinhält, null = nichts in der Hand */
@@ -149,6 +154,11 @@ type Handlers = {
   /** Der Host hat mich entfernt */
   onKicked?: () => void;
 };
+
+/** Der Host steht immer vorn, danach geht es nach der Reihenfolge des Beitritts */
+export function hostFirst(players: PlayerInfo[], host: string | undefined): PlayerInfo[] {
+  return [...players].sort((a, b) => Number(b.id === host) - Number(a.id === host) || a.joinedAt - b.joinedAt);
+}
 
 /** So viele Einträge werden höchstens beachtet, falls jemand einen Kanal flutet */
 const MAX_PRESENT = 24;
@@ -197,11 +207,11 @@ export class Room {
         const mine = list.find((p) => p.id === me.id);
         list.length = Math.min(list.length, MAX_PRESENT);
         if (mine && !list.includes(mine)) list.push(mine);
-        this.players = list;
-        this.h.onPlayers(list);
+        this.players = hostFirst(list, this.lobby?.host);
+        this.h.onPlayers(this.players);
       })
       .on('broadcast', { event: 'start' }, this.on(check.startMsg, (m) => this.h.onStart(m.participants, m.seed, m.meta)))
-      .on('broadcast', { event: 'hole' }, this.on(check.holeMsg, (m) => this.h.onHole(m.index, m.items)))
+      .on('broadcast', { event: 'hole' }, this.on(check.holeMsg, (m) => this.h.onHole(m.index, m.items, m.tied)))
       .on('broadcast', { event: 'build' }, this.on(check.buildMsg, (round) => this.h.onBuild(round)))
       .on('broadcast', { event: 'place' }, this.on(check.placeMsg, (m) => this.isOther(m.owner) && this.h.onPlace(m.owner, m.item)))
       .on('broadcast', { event: 'hold' }, this.on(check.holdMsg, (m) => this.isOther(m.owner) && this.h.onHold?.(m.owner, m.hold)))
@@ -279,6 +289,7 @@ export class Room {
   async claimMeta(meta: LobbyMeta) {
     this.lobby = { ...meta, rev: (this.lobby?.rev ?? 0) + 1 };
     this.me = { ...this.me, lobby: this.lobby };
+    this.players = hostFirst(this.players, this.lobby.host);
     await this.track();
   }
 
@@ -291,8 +302,8 @@ export class Room {
     this.send('start', { participants, seed, meta: this.meta });
   }
 
-  nextHole(index: number, items?: PlacedItem[]) {
-    this.send('hole', { index, items });
+  nextHole(index: number, items?: PlacedItem[], tied?: string[]) {
+    this.send('hole', { index, items, tied });
   }
 
   startBuild(round: number) {

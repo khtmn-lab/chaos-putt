@@ -26,6 +26,8 @@ Gegenstände (rein zufällig): Mauer, Bumper, Drehmühle, Schanze, Booster, Tram
 
 Im Multiplayer spielen alle jedes Loch gleichzeitig, weiter geht es erst, wenn alle fertig sind. Pro Loch gibt es 2 Minuten, danach zählen 10 Schläge. Wer fertig ist, schaut den anderen zu (Q/E wechselt den Spieler).
 
+**Stechen:** Liegen am Ende mehrere gleichauf vorn, spielen nur sie noch ein Loch (höchstens drei), die anderen schauen zu. Es zählt nicht zur Gesamtzahl (`src/online/playoff.ts`). Der Host kann in der Lobby Rempeln ausschalten und die Leitung mit dem Kronen-Knopf abgeben.
+
 Fällt der Ball von der Bahn, kommt er zurück an die letzte Stelle (+1 Strafschlag). Nach 10 Schlägen ist das Loch vorbei.
 
 ## Kampagnen
@@ -156,6 +158,7 @@ Vor jeder Wiederherstellung wird der aktuelle Stand gesichert, gelöscht wird da
 - `src/aiming.ts` – Zielpfeil, sichtbarer Schläger, Landepunkt; `src/marks.ts` – Rollspuren, Schmutz am Ball und nasse Spur; `src/camera.ts` – Kamera weicht Hindernissen aus, Blick von oben.
 - `src/clubs.ts` – Schläger zum Aussuchen (neuer Schläger = Eintrag in `CLUBS`); `src/rim.ts` – Kreisen am Lochrand; `src/shake.ts` – Kamera wackelt bei Explosionen.
 - `src/nametags.ts` – Namen über den Bällen; `src/progress.ts` – Fortschrittsleiste (Weg zum Loch aus `course/route.ts`); `src/slowmo.ts` – wann und wie die Zeitlupe am Loch läuft.
+- `src/preload.ts` – baut das nächste Loch schon während des Spielens in kleinen Stücken.
 - `src/net.ts` – Räume über Supabase Realtime, öffentliche Lobby-Liste, Runden speichern.
 - `src/online/` – Wiederverbinden, Zuschauen, Verbindungsanzeige, Übungsgrün, Freunde online, Hinweis auf neue Version.
 - `src/main.ts` – Menüs, Lobby, Ablauf, Timer, Punkte.

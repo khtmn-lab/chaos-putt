@@ -19,6 +19,7 @@ import { SURFACES, type Surface } from './course/surfaces';
 import { longRoute, type Route } from './course/route';
 import { NameTags } from './nametags';
 import { itemThumb } from './item-thumbs';
+import { Preload, type Ready } from './preload';
 import { SlowMo } from './slowmo';
 import { GhostMotion } from './online/motion';
 import { colorTexture, ownerRing, spinBall, TubeRide } from './gadgets';
@@ -252,6 +253,19 @@ export class Game {
   private scenery: { key: string; def: HoleDef; built: Scenery } | null = null;
   private hemi = new THREE.HemisphereLight();
   private terrain: THREE.Object3D | null = null;
+  /** Das nächste Loch, schon im Voraus gebaut */
+  private next = new Preload({
+    build: (def, look) => {
+      const now = this.look.theme.id;
+      setDesign(look.theme.id);
+      const built = buildHole(def, this.surfaceMats);
+      setDesign(now);
+      return built;
+    },
+    done: ({ built, scenery }) => {
+      for (const g of [built.group, scenery.group]) void this.renderer.compileAsync(g, this.camera, this.scene).catch(() => {});
+    },
+  });
   private hidden = new HiddenBall(this.scene);
   private fx = new Effects();
   /** gespiegelte Steuerung für so viele Schläge */
@@ -457,6 +471,8 @@ export class Game {
   private drag: 'none' | 'look' | 'charge' | 'edit' = 'none';
   private dragPointer = -1;
   paused = false;
+  /** Stoßen Bälle zusammen? (Einstellung der Lobby) */
+  bumps = true;
   /** Empfindlichkeit aus den Einstellungen (1 = normal) */
   lookSpeed = 1;
   aimSpeed = 1;
@@ -1167,7 +1183,8 @@ export class Game {
     });
     this.holeGroup.clear();
 
-    const built = buildHole(def, this.surfaceMats);
+    const ready = this.edit ? null : this.next.take(def, this.look);
+    const built = ready?.built ?? buildHole(def, this.surfaceMats);
     for (const b of built.bodies) this.world.addBody(b);
     this.holeBodies = built.bodies;
     this.baseSurfaces = built.surfaceOf;
@@ -1180,7 +1197,7 @@ export class Game {
     else this.indexItems();
     this.realCup = built.realCup;
     this.holeGroup.add(built.group);
-    this.showScenery(def, built);
+    this.showScenery(def, built, ready);
     this.showSign(def, label);
     this.holeAnims = [];
     this.fades = [];
@@ -1303,7 +1320,12 @@ export class Game {
     return this.look.theme.id;
   }
 
-  private showScenery(def: HoleDef, built: BuiltHole) {
+  /** Dieses Loch kommt als Nächstes: schon bauen, während noch gespielt wird (nach loadHole) */
+  preload(def: HoleDef, look: SceneryPick) {
+    this.next.start(def, look);
+  }
+
+  private showScenery(def: HoleDef, built: BuiltHole, ready: Ready | null) {
     const look = this.edit ? this.editLook : this.look;
     const key = `${look.theme.id}|${look.seed}|${!!look.light}`;
     // Bau-Phase und Runde danach nutzen dieselbe Landschaft: nicht neu bauen
@@ -1311,9 +1333,10 @@ export class Game {
     if (!old || old.key !== key) this.applyLook(look);
     if (!old || old.key !== key || old.def !== def) {
       old?.built.dispose();
-      this.scenery = { key, def, built: buildScenery(def, built, look) };
+      this.scenery = { key, def, built: ready?.scenery ?? buildScenery(def, built, look) };
+      this.scenery.built.enter();
       this.scenery.built.setDensity(this.plants);
-    }
+    } else ready?.scenery.dispose();
     this.holeGroup.add(this.scenery!.built.group);
     this.terrain = this.scenery!.built.terrain;
   }
@@ -1434,6 +1457,7 @@ export class Game {
    * einmal getrennt haben (gemeinsamer Start), und ohne Physik-Körper, damit nichts auseinander drückt.
    */
   private collideGhosts() {
+    if (!this.bumps) return;
     const me = this.ball.position;
     const v = this.ball.velocity;
     const now = performance.now();
@@ -1503,7 +1527,7 @@ export class Game {
 
   /** Von einem Mitspieler getroffen: Rückstoß übernehmen */
   receiveHit(dv: [number, number, number]) {
-    if (!this.hole || this.sunk || this.buildPhase) return;
+    if (!this.bumps || !this.hole || this.sunk || this.buildPhase) return;
     const v = this.ball.velocity;
     v.x += dv[0];
     v.y += Math.max(0, dv[1]);
@@ -2145,6 +2169,7 @@ export class Game {
     this.updateTags();
     this.updateBackdrop(t);
     this.draw();
+    if ((!this.moving || this.sunk) && this.drag === 'none') this.next.work();
   }
 
   /** Noch nicht gerechnete Zeit, immer kleiner als ein Takt */

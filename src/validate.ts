@@ -64,6 +64,8 @@ export function lobbyMeta(v: unknown): LobbyMeta | undefined {
     rounds: ROUNDS.includes(m.rounds as number) ? (m.rounds as number) : undefined,
     build: BUILD_TIMES.includes(m.build as number) ? (m.build as number) : undefined,
     off: Array.isArray(m.off) && m.off.length ? [...new Set(m.off.slice(0, 64).filter(isItem))] : undefined,
+    noBump: m.noBump === true || undefined,
+    host: isId(m.host) ? m.host : undefined,
   };
 }
 
@@ -113,11 +115,12 @@ export function startMsg(v: unknown): { participants: string[]; seed?: number; m
   return { participants: m.participants.filter(isId), seed: isInt(m.seed, 0, 0xffffffff) ? m.seed : undefined, meta: lobbyMeta(m.meta) };
 }
 
-export function holeMsg(v: unknown): { index: number; items?: PlacedItem[] } | null {
+export function holeMsg(v: unknown): { index: number; items?: PlacedItem[]; tied?: string[] } | null {
   const m = obj(v);
   if (!isInt(m.index, 0, MAX_HOLE - 1)) return null;
-  if (!Array.isArray(m.items)) return { index: m.index };
-  return { index: m.index, items: m.items.slice(0, MAX_ITEMS).map(placedItem).filter((i): i is PlacedItem => !!i) };
+  const tied = Array.isArray(m.tied) ? ids(m.tied, 32) : undefined;
+  if (!Array.isArray(m.items)) return { index: m.index, tied };
+  return { index: m.index, tied, items: m.items.slice(0, MAX_ITEMS).map(placedItem).filter((i): i is PlacedItem => !!i) };
 }
 
 export function buildMsg(v: unknown): number | null {
@@ -270,6 +273,7 @@ export function snapshot(v: unknown): Snapshot | null {
     }),
     wear: perPlayer(s.wear, (n) => (isInt(n, 1, 999) ? n : null), MAX_ITEMS),
     boxes: Array.isArray(s.boxes) ? s.boxes.slice(0, 64).map((b): [number, number] => (Array.isArray(b) && isInt(b[0], 0, 9999) && isNum(b[1], 0, 60) ? [b[0], b[1]] : [0, 0])) : [],
+    playoff: Array.isArray(s.playoff) ? s.playoff.slice(0, 3).map((x) => ids(x, 32)) : undefined,
   };
 }
 

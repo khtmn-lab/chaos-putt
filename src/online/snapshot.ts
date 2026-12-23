@@ -23,6 +23,8 @@ export interface Snapshot {
   wear: Record<string, number>;
   /** Überraschungskisten: wie oft schon neu erschienen, und Sekunden bis zum nächsten Mal (0 = steht da) */
   boxes: [number, number][];
+  /** Stechen: wer in welchem Extra-Loch spielt */
+  playoff?: string[][];
 }
 
 export interface HelloMsg {
