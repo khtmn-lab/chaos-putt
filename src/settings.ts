@@ -48,6 +48,11 @@ export class Settings {
       localStorage.setItem('cp-resolution', v);
       game.setResolution(v === 'high' ? 1 : 0.65);
     });
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    choice('shake', () => localStorage.getItem('cp-shake') ?? (calm ? 'off' : 'on'), (v) => {
+      localStorage.setItem('cp-shake', v);
+      game.shake.enabled = v === 'on';
+    });
     choice('tips', () => (localStorage.getItem('cp-tips') === 'off' ? 'off' : 'on'), (v) => tips.setEnabled(v === 'on'));
     reload.push(reloadKeys);
     this.syncAccount();

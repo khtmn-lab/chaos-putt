@@ -1,5 +1,8 @@
 /* ---------- Strecken-Liste ---------- */
 #courses .sheet-head .head-action { margin-left: auto; padding: 10px 16px; }
+.course-lists { display: flex; flex-direction: column; gap: 14px; width: 100%; }
+.course-filter { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; width: 100%; padding: 10px; background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: var(--radius); }
+@media (max-width: 620px) { .course-filter { grid-template-columns: 1fr 1fr; } .course-filter input { grid-column: 1 / -1; } }
 .course-section { display: flex; flex-direction: column; gap: 10px; background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
 .course-section .note { text-align: left; }
 .course-section .lobby-list { max-height: 34vh; padding: 0; }
@@ -55,3 +58,5 @@
 .ed-help .keys { margin-bottom: 8px; padding: 14px 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
 body.editing #shade { opacity: 0; }
 @media (max-width: 620px) { .ed-panel { width: auto; right: 12px; top: auto; max-height: 55vh; } .ed-help { display: none; } }
+
+.ed-frame { position: fixed; z-index: 5; pointer-events: none; border: 2px solid var(--accent-2); border-radius: 4px; background: rgba(227, 196, 126, 0.16); }

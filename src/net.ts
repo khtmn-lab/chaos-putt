@@ -59,6 +59,8 @@ export interface PlayerInfo {
   tag?: string;
   /** Spielerrang 0 bis 9 */
   rank?: number;
+  /** Schläger, siehe src/clubs.ts */
+  club?: string;
   /** Einloch-Ton, siehe src/cup-sounds.ts */
   tone?: string;
   /** Id des Accounts, fehlt bei Gästen */

@@ -6,6 +6,8 @@ import type { Effects } from './effects';
 export interface BallStyle {
   trail?: string;
   cup?: string;
+  /** Schläger, siehe clubs.ts */
+  club?: string;
   /** Einloch-Ton, siehe cup-sounds.ts */
   tone?: string;
 }

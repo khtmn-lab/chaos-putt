@@ -42,6 +42,7 @@
         <button class="action action-primary online-only" data-go="browse">Spiel finden</button>
         <button class="action online-only" data-go="create">Lobby erstellen</button>
         <button class="action online-only" data-go="code">Mit Code beitreten</button>
+        <button id="first-steps" class="action" hidden>Einstieg</button>
         <button class="action" data-go="campaign">Kampagnen</button>
         <button class="action" data-go="solo">Solo</button>
         <button class="action" data-go="lexicon">Gegenstände</button>
@@ -54,13 +55,24 @@
       <div class="sheet-head">
         <button class="back" data-go="play" aria-label="Zurück">&larr;</button>
         <h2>Kampagnen</h2>
+        <button class="btn" data-go="album">Album</button>
         <button class="btn" data-go="records">Bestenliste</button>
       </div>
       <div class="tabs" id="campaign-level" role="tablist">
         <button role="tab" data-hard="" aria-selected="true">Normal</button>
         <button role="tab" data-hard="1" aria-selected="false">Schwer</button>
       </div>
-      <ul id="campaign-list" class="campaign-list"></ul>
+      <div id="world-map"></div>
+    </section>
+
+    <!-- Sammelalbum der versteckten Golfbälle -->
+    <section id="album" class="screen sheet wide hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="campaign" aria-label="Zurück">&larr;</button>
+        <h2>Sammelalbum</h2>
+        <span id="album-count"></span>
+      </div>
+      <ul id="album-list" class="album"></ul>
     </section>
 
     <!-- Account: Übersicht, auch ohne Anmeldung -->
@@ -218,6 +230,10 @@
           <input id="own-text" maxlength="3" placeholder="ABC" autocomplete="off" spellcheck="false" aria-label="Buchstaben auf dem Ball" />
           <button id="own-delete" class="btn">Löschen</button>
         </div>
+      </div>
+      <div class="field">
+        <span class="field-label">Schläger</span>
+        <div id="clubs" class="style-tiles"></div>
       </div>
       <div class="field">
         <span class="field-label">Schweif</span>
@@ -486,6 +502,7 @@
         <div class="top-group">
           <span id="hole-info"></span>
           <span id="stroke-info"></span>
+          <span id="medal-chance" hidden></span>
         </div>
         <div class="top-group">
           <span id="timer" hidden>2:00</span>
@@ -527,6 +544,7 @@
         <button id="practice-start" class="btn btn-primary">Spiel starten</button>
       </div>
       <div class="power"><div id="power-fill"></div><i id="power-mark" hidden></i></div>
+      <div id="power-num" aria-hidden="true"></div>
       <div id="tip" hidden></div>
     </section>
 
@@ -562,6 +580,7 @@
         <div class="setting"><label for="ui-size">Anzeige</label><input id="ui-size" type="range" min="80" max="160" step="10" /><output id="ui-size-value"></output></div>
         <div class="setting"><span>Schatten</span><div class="segmented compact" id="shadows"><button data-value="on">An</button><button data-value="off">Aus</button></div></div>
         <div class="setting"><span>Auflösung</span><div class="segmented compact" id="resolution"><button data-value="high">Hoch</button><button data-value="low">Niedrig</button></div></div>
+        <div class="setting"><span>Wackeln bei Explosionen</span><div class="segmented compact" id="shake"><button data-value="on">An</button><button data-value="off">Aus</button></div></div>
       </div>
       <div class="settings-panel" data-panel="controls">
         <div class="setting"><label for="look-speed">Umschauen</label><input id="look-speed" type="range" min="30" max="200" step="5" /><output id="look-speed-value"></output></div>

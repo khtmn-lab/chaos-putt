@@ -49,9 +49,9 @@ const KEYS: Record<string, Merge> = {
   'cp-owns': (l, r, state) => (state === 'guest' ? [...new Set([...(Array.isArray(r) ? r : []), ...(Array.isArray(l) ? l : [])])].slice(0, 6) : state === 'dirty' ? (l ?? r) : (r ?? l)),
 };
 /** Einstellungen, die auf jedem Gerät gleich sind. Neue Einstellung = Eintrag hier und `reload` in settings.ts */
-export const SETTINGS = ['cp-volume', 'cp-music', 'cp-ambience', 'cp-look', 'cp-aim', 'cp-ui-size', 'cp-shadows', 'cp-resolution', 'cp-tips', 'cp-keys'];
+export const SETTINGS = ['cp-volume', 'cp-music', 'cp-ambience', 'cp-look', 'cp-aim', 'cp-ui-size', 'cp-shadows', 'cp-resolution', 'cp-shake', 'cp-tips', 'cp-keys'];
 /** Einfache Texte: hier gilt der zuletzt gewählte Wert */
-const PREFS = ['cp-skin', 'cp-color', 'cp-own', 'cp-trail', 'cp-cup', 'cp-tone', 'cp-title', 'cp-tag', ...SETTINGS];
+const PREFS = ['cp-skin', 'cp-color', 'cp-own', 'cp-trail', 'cp-cup', 'cp-club', 'cp-tone', 'cp-title', 'cp-tag', ...SETTINGS];
 
 function readJson(key: string): unknown {
   try {

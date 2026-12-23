@@ -51,8 +51,12 @@ export class StatsRecorder {
     this.best('sunkWalls', s.walls);
   }
 
-  /** Loch beendet; inCup = wirklich eingelocht */
-  hole(strokes: number, par: number, inCup: boolean, theme: string, max: number) {
+  /** Loch beendet; inCup = wirklich eingelocht, key = Loch für das Angstloch (nur feste Kurse) */
+  hole(strokes: number, par: number, inCup: boolean, theme: string, max: number, key?: string) {
+    if (key) {
+      this.pending.tries[key] = 1;
+      this.pending.spent[key] = strokes;
+    }
     this.add('holes');
     if (new Date().getHours() < 4) this.add('nightHoles');
     if (inCup && strokes === max) this.add('lastChance');
@@ -88,7 +92,7 @@ export class StatsRecorder {
     this.pending = cleanStats(null);
     const s = loadStats();
     const before = JSON.stringify(s);
-    for (const part of ['n', 'themes'] as const) for (const [k, v] of Object.entries(p[part])) s[part][k] = Math.round(((s[part][k] ?? 0) + v) * 100) / 100;
+    for (const part of ['n', 'themes', 'tries', 'spent'] as const) for (const [k, v] of Object.entries(p[part])) s[part][k] = Math.round(((s[part][k] ?? 0) + v) * 100) / 100;
     for (const [k, v] of Object.entries(p.max)) s.max[k] = Math.max(s.max[k] ?? 0, v);
     const fresh = checkAchievements(s);
     if (JSON.stringify(s) === before) return;

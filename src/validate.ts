@@ -74,6 +74,7 @@ export function playerInfo(v: unknown, key: string): PlayerInfo | null {
     title: isId(p.title) ? p.title : undefined,
     tag: isId(p.tag) ? p.tag : undefined,
     rank: isInt(p.rank, 0, 9) ? p.rank : undefined,
+    club: isId(p.club) ? p.club : undefined,
     tone: isId(p.tone) ? p.tone : undefined,
     account: typeof p.account === 'string' && UUID.test(p.account) ? p.account : undefined,
     joinedAt: p.joinedAt,
