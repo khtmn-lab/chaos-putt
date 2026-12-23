@@ -1,6 +1,7 @@
 // Materialien mit Mustern direkt im Shader (Ringel, Holz, Karo, Waben, ...). Das Muster hängt an der
 // Position im Modell, dadurch läuft es ohne Nähte über alle Teile und bleibt aus jeder Nähe scharf.
 import * as THREE from 'three';
+import { glowBoost } from '../gfx/glow';
 
 export const PATTERNS = ['none', 'stripes', 'wood', 'planks', 'dots', 'nordic', 'scales', 'speck', 'leaves', 'wedges', 'crackle', 'runes'] as const;
 export type Pattern = (typeof PATTERNS)[number];
@@ -24,7 +25,7 @@ export interface Mat {
 
 const GLSL = /* glsl */ `
 varying vec3 vPP; varying vec3 vPN;
-uniform vec3 pc2, pc3, pglow, ptop; uniform float ps, ptopOn;
+uniform vec3 pc2, pc3, pglow, ptop; uniform float ps, ptopOn, glowBoost;
 float ph1(vec3 p){ p = fract(p * vec3(.1031,.1030,.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
 float pvn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
   return mix(mix(mix(ph1(i),ph1(i+vec3(1,0,0)),f.x),mix(ph1(i+vec3(0,1,0)),ph1(i+vec3(1,1,0)),f.x),f.y),
@@ -91,7 +92,7 @@ export function applyPattern<T extends THREE.Material>(m: T, d: Mat, pp = false)
   if (!d.p && d.top === undefined) return m;
   const idx = PATTERNS.indexOf(d.p ?? 'none');
   const col = (c?: number) => ({ value: new THREE.Color(c ?? d.c) });
-  const uni = { pc2: col(d.c2), pc3: col(d.c3 ?? d.c2), pglow: col(d.glow ?? 0), ptop: col(d.top), ps: { value: d.s ?? 1 }, ptopOn: { value: d.top === undefined ? 0 : 1 } };
+  const uni = { glowBoost, pc2: col(d.c2), pc3: col(d.c3 ?? d.c2), pglow: col(d.glow ?? 0), ptop: col(d.top), ps: { value: d.s ?? 1 }, ptopOn: { value: d.top === undefined ? 0 : 1 } };
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uni);
     s.vertexShader = `varying vec3 vPP; varying vec3 vPN;\n${pp ? 'attribute vec3 pp;\n' : ''}${s.vertexShader}`.replace(
@@ -110,7 +111,7 @@ export function applyPattern<T extends THREE.Material>(m: T, d: Mat, pp = false)
         float ptm = ptopOn * smoothstep(.35, .6, normalize(vPN).y + pvn(vPP * 7.) * .35 - .17);
         diffuseColor.rgb = mix(diffuseColor.rgb, ptop, ptm);`,
       )
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += pglow * pv.z * (1. - ptm);');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += pglow * pv.z * (1. - ptm) * mix(1., glowBoost, .3);');
   };
   m.customProgramCacheKey = () => `pat${idx}${pp}`;
   return m;

@@ -5,6 +5,7 @@
 // Lokales Koordinatensystem: y = oben, -z = vorne (Pfeil-/Schubrichtung), Ursprung = Aufstellpunkt.
 // Animationen: userData.update = (t: Sekunden) => void
 import * as THREE from 'three';
+import { glowBoost } from '../gfx/glow';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -99,7 +100,9 @@ function flatClass(d: Mat) {
     m = own(0xffffff, { vertexColors: true, roughness: rough, metalness: metal ? 0.9 : 0 });
     if (shine) {
       m.onBeforeCompile = (s) => {
-        s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * ${shine.toFixed(2)};`);
+        s.uniforms.glowBoost = glowBoost;
+        // nur kräftig Leuchtendes bekommt einen Schein
+        s.fragmentShader = `uniform float glowBoost;\n${s.fragmentShader}`.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * ${shine.toFixed(2)}${shine >= 0.5 ? ' * mix(1.0, glowBoost, 0.2)' : ''};`);
       };
       m.customProgramCacheKey = () => `shine${shine}`;
     }

@@ -33,6 +33,7 @@ import { coursePreview } from './previews';
 import { ProgressBar } from './progress';
 import { keyOf } from './keys';
 import { Settings } from './settings';
+import { forceFestival } from './scenery/festival';
 import { Tips } from './tips';
 import { Feed, Standings } from './party';
 import { TrapScore } from './traps';
@@ -2160,6 +2161,7 @@ if (params.has('debug')) Object.assign(window, { cp: {
       pickScenery,
       campaignScenery,
       BALL_PLACES,
+      festival: forceFestival,
       courseIds: [...Object.keys(COURSES), ...CAMPAIGNS.map((c) => c.id)],
       getCourse,
       music,

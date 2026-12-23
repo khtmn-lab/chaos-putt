@@ -36,6 +36,14 @@ export class Settings {
     });
     initKeySettings($('key-list'), $('keys-reset'));
 
+    slider('plants', stored('cp-plants', 100), (v) => {
+      localStorage.setItem('cp-plants', String(v));
+      game.setPlants(v / 100);
+    });
+    choice('light-effects', localStorage.getItem('cp-effects') ?? 'on', (v) => {
+      localStorage.setItem('cp-effects', v);
+      game.setEffects(v === 'on');
+    });
     choice('shadows', localStorage.getItem('cp-shadows') ?? 'on', (v) => {
       localStorage.setItem('cp-shadows', v);
       game.setShadows(v === 'on');

@@ -3,6 +3,7 @@
 // Lokale Koordinaten: Ursprung = Bahnmitte auf Fahrbahnhöhe, x = rechts, y = oben, +z = Richtung Abschlag.
 import * as THREE from 'three';
 import { GROUND_Y } from '../build';
+import { glowing } from '../../gfx/glow';
 import { itemQuat } from '../items';
 import { spinnerArm, spinnerBase, wreckerBall } from '../models';
 import { blob, box, cyl, join, part, type Geo } from '../../scenery/geo';
@@ -144,7 +145,7 @@ export function finaleFixtures(kind: FinaleKind, pos: Vec3, heading: number): Pi
   const group = new THREE.Group();
   group.position.set(...pos);
   group.quaternion.copy(q);
-  const mats = [cut(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), cut(new THREE.MeshBasicMaterial({ vertexColors: true })), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })];
+  const mats = [cut(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), cut(glowing(new THREE.MeshBasicMaterial({ vertexColors: true }))), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })];
   const add = (g: Geo, m: THREE.Material, shadow = true) => {
     const o = new THREE.Mesh(g, m);
     o.castShadow = o.receiveShadow = shadow;
