@@ -386,6 +386,8 @@ export class Game {
   private drag: 'none' | 'look' | 'charge' | 'edit' = 'none';
   private dragPointer = -1;
   paused = false;
+  /** Stoßen Bälle zusammen? (Einstellung der Lobby) */
+  bumps = true;
   /** Empfindlichkeit aus den Einstellungen (1 = normal) */
   lookSpeed = 1;
   aimSpeed = 1;
@@ -1269,6 +1271,7 @@ export class Game {
    * einmal getrennt haben (gemeinsamer Start), und ohne Physik-Körper, damit nichts auseinander drückt.
    */
   private collideGhosts() {
+    if (!this.bumps) return;
     const me = this.ball.position;
     const v = this.ball.velocity;
     const now = performance.now();
@@ -1320,7 +1323,7 @@ export class Game {
 
   /** Von einem Mitspieler getroffen: Rückstoß übernehmen */
   receiveHit(dv: [number, number, number]) {
-    if (!this.hole || this.sunk || this.buildPhase) return;
+    if (!this.bumps || !this.hole || this.sunk || this.buildPhase) return;
     const v = this.ball.velocity;
     v.x += dv[0];
     v.y += Math.max(0, dv[1]);

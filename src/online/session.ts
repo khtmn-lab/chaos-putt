@@ -49,7 +49,7 @@ async function open(): Promise<Saved> {
   // Erst dieser Tab (Neuladen), dann der Browser (Tab geschlossen und Link neu geöffnet)
   const mine = read(sessionStorage);
   // Beim Neuladen gibt die alte Seite ihre Sperre manchmal einen Moment später frei
-  for (let i = 0; mine && i < 4; i++) {
+  for (let i = 0; mine && i < 10; i++) {
     if (await claim(mine.id)) return mine;
     await new Promise((r) => setTimeout(r, 80));
   }
