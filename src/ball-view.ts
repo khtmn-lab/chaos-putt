@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { ballMaterial } from './skins';
 
 const SPIN = 0.5;
+/** Drehtempo nach dem Anstupsen */
+const POKE = 9;
 
 export class BallView {
   private renderer: THREE.WebGLRenderer | null = null;
@@ -13,7 +15,8 @@ export class BallView {
   private spin = SPIN;
   private last = 0;
 
-  constructor(private box: HTMLElement) {
+  /** poked = angetippt, ohne zu ziehen */
+  constructor(private box: HTMLElement, poked: () => void) {
     this.camera.position.z = 4.3;
     const sun = new THREE.DirectionalLight(0xffffff, 2.4);
     sun.position.set(-2, 3, 4);
@@ -21,17 +24,27 @@ export class BallView {
     // Startstellung: Vorderseite der Textur (mit den Buchstaben) zum Betrachter
     this.ball.rotation.set(0.15, -Math.PI / 2, 0);
     let from: { x: number; y: number } | null = null;
+    let moved = 0;
     box.onpointerdown = (e) => {
       box.setPointerCapture(e.pointerId);
       from = { x: e.clientX, y: e.clientY };
+      moved = 0;
       this.spin = 0;
     };
     box.onpointermove = (e) => {
       if (!from) return;
+      moved += Math.hypot(e.clientX - from.x, e.clientY - from.y);
       this.turn((e.clientX - from.x) * 0.012, (e.clientY - from.y) * 0.012);
       from = { x: e.clientX, y: e.clientY };
     };
-    box.onpointerup = box.onpointercancel = () => (from = null);
+    box.onpointercancel = () => (from = null);
+    box.onpointerup = () => {
+      if (from && moved < 6) {
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.spin = POKE;
+        poked();
+      }
+      from = null;
+    };
     box.onkeydown = (e) => {
       const d = { arrowleft: [-0.2, 0], arrowright: [0.2, 0], arrowup: [0, -0.2], arrowdown: [0, 0.2] }[e.key.toLowerCase()];
       if (!d) return;
@@ -80,7 +93,9 @@ export class BallView {
     this.last = 0;
     this.paint();
     r.setAnimationLoop((t) => {
-      if (this.last && this.spin) this.ball.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), ((t - this.last) / 1000) * this.spin);
+      const dt = this.last ? (t - this.last) / 1000 : 0;
+      if (this.spin) this.ball.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), dt * this.spin);
+      if (this.spin > SPIN) this.spin = Math.max(SPIN, this.spin * Math.exp(-1.6 * dt));
       this.last = t;
       r.render(this.scene, this.camera);
     });

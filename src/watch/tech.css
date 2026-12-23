@@ -1,5 +1,5 @@
-#tech-limits, #tech-crashes { display: flex; flex-direction: column; gap: 10px; }
-.limit, #tech-crashes details { padding: 14px 16px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); }
+#tech-limits, #tech-crashes { display: flex; flex-direction: column; gap: 14px; }
+.limit, #tech-crashes details { padding: 18px 20px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); }
 .limit { display: grid; grid-template-columns: 1fr auto; gap: 10px; }
 .limit-bar { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--chip); overflow: hidden; }
 .limit-bar i { display: block; height: 100%; min-width: 3px; border-radius: 4px; background: var(--ok); }
