@@ -1,5 +1,5 @@
 // Umgebungsgeräusche je Landschaft: Dauerrauschen (Wind, Meer, Lava) und einzelne Laute in zufälligen Abständen
-// (Vögel, Grillen, Blasen). Läuft leise mit der Effekt-Lautstärke.
+// (Vögel, Grillen, Blasen). Eigene Lautstärke (Einstellungen).
 import { sfx } from './sound';
 import { noise, tone, type Synth } from './synth';
 
@@ -129,6 +129,9 @@ const PLACES: Record<string, { beds: Bed[]; calls: Call[] }> = {
 };
 
 class Ambience {
+  // ohne eigene Einstellung so laut wie bisher, da hing die Umgebung an den Effekten
+  volume = Number(localStorage.getItem('cp-ambience') ?? sfx.volume);
+  private gain: GainNode | null = null;
   private on = false;
   private place = '';
   private playing: { id: string; out: GainNode; sources: AudioScheduledSourceNode[]; next: number[] } | null = null;
@@ -136,6 +139,31 @@ class Ambience {
 
   constructor() {
     sfx.onUnlock(() => this.refresh());
+  }
+
+  setVolume(v: number) {
+    this.volume = Math.max(0, Math.min(1, v));
+    localStorage.setItem('cp-ambience', String(this.volume));
+    sfx.setMuted(false);
+    if (this.gain) this.gain.gain.value = this.volume;
+  }
+
+  /** Ein Laut der Landschaft zum Anhören, falls sie gerade nicht läuft */
+  preview() {
+    const c = sfx.context, out = this.bus();
+    if (!c || !out || this.playing) return;
+    const { play, gain } = PLACES[Object.hasOwn(PLACES, this.place) ? this.place : 'meadow'].calls[0];
+    play(c, out, c.currentTime + 0.02, gain);
+  }
+
+  private bus() {
+    const c = sfx.context;
+    if (!this.gain && c && sfx.output) {
+      this.gain = c.createGain();
+      this.gain.gain.value = this.volume;
+      this.gain.connect(sfx.output);
+    }
+    return this.gain;
   }
 
   /** Nur im Spiel hörbar, nicht im Menü */
@@ -150,7 +178,7 @@ class Ambience {
   }
 
   private refresh() {
-    const c = sfx.context, master = sfx.output;
+    const c = sfx.context, master = this.bus();
     if (!c || !master) return;
     const id = this.on && Object.hasOwn(PLACES, this.place) ? this.place : '';
     if ((this.playing?.id ?? '') === id) return;
@@ -182,6 +210,13 @@ class Ambience {
       const pan = c.createStereoPanner();
       pan.pan.value = between(-0.85, 0.85);
       pan.connect(p.out);
+      // die Laute hallen mit, das Dauerrauschen nicht
+      if (sfx.echo) {
+        const send = c.createGain();
+        send.gain.value = this.volume;
+        pan.connect(send).connect(sfx.echo);
+        setTimeout(() => send.disconnect(), 6000);
+      }
       k.play(c, pan, c.currentTime + 0.02, k.gain * between(0.45, 1));
       setTimeout(() => pan.disconnect(), 6000);
     });
