@@ -7,6 +7,8 @@ export interface TeeLabel {
   n: number;
   name: string;
   par: number;
+  /** Bestwerte unter dem Par: der eigene und der des besten Freundes */
+  best?: { name: string; strokes: number }[];
 }
 
 const css = (c: THREE.Color) => `#${c.getHexString()}`;
@@ -35,7 +37,7 @@ function face(label: TeeLabel, paper: THREE.Color, accent: THREE.Color) {
   return tex;
 }
 
-function draw(cv: HTMLCanvasElement, { n, name, par }: TeeLabel, paper: THREE.Color, accent: THREE.Color) {
+function draw(cv: HTMLCanvasElement, { n, name, par, best }: TeeLabel, paper: THREE.Color, accent: THREE.Color) {
   const c = cv.getContext('2d')!;
   c.fillStyle = css(paper);
   c.fillRect(0, 0, cv.width, cv.height);
@@ -50,12 +52,15 @@ function draw(cv: HTMLCanvasElement, { n, name, par }: TeeLabel, paper: THREE.Co
   c.fillText(String(n), 166, 172);
   c.fillStyle = inkOn(paper);
   c.font = `600 124px ${FONT}`;
-  c.fillText(`Par ${par}`, 520, 170);
-  // Name: verkleinern, bis er passt
-  let size = 82;
-  do c.font = `600 ${size}px ${FONT}`;
-  while (c.measureText(name).width > 700 && (size -= 4) > 34);
-  c.fillText(name, cv.width / 2, 366, 710);
+  c.fillText(`Par ${par}`, 520, best?.length ? 118 : 170);
+  // verkleinern, bis es passt
+  const fit = (text: string, x: number, y: number, size: number, width: number) => {
+    do c.font = `600 ${size}px ${FONT}`;
+    while (c.measureText(text).width > width && (size -= 4) > 34);
+    c.fillText(text, x, y, width + 10);
+  };
+  if (best?.length) fit(best.map((b) => `${b.name} ${b.strokes}`).join('  ·  '), 520, 232, 74, 440);
+  fit(name, cv.width / 2, 366, 82, 700);
 }
 
 /** legs = Höhe vom Boden bis zur Unterkante der Tafel */

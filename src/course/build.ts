@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { SURFACES, type Surface } from './surfaces';
 import { buildTrackMeshes, K, profile, type TrackSample } from './track';
-import type { BoxPiece, HoleDef, MoverPiece, Piece, SurfaceId, TrackPiece, ZonePiece } from './types';
+import type { BoxPiece, HoleDef, MoundPiece, MoverPiece, Piece, SurfaceId, TrackPiece, ZonePiece } from './types';
 import { bumperModel, fuse, spinnerArm, spinnerBase } from './models';
 import { MAP } from './theme';
 import { design } from './designs';
@@ -208,9 +208,34 @@ function buildPiece(piece: Piece, out: BuiltHole, addBody: (b: CANNON.Body, s: S
     );
   } else if (piece.type === 'mover') {
     buildMover(piece, out, addBody);
+  } else if (piece.type === 'mound') {
+    buildMound(piece, out, addBody);
   } else if (piece.type === 'deco') {
     out.group.add(piece.visual);
   }
+}
+
+/** Welliges Grün: hohe Stellen heller, tiefe dunkler, damit man das Gefälle lesen kann */
+function buildMound(piece: MoundPiece, out: BuiltHole, addBody: (b: CANNON.Body, s: SurfaceId) => void) {
+  for (const shape of chunkTrimesh(piece.positions, piece.indices, piece.row * 6)) addBody(new CANNON.Body({ mass: 0, shape }), 'grass');
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(piece.positions, 3));
+  geo.setAttribute('pp', new THREE.Float32BufferAttribute(piece.pattern, 3));
+  const base = new THREE.Color(MAP.fairway);
+  const c = new THREE.Color();
+  geo.setAttribute(
+    'color',
+    new THREE.Float32BufferAttribute(
+      piece.heights.flatMap((h) => c.copy(base).multiplyScalar(THREE.MathUtils.clamp(1 + h * 2, 0.5, 1.7)).toArray()),
+      3,
+    ),
+  );
+  geo.setIndex(piece.indices);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, floorMaterial(true));
+  mesh.receiveShadow = true;
+  out.group.add(mesh);
+  out.placeable.push(mesh);
 }
 
 function buildMover(piece: MoverPiece, out: BuiltHole, addBody: (b: CANNON.Body, s: SurfaceId) => void) {
