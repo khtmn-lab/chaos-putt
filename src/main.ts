@@ -1681,6 +1681,7 @@ function beginHole(i: number) {
   game.setItems(items);
   game.setPowerups(gameSeed + i * 7919);
   gameReady = true;
+  if (!drill && !testing && COURSE[i + 1]) game.preload(COURSE[i + 1], sceneryFor(i + 1));
   if (!playing) game.forceFinish();
   const best = drill ? bestScores(course.id)[drill.hole] : null;
   $('hole-info').textContent = `${drill ? `Loch ${drill.hole + 1}` : `${playoff.isExtra(i) ? 'Stechen' : `${course.party ? 'Runde' : 'Loch'} ${i + 1}/${COURSE.length}`}`} · Par ${h.par}${best ? ` · Bestes ${best}` : ''}`;
