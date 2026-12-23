@@ -56,7 +56,7 @@ const GREEN = { x1: -20, x2: -10.95, z1: -59.5, z2: -52.5, y: 0.19 };
 
 const hole: HoleDef = {
   name: 'Chaos-Gipfel',
-  par: 9,
+  par: 10,
   start: [0, 0, 5],
   startYaw: 0,
   cup: [-16, GREEN.y, -56],
