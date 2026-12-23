@@ -47,7 +47,7 @@ const KEYS: Record<string, Merge> = {
   [STATS_KEY]: mergeStats,
 };
 /** Einfache Texte: hier gilt der zuletzt gewählte Wert */
-const PREFS = ['cp-skin', 'cp-color', 'cp-own', 'cp-trail', 'cp-cup'];
+const PREFS = ['cp-skin', 'cp-color', 'cp-own', 'cp-trail', 'cp-cup', 'cp-tone'];
 
 function readJson(key: string): unknown {
   try {
