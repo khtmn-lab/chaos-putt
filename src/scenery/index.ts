@@ -40,7 +40,7 @@ function footprint(def: HoleDef, built: BuiltHole): Spot[] {
     for (const s of t.samples) {
       if (s.dist - last < 0.9) continue;
       last = s.dist;
-      out.push({ x: s.center.x, z: s.center.z, r: t.piece.width / 2 + 0.5 });
+      out.push({ x: s.center.x, z: s.center.z, r: s.width / 2 + 0.5 });
     }
   }
   for (const p of def.pieces) {

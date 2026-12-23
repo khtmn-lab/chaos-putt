@@ -5,9 +5,9 @@ import { keyLabel } from './keys';
 /** Situation, in der ein Tipp helfen kann */
 export type TipState = 'aim' | 'charge' | 'banana' | 'brake' | 'freecam' | 'watch' | 'build' | null;
 /** Was man schon kann (Anzahl der Male) */
-export type Skill = 'shot' | 'look' | 'charge' | 'board' | 'place' | 'peek';
+export type Skill = 'shot' | 'look' | 'charge' | 'board' | 'place' | 'peek' | 'read';
 
-const ENOUGH: Record<Skill, number> = { shot: 3, look: 1, charge: 3, board: 1, place: 3, peek: 1 };
+const ENOUGH: Record<Skill, number> = { shot: 3, look: 1, charge: 3, board: 1, place: 3, peek: 1, read: 1 };
 /** So lange tut jemand nichts, bis der Tipp zum Schlagen wiederkommt (ms) */
 const STUCK = 20000;
 
@@ -43,17 +43,18 @@ export class Tips {
     localStorage.setItem('cp-tips-done', JSON.stringify(this.done));
   }
 
-  update(state: TipState) {
+  /** lesson = Hinweis des Einstiegslochs statt des üblichen Tipps, auch bei ausgeschalteten Tipps */
+  update(state: TipState, lesson = '') {
     if (state !== this.state) {
       this.state = state;
       this.since = performance.now();
     }
-    const text = this.enabled ? this.text(state) : '';
+    const text = lesson || (this.enabled ? this.text(state) : '');
     this.el.hidden = !text;
     if (text && this.el.textContent !== text) this.el.textContent = text;
   }
 
-  private knows(skill: Skill) {
+  knows(skill: Skill) {
     return (this.done[skill] ?? 0) >= ENOUGH[skill];
   }
 
@@ -64,6 +65,7 @@ export class Tips {
         if (!this.knows('shot') || performance.now() - this.since > STUCK) return touch ? 'Ball antippen und nach unten ziehen' : 'Linke Maustaste halten und nach unten ziehen';
         if (!this.knows('look')) return touch ? 'Wischen: umschauen' : 'Rechte Maustaste: umschauen';
         if (!touch && !this.knows('peek')) return `${keyLabel('v')} halten: Loch zeigen`;
+        if (!touch && !this.knows('read')) return `${keyLabel('g')} halten: Grün lesen`;
         return '';
       case 'charge':
         if (this.knows('charge')) return '';

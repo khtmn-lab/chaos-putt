@@ -38,7 +38,8 @@ export class TankField {
   private shells: Shell[] = [];
   private mid: number;
   private halfL: number;
-  private halfW: number;
+  /** Wie weit die Panzer zur Seite fahren, 1 = bis zum Rand */
+  private lat: number;
 
   constructor(
     private track: BuiltTrack,
@@ -48,7 +49,7 @@ export class TankField {
   ) {
     this.mid = (d0 + d1) / 2;
     this.halfL = Math.max(0.5, (d1 - d0) / 2 - 0.6);
-    this.halfW = Math.max(0.5, track.piece.width / 2 - 0.7);
+    this.lat = Math.max(1, track.piece.width - 1.4) / track.piece.width;
     const rnd = (k: number) => {
       const x = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453;
       return x - Math.floor(x);
@@ -77,8 +78,8 @@ export class TankField {
   /** Ort eines Panzers zur Zeit t (Lissajous-Bahn innerhalb des Stücks) */
   private at(tank: Tank, t: number) {
     const d = this.mid + Math.sin(t * tank.w[0] + tank.ph[0]) * this.halfL;
-    const lat = Math.sin(t * tank.w[1] + tank.ph[1]) * this.halfW;
-    const f = trackPointAt(this.track, d, lat / (this.track.piece.width / 2));
+    const lat = Math.sin(t * tank.w[1] + tank.ph[1]) * this.lat;
+    const f = trackPointAt(this.track, d, lat);
     return { pos: f.pos, up: f.up };
   }
 

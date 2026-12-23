@@ -148,7 +148,8 @@ input::placeholder { color: rgba(255, 255, 255, 0.35); }
 #hud .top span { background: var(--panel); padding: 8px 14px; border-radius: 12px; backdrop-filter: blur(10px); }
 #tip { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); padding: 7px 16px; border-radius: 999px; background: var(--panel); font-size: 0.92rem; font-weight: 800; white-space: nowrap; max-width: 94%; }
 .power { position: absolute; bottom: 60px; left: 50%; transform: translateX(-50%); width: min(60%, 320px); opacity: 0; transition: opacity 0.15s; height: 14px; border-radius: 7px; background: rgba(0, 0, 0, 0.3); overflow: hidden; }
-body.charging .power { opacity: 1; }
+body.charging .power, body.charging #power-num { opacity: 1; }
+#power-num { position: absolute; bottom: 54px; left: calc(50% + min(30%, 160px) + 12px); min-width: 3.4em; opacity: 0; transition: opacity 0.15s; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 1.15rem; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75); }
 #power-fill { height: 100%; width: 0; background: linear-gradient(90deg, #6cc788, #e3c47e, #d2433f); }
 #power-mark { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); }
 #board { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); background: var(--panel); backdrop-filter: blur(12px); border-radius: 14px; padding: 12px; }

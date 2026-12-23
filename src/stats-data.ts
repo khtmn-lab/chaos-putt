@@ -9,6 +9,9 @@ export interface StatsSave {
   max: Counts;
   /** Gespielte Löcher pro Landschaft */
   themes: Counts;
+  /** Pro Loch (Kurs:Nummer): wie oft gespielt und wie viele Schläge insgesamt */
+  tries: Counts;
+  spent: Counts;
   /** Erreichte Erfolge mit Zeitpunkt */
   done: Counts;
 }
@@ -22,7 +25,7 @@ function counts(v: unknown): Counts {
 
 export function cleanStats(v: unknown): StatsSave {
   const s = (v && typeof v === 'object' ? v : {}) as Partial<StatsSave>;
-  return { n: counts(s.n), max: counts(s.max), themes: counts(s.themes), done: counts(s.done) };
+  return { n: counts(s.n), max: counts(s.max), themes: counts(s.themes), tries: counts(s.tries), spent: counts(s.spent), done: counts(s.done) };
 }
 
 function combine(a: Counts, b: Counts, pick: (x: number, y: number) => number): Counts {
@@ -41,5 +44,5 @@ export function mergeStats(local: unknown, remote: unknown, state: 'guest' | 'di
   const l = cleanStats(local);
   const r = cleanStats(remote);
   const add = state === 'guest' ? (x: number, y: number) => round(x + y) : Math.max;
-  return { n: combine(l.n, r.n, add), max: combine(l.max, r.max, Math.max), themes: combine(l.themes, r.themes, add), done: combine(l.done, r.done, Math.min) };
+  return { n: combine(l.n, r.n, add), max: combine(l.max, r.max, Math.max), themes: combine(l.themes, r.themes, add), tries: combine(l.tries, r.tries, add), spent: combine(l.spent, r.spent, add), done: combine(l.done, r.done, Math.min) };
 }

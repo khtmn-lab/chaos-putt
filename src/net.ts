@@ -59,6 +59,10 @@ export interface PlayerInfo {
   /** Schweif und Einloch-Effekt, siehe src/ball-effects.ts */
   trail?: string;
   cup?: string;
+  /** Schläger, siehe src/clubs.ts */
+  club?: string;
+  /** Einloch-Ton, siehe src/cup-sounds.ts */
+  tone?: string;
   /** Id des Accounts, fehlt bei Gästen */
   account?: string;
   /** Wann diese Angaben gesendet wurden */
