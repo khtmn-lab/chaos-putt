@@ -1,6 +1,7 @@
 // Versteckte Golfbälle: in jedem Kampagnen-Loch liegt einer neben der Bahn in der Landschaft. Anklicken sammelt ihn ein.
 // Der Platz steht in scenery/ball-places.ts (sonst hängt er nur von Loch und Landschaft ab), alle Spieler finden ihn also an derselben Stelle.
 import * as THREE from 'three';
+import { sfx } from './sound';
 import { progressChanged } from './account/sync';
 import type { BuiltTrack } from './course/build';
 import { normalId } from './course/campaign';
@@ -9,6 +10,8 @@ import { mulberry } from './scenery/geo';
 
 const KEY = 'cp-found';
 const R = 0.17;
+/** Ab dieser Entfernung (Meter) funkelt es leise */
+const WARM = 7;
 
 // ---------- Sammlung ----------
 
@@ -113,6 +116,9 @@ export class HiddenBall {
   private onFound: (() => void) | null = null;
   /** Einsammeln läuft seit */
   private takenAt: number | null = null;
+  /** Warm und kalt: nächstes und letztes leises Funkeln */
+  private nextGlimmer = 0;
+  private glimmerAt = -9;
 
   constructor(parent: THREE.Object3D) {
     const ball = new THREE.Mesh(new THREE.SphereGeometry(R, 20, 14), new THREE.MeshLambertMaterial({ color: 0xffd257, emissive: 0x7a5200 }));
@@ -152,7 +158,8 @@ export class HiddenBall {
     return true;
   }
 
-  update(t: number) {
+  /** near = eigener Ball, solange er im Spiel ist */
+  update(t: number, near: THREE.Vector3 | null) {
     if (!this.group.visible) return;
     if (this.takenAt !== null) {
       const k = (t - this.takenAt) / 0.7;
@@ -161,10 +168,27 @@ export class HiddenBall {
       this.group.scale.setScalar(1 - k * k);
       return;
     }
-    // blitzt alle paar Sekunden kurz auf
-    const k = (t % 3.5) / 0.6;
+    this.glimmer(t, near);
+    // blitzt alle paar Sekunden kurz auf, und bei jedem leisen Funkeln
+    const since = Math.min(t % 3.5, Math.max(0, t - this.glimmerAt));
+    const k = since / 0.6;
     this.glint.visible = k < 1;
     if (k < 1) this.glint.scale.setScalar(Math.sin(k * Math.PI) * 0.75 + 0.001);
+  }
+
+  /** Je näher der eigene Ball, desto öfter und heller klingt es */
+  private glimmer(t: number, near: THREE.Vector3 | null) {
+    const warm = near ? 1 - near.distanceTo(this.group.position) / WARM : 0;
+    if (warm <= 0) {
+      this.nextGlimmer = t + 0.6;
+      return;
+    }
+    // Uhr springt nach einer Pause oder einem neuen Loch
+    if (this.nextGlimmer > t + 5) this.nextGlimmer = t;
+    if (t < this.nextGlimmer) return;
+    this.nextGlimmer = t + 4.2 - warm * 3;
+    this.glimmerAt = t;
+    sfx.play('glimmer', 0.35 + warm * 0.65);
   }
 }
 

@@ -42,6 +42,7 @@
         <button class="action action-primary online-only" data-go="browse">Spiel finden</button>
         <button class="action online-only" data-go="create">Lobby erstellen</button>
         <button class="action online-only" data-go="code">Mit Code beitreten</button>
+        <button id="first-steps" class="action" hidden>Einstieg</button>
         <button class="action" data-go="campaign">Kampagnen</button>
         <button class="action" data-go="solo">Solo</button>
       </nav>
@@ -53,13 +54,24 @@
       <div class="sheet-head">
         <button class="back" data-go="play" aria-label="Zurück">&larr;</button>
         <h2>Kampagnen</h2>
+        <button class="btn" data-go="album">Album</button>
         <button class="btn" data-go="records">Bestenliste</button>
       </div>
       <div class="tabs" id="campaign-level" role="tablist">
         <button role="tab" data-hard="" aria-selected="true">Normal</button>
         <button role="tab" data-hard="1" aria-selected="false">Schwer</button>
       </div>
-      <ul id="campaign-list" class="campaign-list"></ul>
+      <div id="world-map"></div>
+    </section>
+
+    <!-- Sammelalbum der versteckten Golfbälle -->
+    <section id="album" class="screen sheet wide hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="campaign" aria-label="Zurück">&larr;</button>
+        <h2>Sammelalbum</h2>
+        <span id="album-count"></span>
+      </div>
+      <ul id="album-list" class="album"></ul>
     </section>
 
     <!-- Account: Übersicht, auch ohne Anmeldung -->
@@ -404,6 +416,7 @@
         <div class="top-group">
           <span id="hole-info"></span>
           <span id="stroke-info"></span>
+          <span id="medal-chance" hidden></span>
         </div>
         <div class="top-group">
           <span id="timer" hidden>2:00</span>

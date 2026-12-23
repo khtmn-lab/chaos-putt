@@ -28,6 +28,7 @@ export type SoundName =
   | 'belt'
   | 'wobble'
   | 'sparkle'
+  | 'glimmer'
   | 'click'
   | 'roll'
   | 'pole'
@@ -308,6 +309,8 @@ const SOUNDS: Record<SoundName, Synth> = {
   },
   // Überraschungskiste glitzert / Einsammeln
   sparkle: (c, o, t, s) => [1568, 2093, 2637, 3136].forEach((f, i) => tone(c, o, t + i * 0.04, 'sine', f, f * 1.01, 0.18, 0.12 * s)),
+  // Versteckter Golfball in der Nähe
+  glimmer: (c, o, t, s) => [2637, 3520].forEach((f, i) => tone(c, o, t + i * 0.07, 'sine', f, f, 0.28, 0.035 * s, 0.01)),
   // Menü-Knöpfe
   click: (c, o, t, s) => tone(c, o, t, 'triangle', 1200, 800, 0.04, 0.25 * s),
   roll: (c, o, t, s) => noise(c, o, t, 0.1, 0.05 * s, 'lowpass', 400),

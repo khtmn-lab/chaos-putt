@@ -1109,7 +1109,13 @@ export class Game {
     if (!this.edit) this.updateCamera(1);
   }
 
+  /** Aufschrift am Abschlag erneuern, z.B. wenn die Rekorde geladen sind */
+  relabel(label: TeeLabel) {
+    if (this.hole) this.showSign(this.hole, label);
+  }
+
   private showSign(def: HoleDef, label?: TeeLabel) {
+    this.sign?.group.removeFromParent();
     this.sign?.dispose();
     this.sign = null;
     const at = this.scenery?.built.sign;
@@ -1917,7 +1923,7 @@ export class Game {
     this.updateLanding();
     this.updateDots();
     this.updateCamera(dt);
-    this.hidden.update(t);
+    this.hidden.update(t, this.sunk || this.menuMode || this.paused || this.replay ? null : this.ballMesh.position);
     for (const f of this.fades) f(this.replay?.mesh.position ?? this.ballMesh.position, this.camera.position, dt);
     this.updateTags();
     this.updateBackdrop(t);
