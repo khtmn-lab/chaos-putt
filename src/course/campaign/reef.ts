@@ -1,4 +1,4 @@
-import { gap, go, green, hole, left, right, room, roomLeft, roomRight, thing } from './kit';
+import { finale, gap, go, green, hole, left, right, room, roomLeft, roomRight, thing } from './kit';
 
 /** Korallenriff: Strömungen, Wellentäler, Quallen-Trampoline und ein Wrack. */
 export const REEF = () => [
@@ -83,7 +83,7 @@ export const REEF = () => [
       roomRight(8, 8, 5.2, { on: [thing('magnet', 3, 1.8), thing('pin', 5.6, -1.6, { size: 0.45 })] }),
       go(5, { on: [thing('conveyor', 2.5, 0.9, { yaw: 180 }), thing('conveyor', 2.5, -0.9)] }),
       left(90, 5),
-      go(3),
+      finale('shipwreck', 13),
       green(6, 6, [4, -1.3]),
     ],
     { boxes: true },

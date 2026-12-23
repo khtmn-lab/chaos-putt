@@ -8,6 +8,8 @@ import { floor, wall } from '../builder';
 import { itemQuat } from '../items';
 import { trackPointAt } from '../terrain';
 import { sampleTrack, type TrackSample } from '../track';
+import { finaleFixtures, finalePieces, type FinaleKind } from './finale';
+import { harden, type HardStyle } from './hard';
 import type { HoleDef, ItemType, Piece, PlacedItem, Quat, SurfaceId, TrackPiece, TrackSegment, Vec3 } from '../types';
 
 const WALL_H = 0.5;
@@ -21,8 +23,9 @@ const SINK = 0.003;
  * mill  = Drehmühle, size = Länge, speed = rad/s
  * gate  = Schiebetor quer zur Fahrt, size = Breite des Tors, speed = Fahrten pro Sekunde
  * bar   = feste Mauer quer zur Fahrt, size = Breite
+ * finale = Wahrzeichen der Landschaft mit Tunnel, braucht eine waagrechte, achsparallele Gerade
  */
-type Extra = 'pin' | 'post' | 'mill' | 'gate' | 'bar';
+type Extra = 'pin' | 'post' | 'mill' | 'gate' | 'bar' | 'finale';
 export interface Thing {
   type: ItemType | Extra;
   /** Meter ab Beginn des Abschnitts */
@@ -33,6 +36,7 @@ export interface Thing {
   yaw?: number;
   size?: number;
   speed?: number;
+  finale?: FinaleKind;
 }
 export const thing = (type: Thing['type'], at: number, side = 0, more: Partial<Thing> = {}): Thing => ({ type, at, side, ...more });
 
@@ -46,6 +50,9 @@ export interface PathOpts {
   bridge?: boolean;
   on?: Thing[];
 }
+
+/** Gerade, die mitten durch das Wahrzeichen führt */
+export const finale = (kind: FinaleKind, len = 14, at = len / 2): Step => go(len, { on: [thing('finale', at, 0, { finale: kind })] });
 
 type Rect = [at1: number, side1: number, at2: number, side2: number];
 
@@ -62,7 +69,7 @@ export interface RoomOpts {
   shift?: number;
 }
 
-type Step =
+export type Step =
   | { k: 'go'; len: number; o: PathOpts }
   | { k: 'turn'; deg: number; r: number; o: PathOpts }
   | { k: 'gap'; len: number; up: number }
@@ -89,13 +96,26 @@ export interface HoleOpts {
 
 const rad = THREE.MathUtils.degToRad;
 
+let hardStyle: HardStyle | null = null;
+/** Alle Löcher, die build beschreibt, in der schweren Fassung bauen */
+export function buildHard(style: HardStyle, build: () => HoleDef[]): HoleDef[] {
+  hardStyle = style;
+  try {
+    return build().map((h, i) => ({ ...h, par: style.par[i] }));
+  } finally {
+    hardStyle = null;
+  }
+}
+
 export function hole(name: string, par: number, width: number, steps: Step[], opts: HoleOpts = {}): HoleDef {
+  if (hardStyle) steps = harden(name, width, steps, hardStyle);
   const points: Vec3[] = [];
   const segments: TrackSegment[] = [];
   const pieces: Piece[] = [];
   /** Auf der Strecke liegende Dinge: erst platzieren, wenn die glatte Kurve feststeht */
   const onTrack: { t: Thing; p: THREE.Vector3; h: number }[] = [];
   const items: PlacedItem[] = [];
+  const fixtures: (() => Piece[])[] = [];
   let x = 0, y = opts.y ?? 0, z = 0, h = 0;
   let cup: Vec3 | null = null;
 
@@ -123,7 +143,10 @@ export function hole(name: string, par: number, width: number, steps: Step[], op
       const w = t.size ?? 1.4;
       pieces.push({ type: 'mover', motion: 'slide', pos: lift(0.3), quat, size: [w, 0.5, 0.25], offset: [0, 0, 0], amp: Math.max(0, (W - w) / 2 - 0.08), freq: t.speed ?? 0.25, phase: pos[0] + pos[2] });
     } else if (t.type === 'bar') pieces.push({ type: 'box', role: 'wall', pos: lift(0.2), size: [t.size ?? 1.5, 0.6, 0.25], quat });
-    else items.push({ id: itemId(), type: t.type, pos, normal, yaw, owner: '' });
+    else if (t.type === 'finale') {
+      pieces.push(...finalePieces(t.finale!, pos, yaw, W));
+      fixtures.push(() => finaleFixtures(t.finale!, pos, yaw));
+    } else items.push({ id: itemId(), type: t.type, pos, normal, yaw, owner: '' });
   };
 
   add({ kind: 'flat' });
@@ -295,6 +318,7 @@ export function hole(name: string, par: number, width: number, steps: Step[], op
     cup,
     pieces,
     items,
+    fixtures: fixtures.length ? () => fixtures.flatMap((f) => f()) : undefined,
     timeLimit: Math.round(Math.min(300, Math.max(120, 60 + len * 2))),
     maxStrokes: len > 60 ? 15 : 10,
     powerups: !!opts.boxes,

@@ -1,4 +1,4 @@
-import { go, green, hole, left, right, room, roomLeft, roomRight, thing } from './kit';
+import { finale, go, green, hole, left, right, room, roomLeft, roomRight, thing } from './kit';
 
 /** Kirschblütengarten: schmale Wege, Tore, Brücken und ein Turm. Hier zählt Genauigkeit. */
 export const SAKURA = () => [
@@ -68,7 +68,7 @@ export const SAKURA = () => [
       left(90, 5),
       go(3),
       roomLeft(7, 7, 4.4, { on: [thing('post', 2.4, 0.9), thing('post', 4.4, 1.6), thing('post', 5.6, -0.4)] }),
-      go(3),
+      finale('pagoda'),
       green(),
     ],
     { boxes: true },

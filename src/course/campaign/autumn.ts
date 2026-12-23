@@ -1,4 +1,4 @@
-import { go, green, hole, left, right, roomLeft, thing } from './kit';
+import { finale, go, green, hole, left, right, roomLeft, thing } from './kit';
 
 /** Herbstwald: Wellen, tiefer Boden, Tore und Wind. */
 export const AUTUMN = () => [
@@ -62,7 +62,7 @@ export const AUTUMN = () => [
       go(5, { on: [thing('movingwall', 2.5)] }),
       right(90, 6),
       go(4, { surface: 'sand' }),
-      go(5),
+      finale('barn'),
       green(6, 6, [4, 1.3]),
     ],
     { boxes: true },

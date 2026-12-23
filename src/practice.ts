@@ -2,6 +2,7 @@
 import './practice.css';
 import { localBest } from './account/sync';
 import { campaignProgress } from './campaign';
+import { ballIcon, foundBalls } from './hidden';
 import { getCourse, isCampaignId } from './course';
 
 /** Bestes Ergebnis pro Loch, null = noch nicht gespielt */
@@ -15,6 +16,7 @@ export const canPractice = (course: string) => bestScores(course).some((b) => b 
 export function renderPractice(title: HTMLElement, list: HTMLElement, course: string, play: (hole: number) => void) {
   const { name, holes } = getCourse(course);
   const best = bestScores(course);
+  const found = isCampaignId(course) ? foundBalls(course) : null;
   title.textContent = name;
   list.replaceChildren(
     ...holes.map((h, i) => {
@@ -31,6 +33,7 @@ export function renderPractice(title: HTMLElement, list: HTMLElement, course: st
       b.disabled = mine == null;
       b.append(text('practice-number', String(i + 1)), text('practice-name', h.name), text('practice-par', `Par ${h.par}`));
       b.append(text(`practice-best${mine != null && mine <= h.par ? ' good' : ''}`, mine == null ? '' : String(mine)));
+      if (found) b.lastElementChild!.insertAdjacentHTML('beforebegin', ballIcon(found.includes(i), found.includes(i) ? 'Golfball gefunden' : 'Golfball versteckt'));
       if (mine != null) b.setAttribute('aria-label', `${h.name}, Par ${h.par}, Bestes ${mine}`);
       b.onclick = () => play(i);
       li.append(b);

@@ -4,8 +4,9 @@ import { renderEffects, type ActiveEffect } from './hud-effects';
 import { sfx } from './sound';
 import { music } from './music';
 import './style.css';
-import { COURSES, DEFAULT_COURSE, getCourse, hasCourse, isCampaignId, isCustomId, type CourseDef } from './course';
-import { fillCampaignSelect, renderCampaigns, saveCampaignHole, savePracticeHole } from './campaign';
+import { COURSES, DEFAULT_COURSE, getCourse, hasCourse, hardId, isCampaignId, isCustomId, isHardId, type CourseDef } from './course';
+import { fillCampaignSelect, isHardOpen, renderCampaigns, saveCampaignHole, savePracticeHole } from './campaign';
+import { foundBalls, saveFound } from './hidden';
 import { bestScores, canPractice, renderPractice } from './practice';
 import { friendScores, getAccount, onAccount, playedWith } from './account/api';
 import { progressChanged, saveBest } from './account/sync';
@@ -262,11 +263,20 @@ async function playCustomSolo(id: string) {
 /** Auswahl der Kampagnen mit aktuellem Fortschritt */
 function showCampaigns() {
   show('campaign');
-  renderCampaigns($('campaign-list'), playCampaign, showPractice);
+  campaignTabs.forEach((b) => b.setAttribute('aria-selected', String(!!b.dataset.hard === hardShown)));
+  renderCampaigns($('campaign-list'), playCampaign, showPractice, hardShown);
 }
+/** Schwere Fassungen anzeigen statt der normalen */
+let hardShown = false;
+const campaignTabs = document.querySelectorAll<HTMLElement>('#campaign-level button');
+campaignTabs.forEach((b) => (b.onclick = () => {
+  hardShown = !!b.dataset.hard;
+  showCampaigns();
+}));
 
 /** Designs, die zu Beginn der Runde schon frei waren */
 let openBefore = new Set<SkinId>();
+let hardBefore = false;
 const openSkins = () => new Set(SKINS.map((s) => s.id).filter(isUnlocked));
 
 /** Medaillen dieser Runde und neu freigeschaltete Ball-Designs am Rundenende */
@@ -293,11 +303,20 @@ function renderRewards(strokes: number[]) {
     };
     box.appendChild(b);
   }
+  if (!room && !hardBefore && isHardOpen(course.id)) {
+    const b = document.createElement('button');
+    const hard = hardId(course.id);
+    b.className = 'reward-hard';
+    b.textContent = 'Schwer spielen';
+    b.onclick = () => playCampaign(hard, []);
+    box.appendChild(b);
+  }
   if (medal) sfx.play('sparkle');
   refreshUnlocks();
 }
 
 function playCampaign(id: string, run: number[]) {
+  hardShown = isHardId(id);
   soloMode = id;
   leaveRoom();
   players = [me()];
@@ -314,6 +333,7 @@ const courseHole = () => practice?.hole ?? holeIndex;
 const canRestart = () => inGame && (!!practice || !!testing);
 
 function showPractice(id: string) {
+  if (isCampaignId(id)) hardShown = isHardId(id);
   show('practice');
   renderPractice($('practice-title'), $('practice-list'), id, (hole) => playPractice(id, hole));
   $('practice-back').onclick = () => (isCampaignId(id) ? showCampaigns() : openSolo());
@@ -615,6 +635,7 @@ const getSoloMode = renderModes('solo-mode', 'solo-custom');
 fillCampaignSelect($<HTMLSelectElement>('mode-campaign'));
 
 function refreshCustomSelects() {
+  fillCampaignSelect($<HTMLSelectElement>('mode-campaign'));
   fillCourseSelect($<HTMLSelectElement>('mode-custom'), true);
   fillCourseSelect($<HTMLSelectElement>('solo-custom'), false);
 }
@@ -940,6 +961,7 @@ async function startGame(ids: string[], seed = newSeed(), override?: CourseDef, 
   statsBy.clear();
   items = [];
   openBefore = openSkins();
+  hardBefore = isHardOpen(course.id);
   game.setBallColor(myColor, mySkin);
   if (run.length) scores.set(myId, [...run]);
   beginHole(run.length);
@@ -1052,10 +1074,19 @@ function beginHole(i: number) {
   liveStrokes.clear();
   setSpectate(null);
   const h = COURSE[i];
+  const foundAt = courseHole();
   // Fest aufgestellte Gegenstände der Bahn; im Party-Modus bleibt liegen, was die Spieler gebaut haben
   if (!course.party) items = [...(h.items ?? [])];
   game.setScenery(course.theme ? campaignScenery(course.theme, courseHole()) : pickScenery(gameSeed, i));
   game.loadHole(h);
+  if (course.theme && !foundBalls(course.id).includes(courseHole())) {
+    game.hideBall(campaignScenery(course.theme, courseHole()).seed, () => {
+      saveFound(course.id, foundAt);
+      sfx.play('pickup');
+      sfx.play('sparkle');
+      toast(`Golfball gefunden: ${foundBalls(course.id).length}/${getCourse(course.id).holes.length}`, true);
+    });
+  }
   if (isMulti()) game.lineUp(activePlayers().filter((p) => p.id !== myId));
   game.setItems(items);
   game.setPowerups(gameSeed + i * 7919);

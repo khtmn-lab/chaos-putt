@@ -1,4 +1,4 @@
-import { gap, go, green, hole, left, right, room, roomLeft, roomRight, thing } from './kit';
+import { finale, gap, go, green, hole, left, right, room, roomLeft, roomRight, thing } from './kit';
 
 /** Vulkan: Spalten im Boden, schmale Grate, Sprünge und ein Ausbruch. */
 export const VOLCANO = () => [
@@ -56,7 +56,7 @@ export const VOLCANO = () => [
       go(4),
       right(90, 6, { walls: false }),
       go(7, { bridge: true, on: [thing('gate', 4, 0, { size: 2, speed: 0.28 })] }),
-      go(4),
+      finale('volcano', 16),
       green(6, 6, [4, 1.3]),
     ],
     { boxes: true },
