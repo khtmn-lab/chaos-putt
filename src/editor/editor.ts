@@ -1,19 +1,46 @@
 // Strecken-Editor: Punkte setzen und ziehen, Abschnitte einstellen, Hindernisse aufstellen, Bahn testen.
 import * as THREE from 'three';
-import { ITEMS, POWER_RANGE, TUNABLE } from '../course/items';
+import { ANYWHERE_ITEMS, ITEMS, KEEP_FREE, POWER_RANGE, TUNABLE } from '../course/items';
 import { sampleTrack } from '../course/track';
 import type { DecoSpot, ItemType, Vec3 } from '../course/types';
 import type { Game } from '../game';
 import { editorScenery, THEMES } from '../scenery';
 import { DECO, DECO_SIZE, decoFits, decoPreview } from '../scenery/deco';
 import { sfx } from '../sound';
-import { EDITOR_ITEMS, EDITOR_SURFACES, greenInfo, holeToDef, LIMITS, newHole, tidyHole, trackPiece, type CustomCourse, type EdHole } from './format';
+import { clampCup, EDITOR_ITEMS, EDITOR_SURFACES, greenInfo, holeToDef, LIMITS, newHole, tidyHole, trackPiece, type CustomCourse, type EdHole, type EdItem } from './format';
 import { appendPiece, PIECES } from './pieces';
 import { solve, type Solution } from './solver';
 import { publish, saveLocal } from './store';
 import './editor.css';
 
-type Selection = { kind: 'point'; i: number } | { kind: 'seg'; i: number } | { kind: 'item'; i: number } | { kind: 'deco'; i: number } | null;
+type Selection = { kind: 'point'; i: number } | { kind: 'seg'; i: number } | { kind: 'item'; i: number } | { kind: 'deco'; i: number } | { kind: 'cup' } | ({ kind: 'multi' } & Group) | null;
+
+/** Mehrere Teile der Bahn (Stellen in den Listen der Bahn) */
+interface Group {
+  points: number[];
+  items: number[];
+  deco: number[];
+}
+type Part = keyof Group;
+const PART_KIND = { points: 'point', items: 'item', deco: 'deco' } as const;
+
+/** Teile werden mit der Maus verschoben */
+interface MoveDrag {
+  kind: 'move';
+  group: Group;
+  /** Bahn vor dem Ziehen */
+  before: EdHole;
+  /** Angefasster Punkt der Strecke (rastet ein), sonst die Stelle, an der man zugegriffen hat */
+  anchor: { x: number; z: number; point: boolean };
+  y: number;
+}
+
+/** Rahmen wird aufgezogen; ohne Bewegung ist es ein Klick */
+interface FrameDrag {
+  kind: 'frame';
+  add: Group | null;
+}
+type Drag = (MoveDrag | FrameDrag | { kind: 'cup' }) & { moved: boolean; x0: number; y0: number };
 
 export interface EditorHooks {
   exit: () => void;
@@ -42,7 +69,8 @@ export class Editor {
   private ghost = new THREE.Group();
   private undoStack: string[] = [];
   private redoStack: string[] = [];
-  private drag: { i: number; y: number; moved: boolean; x0: number; y0: number } | null = null;
+  private drag: Drag | null = null;
+  private frame = Object.assign(document.createElement('div'), { className: 'ed-frame', hidden: true });
   private lastLive = 0;
   private active = false;
   private status = '';
@@ -63,6 +91,7 @@ export class Editor {
     private hooks: EditorHooks,
   ) {
     this.helpers.renderOrder = 999;
+    document.body.append(this.frame);
     window.addEventListener('keydown', (e) => this.onKey(e));
   }
 
@@ -89,7 +118,7 @@ export class Editor {
   /** Editor (wieder) anzeigen, z.B. nach dem Testen */
   resume(refocus = false) {
     this.active = true;
-    this.game.setEditMode({ down: (e) => this.onDown(e), move: (e, d) => this.onMove(e, d), up: () => this.onUp() });
+    this.game.setEditMode({ down: (e) => this.onDown(e), move: (e, d) => this.onMove(e, d), up: (e) => this.onUp(e) });
     this.game.scene.add(this.helpers, this.ghost);
     this.rebuild();
     if (refocus) this.focusHole();
@@ -98,6 +127,8 @@ export class Editor {
 
   close() {
     this.active = false;
+    this.drag = null;
+    this.frame.hidden = true;
     this.stopCheck();
     this.startDeco(null);
     this.game.startBuild(null);
@@ -162,22 +193,37 @@ export class Editor {
 
   /** Hindernisse nach dem Umbauen wieder auf die Strecke setzen */
   private snapItems() {
-    const ray = new THREE.Raycaster();
-    const floors = this.game.floorObjects;
     let moved = false;
     for (const it of this.hole.items) {
-      if (it.type === 'fan') continue;
-      ray.set(new THREE.Vector3(it.pos[0], it.pos[1] + 3, it.pos[2]), new THREE.Vector3(0, -1, 0));
-      // unter einer Brücke nicht auf die Bahn darüber springen
-      const h = ray.intersectObjects(floors, false).sort((a, b) => Math.abs(a.point.y - it.pos[1]) - Math.abs(b.point.y - it.pos[1]))[0];
-      if (!h || !h.face || Math.abs(h.point.y - it.pos[1]) < 0.002 || Math.abs(h.point.y - it.pos[1]) > 4) continue;
-      const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
-      if (n.y < 0) n.negate();
-      it.pos = [h.point.x, h.point.y, h.point.z];
-      it.normal = [n.x, n.y, n.z];
+      const f = it.type === 'fan' ? null : this.floorUnder(it.pos, this.game.floorObjects);
+      if (!f || Math.abs(f.pos[1] - it.pos[1]) < 0.002 || Math.abs(f.pos[1] - it.pos[1]) > 4) continue;
+      Object.assign(it, f);
       moved = true;
     }
     if (moved) this.game.editLoad(holeToDef(this.hole, this.hi, this.c.powerups));
+  }
+
+  /** Fläche an dieser Stelle. Unter einer Brücke nicht die Bahn darüber, sondern die, die der Höhe am nächsten liegt */
+  private floorUnder(p: Vec3, objects: THREE.Object3D[], above = 3): { pos: Vec3; normal: Vec3 } | null {
+    const ray = new THREE.Raycaster(new THREE.Vector3(p[0], p[1] + above, p[2]), new THREE.Vector3(0, -1, 0));
+    const h = ray.intersectObjects(objects, false).sort((a, b) => Math.abs(a.point.y - p[1]) - Math.abs(b.point.y - p[1]))[0];
+    if (!h?.face) return null;
+    const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+    if (n.y < 0) n.negate();
+    return { pos: [h.point.x, h.point.y, h.point.z], normal: [n.x, n.y, n.z] };
+  }
+
+  /** Hindernis hierher schieben, false = darf dort nicht stehen (gleiche Regeln wie beim Aufstellen) */
+  private slideItem(it: EdItem, x: number, z: number): boolean {
+    const free = ANYWHERE_ITEMS.includes(it.type);
+    const { ground, floorObjects } = this.game;
+    const f = this.floorUnder([x, it.pos[1], z], free && ground ? [...floorObjects, ground] : floorObjects, 20);
+    if (!f || f.normal[1] < (free ? 0.5 : 0.75)) return false;
+    const far = (p: Vec3, d: number) => Math.hypot(p[0] - x, p[1] - f.pos[1], p[2] - z) > d;
+    const def = holeToDef(this.hole, this.hi, false);
+    if (!far(def.start, KEEP_FREE.start) || !far(def.cup, KEEP_FREE.cup)) return false;
+    Object.assign(it, f);
+    return true;
   }
 
   /** Auf das Raster (oder Viertelmeter) runden */
@@ -216,7 +262,7 @@ export class Editor {
 
     // Punkte mit Höhenstab
     h.points.forEach((p, i) => {
-      const selected = this.sel?.kind === 'point' && this.sel.i === i;
+      const selected = this.isSelected('points', i);
       const color = selected ? COLORS.sel : i === 0 ? COLORS.start : COLORS.point;
       const m = new THREE.Mesh(new THREE.SphereGeometry(i === 0 ? 0.42 : 0.34, 20, 14), onTop(new THREE.MeshBasicMaterial({ color, opacity: 0.95 })));
       m.position.set(p[0], p[1] + 0.6, p[2]);
@@ -232,20 +278,19 @@ export class Editor {
     });
 
     // Ausgewähltes Hindernis
-    if (this.sel?.kind === 'item') {
-      const it = h.items[this.sel.i];
-      if (it) {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.06, 8, 48), onTop(new THREE.MeshBasicMaterial({ color: COLORS.item, opacity: 0.95 })));
-        ring.rotation.x = Math.PI / 2;
-        ring.position.set(it.pos[0], it.pos[1] + 0.08, it.pos[2]);
-        ring.renderOrder = 999;
-        this.helpers.add(ring);
-      }
-    }
+    const mark = ([x, y, z]: Vec3, r: number) => {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.06, 8, 48), onTop(new THREE.MeshBasicMaterial({ color: COLORS.item, opacity: 0.95 })));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(x, y + 0.08, z);
+      ring.renderOrder = 999;
+      this.helpers.add(ring);
+    };
+    h.items.forEach((it, i) => this.isSelected('items', i) && mark(it.pos, 1.4));
+    if (this.sel?.kind === 'cup') mark(greenInfo(h).cup, 0.5);
 
     // Deko: Auswahl, und rot, was nicht mehr passt, weil jetzt die Bahn dort liegt (wird nicht angezeigt)
     h.deco.forEach((d, i) => {
-      const selected = this.sel?.kind === 'deco' && this.sel.i === i;
+      const selected = this.isSelected('deco', i);
       const info = DECO[d.kind];
       const fits = decoFits(info, d.size, this.game.clearance(d.x, d.z));
       if (!selected && fits) return;
@@ -341,32 +386,78 @@ export class Editor {
     return best;
   }
 
-  private onDown(e: PointerEvent): boolean {
+  /** Teil der Bahn unter der Maus */
+  private partAt(e: PointerEvent): { part: Part; i: number } | null {
     const h = this.hole;
+    const points = this.nearest(h.points, e, 0.6, 20);
+    if (points >= 0) return { part: 'points', i: points };
+    const items = this.nearest(h.items.map((it) => it.pos), e, 0.3, 28);
+    if (items >= 0) return { part: 'items', i: items };
+    const deco = this.nearest(this.decoSpots(), e, 0.6, 24);
+    return deco >= 0 ? { part: 'deco', i: deco } : null;
+  }
+
+  private decoSpots(): Vec3[] {
+    return this.hole.deco.map((d, i) => [d.x, this.decoY[i] ?? -1.5, d.z]);
+  }
+
+  private cupAt(e: PointerEvent) {
+    return this.nearest([greenInfo(this.hole).cup], e, 0.3, 24) === 0;
+  }
+
+  /** Auswahl als Gruppe, egal ob ein oder mehrere Teile */
+  private group(): Group {
+    const s = this.sel;
+    if (s?.kind === 'multi') return s;
+    const one = (kind: string) => (s?.kind === kind && 'i' in s ? [s.i] : []);
+    return { points: one('point'), items: one('item'), deco: one('deco') };
+  }
+
+  private isSelected(part: Part, i: number) {
+    return this.group()[part].includes(i);
+  }
+
+  private selectGroup(g: Group) {
+    const all = (Object.keys(PART_KIND) as Part[]).flatMap((part) => g[part].map((i) => ({ part, i })));
+    this.select(all.length > 1 ? { kind: 'multi', ...g } : all.length ? { kind: PART_KIND[all[0].part], i: all[0].i } : null);
+  }
+
+  private onDown(e: PointerEvent): boolean {
     if (this.deco) {
       this.moveDeco(e);
       this.placeDeco();
       return false;
     }
-    // 1. Punkt anklicken (und ziehen)
-    const pi = this.nearest(h.points, e, 0.6, 20);
-    if (pi >= 0) {
-      this.select({ kind: 'point', i: pi });
-      this.drag = { i: pi, y: h.points[pi][1], moved: false, x0: e.clientX, y0: e.clientY };
+    this.drawGhost(null);
+    const at = { moved: false, x0: e.clientX, y0: e.clientY };
+    const hit = this.partAt(e);
+    if (hit) {
+      const { part, i } = hit;
+      if (e.shiftKey) {
+        const g = this.group();
+        const list = g[part].includes(i) ? g[part].filter((x) => x !== i) : [...g[part], i];
+        this.selectGroup({ points: g.points, items: g.items, deco: g.deco, [part]: list });
+        return false;
+      }
+      if (!this.isSelected(part, i)) this.select({ kind: PART_KIND[part], i });
+      const pos = part === 'points' ? this.hole.points[i] : part === 'items' ? this.hole.items[i].pos : this.decoSpots()[i];
+      const grab = part === 'points' ? { x: pos[0], z: pos[2] } : this.game.pickPlane(e.clientX, e.clientY, pos[1]);
+      if (!grab) return false;
+      this.drag = { ...at, kind: 'move', group: this.group(), before: structuredClone(this.hole), anchor: { x: grab.x, z: grab.z, point: part === 'points' }, y: pos[1] };
       return true;
     }
-    // 2. Hindernis anklicken
-    const ii = this.nearest(h.items.map((it) => it.pos), e, 0.3, 28);
-    if (ii >= 0) {
-      this.select({ kind: 'item', i: ii });
-      return false;
+    if (this.cupAt(e)) {
+      this.select({ kind: 'cup' });
+      this.drag = { ...at, kind: 'cup' };
+      return true;
     }
-    const di = this.nearest(h.deco.map((d, i): Vec3 => [d.x, this.decoY[i] ?? -1.5, d.z]), e, 0.6, 24);
-    if (di >= 0) {
-      this.select({ kind: 'deco', i: di });
-      return false;
-    }
-    // 3. Strecke anklicken: Abschnitt wählen
+    this.drag = { ...at, kind: 'frame', add: e.shiftKey ? this.group() : null };
+    return true;
+  }
+
+  /** Klick, bei dem kein Teil getroffen wurde: Abschnitt wählen oder Strecke verlängern */
+  private onClick(e: PointerEvent) {
+    const h = this.hole;
     const hit = this.game.pick(e.clientX, e.clientY);
     if (hit) {
       if (hit.object.userData.track !== undefined) {
@@ -382,16 +473,12 @@ export class Editor {
         }
         this.select(best.seg < h.segments.length ? { kind: 'seg', i: best.seg } : null);
       } else this.select(null);
-      return false;
+      return;
     }
     const gap = this.gapAt(e);
-    if (gap >= 0) {
-      this.select({ kind: 'seg', i: gap });
-      return false;
-    }
-    // 4. Ins Leere: neuen Punkt anhängen
-    this.addPoint(e);
-    return false;
+    if (gap >= 0) this.select({ kind: 'seg', i: gap });
+    // mit gehaltener Umschalttaste wählt man nur aus
+    else if (!e.shiftKey) this.addPoint(e);
   }
 
   /** Lücke unter der Maus (dort gibt es keine Fläche zum Anklicken), -1 = keine */
@@ -401,7 +488,7 @@ export class Editor {
     for (const s of sampleTrack(trackPiece(h))) {
       if (h.segments[s.seg]?.kind !== 'gap') continue;
       const p = this.game.pickPlane(e.clientX, e.clientY, s.center.y);
-      if (p && Math.hypot(p.x - s.center.x, p.z - s.center.z) < h.width / 2) return s.seg;
+      if (p && Math.hypot(p.x - s.center.x, p.z - s.center.z) < s.width / 2) return s.seg;
     }
     return -1;
   }
@@ -413,14 +500,16 @@ export class Editor {
       return;
     }
     if (dragging && this.drag) {
-      if (!this.drag.moved && Math.hypot(e.clientX - this.drag.x0, e.clientY - this.drag.y0) < 4) return;
-      const p = this.game.pickPlane(e.clientX, e.clientY, this.drag.y);
-      if (!p) return;
-      if (!this.drag.moved) this.snapshot();
-      this.drag.moved = true;
-      const pt = h.points[this.drag.i];
-      pt[0] = this.snap(p.x);
-      pt[2] = this.snap(p.z);
+      const d = this.drag;
+      if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 4) return;
+      if (d.kind === 'frame') {
+        d.moved = true;
+        this.drawFrame(d, e);
+        return;
+      }
+      if (!d.moved) this.snapshot();
+      d.moved = true;
+      if (d.kind === 'cup' ? !this.moveCup(e) : !this.moveGroup(d, e)) return;
       // Live-Vorschau, aber nicht zu oft neu bauen
       const t = performance.now();
       if (t - this.lastLive > 90) {
@@ -431,7 +520,7 @@ export class Editor {
       return;
     }
     // Vorschau für neuen Punkt, wenn die Maus über freiem Gelände ist
-    if (this.placing || this.nearest(h.points, e, 0.6, 20) >= 0 || this.game.pick(e.clientX, e.clientY) || this.gapAt(e) >= 0) {
+    if (this.placing || e.shiftKey || this.partAt(e) || this.cupAt(e) || this.game.pick(e.clientX, e.clientY) || this.gapAt(e) >= 0) {
       this.drawGhost(null);
       return;
     }
@@ -441,10 +530,81 @@ export class Editor {
     this.drawGhost(p);
   }
 
-  private onUp() {
+  /** Ausgewählte Teile zur Maus schieben. false = geht dort nicht, dann bleibt alles, wo es zuletzt passte */
+  private moveGroup(d: MoveDrag, e: PointerEvent): boolean {
+    const p = this.game.pickPlane(e.clientX, e.clientY, d.y);
+    if (!p) return false;
+    const { group: g, before, anchor } = d;
+    const h = this.hole;
+    let dx = (anchor.point ? this.snap(p.x) : p.x) - anchor.x;
+    let dz = (anchor.point ? this.snap(p.z) : p.z) - anchor.z;
+    if (g.points.length) {
+      // Punkte bleiben auf dem Raster und in den Grenzen
+      if (!anchor.point) [dx, dz] = [this.snap(dx), this.snap(dz)];
+      const keep = (delta: number, axis: 0 | 2) => {
+        const v = g.points.map((i) => before.points[i][axis]);
+        return THREE.MathUtils.clamp(delta, -LIMITS.xz - Math.min(...v), LIMITS.xz - Math.max(...v));
+      };
+      [dx, dz] = [keep(dx, 0), keep(dz, 2)];
+      for (const i of g.points) h.points[i] = [before.points[i][0] + dx, before.points[i][1], before.points[i][2] + dz];
+      for (const i of g.items) h.items[i].pos = [before.items[i].pos[0] + dx, before.items[i].pos[1], before.items[i].pos[2] + dz];
+    } else {
+      const items = g.items.map((i) => structuredClone(h.items[i]));
+      if (!g.items.every((i, k) => this.slideItem(items[k], before.items[i].pos[0] + dx, before.items[i].pos[2] + dz))) return false;
+      const fits = (i: number) => {
+        const s = before.deco[i];
+        return decoFits(DECO[s.kind], s.size, this.game.clearance(s.x + dx, s.z + dz));
+      };
+      if (!g.deco.every(fits)) return false;
+      g.items.forEach((i, k) => (h.items[i] = items[k]));
+    }
+    for (const i of g.deco) {
+      h.deco[i].x = before.deco[i].x + dx;
+      h.deco[i].z = before.deco[i].z + dz;
+      this.decoY[i] = this.game.groundHeight(h.deco[i].x, h.deco[i].z);
+    }
+    return true;
+  }
+
+  private moveCup(e: PointerEvent): boolean {
+    const g = greenInfo(this.hole);
+    const p = this.game.pickPlane(e.clientX, e.clientY, g.entry[1]);
+    if (!p) return false;
+    const [ax, az] = g.axis;
+    const dx = p.x - g.entry[0], dz = p.z - g.entry[2];
+    this.hole.cup = clampCup(g.width, dx * ax + dz * az, dz * ax - dx * az);
+    return true;
+  }
+
+  private drawFrame(d: { x0: number; y0: number }, e: PointerEvent) {
+    const [x, y] = [Math.min(d.x0, e.clientX), Math.min(d.y0, e.clientY)];
+    this.frame.hidden = false;
+    this.frame.style.cssText = `left:${x}px;top:${y}px;width:${Math.abs(e.clientX - d.x0)}px;height:${Math.abs(e.clientY - d.y0)}px`;
+  }
+
+  /** Alles auswählen, was im Rahmen liegt */
+  private selectFrame(add: Group | null) {
+    const r = this.frame.getBoundingClientRect();
+    this.frame.hidden = true;
+    const inside = (list: Vec3[], lift: number, had: number[] = []) =>
+      list.flatMap((p, i) => {
+        const s = this.screenOf(p, lift);
+        return had.includes(i) || (!s.behind && s.x >= r.left && s.x <= r.right && s.y >= r.top && s.y <= r.bottom) ? [i] : [];
+      });
+    this.selectGroup({
+      points: inside(this.hole.points, 0.6, add?.points),
+      items: inside(this.hole.items.map((it) => it.pos), 0.3, add?.items),
+      deco: inside(this.decoSpots(), 0.6, add?.deco),
+    });
+  }
+
+  private onUp(e: PointerEvent) {
     const d = this.drag;
     this.drag = null;
-    if (d?.moved) this.changed();
+    if (d?.kind === 'frame') {
+      if (d.moved) this.selectFrame(d.add);
+      else if (e.type === 'pointerup') this.onClick(e);
+    } else if (d?.moved) this.changed();
   }
 
   private addPoint(e: PointerEvent) {
@@ -488,26 +648,32 @@ export class Editor {
   // ---------- Aktionen ----------
 
   private setHeight(delta: number) {
-    if (this.sel?.kind !== 'point') return;
-    const p = this.hole.points[this.sel.i];
-    const y = THREE.MathUtils.clamp(Math.round((p[1] + delta) * 100) / 100, LIMITS.minY, LIMITS.maxY);
-    if (y === p[1]) return;
+    const g = this.group();
+    const pts = g.points.map((i) => this.hole.points[i]);
+    const heights = pts.map((p) => Math.round((p[1] + delta) * 100) / 100);
+    if (!pts.length || heights.some((y) => y < LIMITS.minY || y > LIMITS.maxY)) return;
     this.snapshot();
-    p[1] = y;
+    pts.forEach((p, i) => (p[1] = heights[i]));
+    for (const i of g.items) this.hole.items[i].pos[1] += delta;
     this.changed();
   }
 
-  private deletePoint() {
-    if (this.sel?.kind !== 'point') return;
+  /** Ausgewählte Punkte, Hindernisse und Deko löschen */
+  private deleteSelection() {
     const h = this.hole;
-    if (h.points.length <= 2) {
+    const g = this.group();
+    if (!g.points.length && !g.items.length && !g.deco.length) return;
+    if (h.points.length - g.points.length < 2) {
       this.hooks.toast('Eine Bahn braucht mindestens 2 Punkte');
       return;
     }
     this.snapshot();
-    const i = this.sel.i;
-    h.points.splice(i, 1);
-    h.segments.splice(Math.min(i, h.segments.length - 1), 1);
+    for (const i of [...g.points].sort((a, b) => b - a)) {
+      h.points.splice(i, 1);
+      h.segments.splice(Math.min(i, h.segments.length - 1), 1);
+    }
+    h.items = h.items.filter((_, i) => !g.items.includes(i));
+    h.deco = h.deco.filter((_, i) => !g.deco.includes(i));
     this.sel = null;
     this.changed();
   }
@@ -595,14 +761,6 @@ export class Editor {
     this.changed();
   }
 
-  private deleteDeco() {
-    if (this.sel?.kind !== 'deco') return;
-    this.snapshot();
-    this.hole.deco.splice(this.sel.i, 1);
-    this.sel = null;
-    this.changed();
-  }
-
   // ---------- Prüf-Ball ----------
 
   private stopCheck() {
@@ -640,14 +798,6 @@ export class Editor {
     if (this.sel?.kind !== 'item') return;
     this.snapshot();
     this.hole.items[this.sel.i].yaw += dir * (Math.PI / 8);
-    this.changed();
-  }
-
-  private deleteItem() {
-    if (this.sel?.kind !== 'item') return;
-    this.snapshot();
-    this.hole.items.splice(this.sel.i, 1);
-    this.sel = null;
     this.changed();
   }
 
@@ -751,9 +901,7 @@ export class Editor {
       return;
     }
     if (k === 'delete' || k === 'backspace') {
-      if (this.sel?.kind === 'point') this.deletePoint();
-      if (this.sel?.kind === 'item') this.deleteItem();
-      if (this.sel?.kind === 'deco') this.deleteDeco();
+      this.deleteSelection();
       return;
     }
     if (k === 'r') this.setHeight(HEIGHT_STEP);
@@ -802,25 +950,32 @@ export class Editor {
       const label = s.i === 0 ? 'Start' : s.i === h.points.length - 1 ? 'Ende' : `Punkt ${s.i + 1} von ${h.points.length}`;
       ctx = `<div class="ed-ctx"><b>${label}</b>
         <div class="ed-row"><span class="ed-key">Höhe</span><span class="ed-val">${p[1].toFixed(2)} m</span>${btn('down', 'Tiefer')}${btn('up', 'Höher')}</div>
-        ${btn('del-point', 'Punkt löschen', 'danger')}</div>`;
+        ${btn('delete', 'Punkt löschen', 'danger')}</div>`;
+    } else if (s?.kind === 'multi') {
+      ctx = `<div class="ed-ctx"><b>${s.points.length + s.items.length + s.deco.length} ausgewählt</b>
+        ${s.points.length ? `<div class="ed-row"><span class="ed-key">Höhe</span>${btn('down', 'Tiefer')}${btn('up', 'Höher')}</div>` : ''}
+        ${btn('delete', 'Löschen', 'danger')}</div>`;
+    } else if (s?.kind === 'cup') {
+      ctx = h.cup ? `<div class="ed-ctx"><b>Loch</b>${btn('cup-middle', 'In die Mitte')}</div>` : '';
     } else if (seg && s?.kind === 'seg') {
       ctx = `<div class="ed-ctx"><b>Abschnitt ${s.i + 1} von ${h.segments.length}</b>
         <span class="ed-label">Form</span>${seg3('kind', [['flat', 'Flach'], ['pipe', 'Halfpipe'], ...(s.i > 0 ? [['gap', 'Lücke'] as [string, string]] : [])], seg.kind)}
         ${seg.kind === 'flat' ? `<span class="ed-label">Unterbau</span>${seg3('bridge', [['0', 'Erde'], ['1', 'Brücke']], seg.bridge ? '1' : '0')}` : ''}
         ${seg.kind === 'flat' ? `<span class="ed-label">Banden</span>${seg3('walls', [['1', 'Mit Banden'], ['0', 'Ohne']], seg.walls ? '1' : '0')}` : ''}
         ${seg.kind === 'gap' ? '' : `<span class="ed-label">Untergrund</span>${seg3('surface', EDITOR_SURFACES.map((x) => [x.id, x.name]), seg.surface)}`}
+        <div class="ed-row"><span class="ed-key">Breite</span><input type="range" data-field="seg-width" aria-label="Breite des Abschnitts" min="${LIMITS.minSegW}" max="${LIMITS.maxSegW}" step="0.5" value="${seg.width ?? h.width}" /><span class="ed-val">${seg.width ?? h.width} m</span></div>
         <div class="ed-row">${btn('insert', 'Punkt einfügen')}${seg.kind === 'gap' ? '' : btn('apply-all', 'Für alle')}</div></div>`;
     } else if (s?.kind === 'item') {
       const it = h.items[s.i];
       const tune = TUNABLE[it.type];
       ctx = `<div class="ed-ctx"><b>${esc(ITEMS[it.type].name)}</b>
         ${tune ? slider('power', tune, POWER_RANGE, it.power ?? 1) : ''}
-        <div class="ed-row">${btn('rot-l', 'Drehen (Q)')}${btn('rot-r', 'Drehen (E)')}</div>${btn('del-item', 'Entfernen', 'danger')}</div>`;
+        <div class="ed-row">${btn('rot-l', 'Drehen (Q)')}${btn('rot-r', 'Drehen (E)')}</div>${btn('delete', 'Entfernen', 'danger')}</div>`;
     } else if (s?.kind === 'deco') {
       const d = h.deco[s.i];
       ctx = `<div class="ed-ctx"><b>${esc(DECO[d.kind].name)}</b>
         ${slider('size', 'Größe', DECO_SIZE, d.size)}
-        <div class="ed-row">${btn('rot-l', 'Drehen (Q)')}${btn('rot-r', 'Drehen (E)')}</div>${btn('del-deco', 'Entfernen', 'danger')}</div>`;
+        <div class="ed-row">${btn('rot-l', 'Drehen (Q)')}${btn('rot-r', 'Drehen (E)')}</div>${btn('delete', 'Entfernen', 'danger')}</div>`;
     } else {
       // Kurze Hilfe nur, solange die Bahn noch kaum gebaut ist
       ctx = h.points.length <= 3 ? '<div class="ed-ctx muted"><p>Klick ins Leere: Strecke verlängern</p></div>' : '';
@@ -871,8 +1026,10 @@ export class Editor {
         <summary aria-label="Steuerung">?</summary>
         <dl class="keys">
           <dt>Klick ins Leere</dt><dd>Strecke verlängern</dd>
-          <dt>Punkt ziehen</dt><dd>Verschieben</dd>
+          <dt>Ziehen</dt><dd>Verschieben, auch das Loch</dd>
           <dt>Klick auf Strecke</dt><dd>Abschnitt ändern</dd>
+          <dt>Rahmen ziehen</dt><dd>Mehreres auswählen</dd>
+          <dt>Umschalt+Klick</dt><dd>Dazunehmen</dd>
           <dt>R, F</dt><dd>Höhe</dd>
           <dt>Q, E</dt><dd>Drehen</dd>
           <dt>Entf</dt><dd>Löschen</dd>
@@ -918,6 +1075,11 @@ export class Editor {
       this.hole.width = Number(w.value);
       this.changed();
     };
+    const sw = r.querySelector<HTMLInputElement>('[data-field="seg-width"]');
+    if (sw) {
+      sw.oninput = () => (sw.nextElementSibling!.textContent = `${sw.value} m`);
+      sw.onchange = () => this.setSeg({ width: Number(sw.value) });
+    }
     const theme = r.querySelector<HTMLSelectElement>('[data-field="theme"]')!;
     theme.onchange = () => {
       this.c.theme = theme.value || undefined;
@@ -965,8 +1127,8 @@ export class Editor {
       case 'down':
         this.setHeight(a === 'up' ? HEIGHT_STEP : -HEIGHT_STEP);
         return;
-      case 'del-point':
-        this.deletePoint();
+      case 'delete':
+        this.deleteSelection();
         return;
       case 'insert':
         this.insertPoint();
@@ -984,14 +1146,11 @@ export class Editor {
         this.setSeg({ surface: v as EdHole['segments'][number]['surface'] });
         return;
       case 'apply-all':
-        if (this.sel?.kind === 'seg') this.setSeg({ ...h.segments[this.sel.i] }, true);
+        if (this.sel?.kind === 'seg') this.setSeg({ width: undefined, ...h.segments[this.sel.i] }, true);
         return;
       case 'rot-l':
       case 'rot-r':
         this.rotateItem(a === 'rot-l' ? 1 : -1);
-        return;
-      case 'del-deco':
-        this.deleteDeco();
         return;
       case 'tab':
         this.startPlacing(null);
@@ -1027,11 +1186,13 @@ export class Editor {
         h.par = suggestedPar(this.check.result);
         this.changed(false);
         return;
+      case 'cup-middle':
+        this.snapshot();
+        delete h.cup;
+        this.changed();
+        return;
       case 'copy-hole':
         this.copyHole();
-        return;
-      case 'del-item':
-        this.deleteItem();
         return;
       case 'place':
         this.sel = null;

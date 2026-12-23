@@ -7,7 +7,7 @@ import { MAP } from './theme';
 export const K = 23;
 /** Abstand der Querschnitte entlang der Strecke in Metern */
 const STEP = 0.35;
-/** Länge der weichen Überblendung zwischen flach und Halfpipe */
+/** Länge der weichen Überblendung zwischen flach und Halfpipe und zwischen zwei Breiten */
 const BLEND = 4;
 
 export interface TrackSample {
@@ -17,6 +17,8 @@ export interface TrackSample {
   dist: number;
   seg: number;
   pipe: number; // 0 = flach, 1 = Halfpipe
+  /** Breite der Fahrbahn an dieser Stelle */
+  width: number;
 }
 
 export interface TrackMeshes {
@@ -47,28 +49,34 @@ export function sampleTrack(t: TrackPiece): TrackSample[] {
       if (right.lengthSq() < 1e-6) right = new THREE.Vector3(1, 0, 0);
       right.normalize();
       const up = new THREE.Vector3().crossVectors(right, tangent).normalize();
-      samples.push({ center, right, up, dist, seg: Math.min(k, nSeg - 1), pipe: 0 });
+      samples.push({ center, right, up, dist, seg: Math.min(k, nSeg - 1), pipe: 0, width: t.width });
     }
   }
   // Halfpipe-Anteil weich überblenden
   const raw = samples.map((s) => (t.segments[s.seg]?.kind === 'pipe' ? 1 : 0));
+  const varied = t.segments.some((s) => s.width !== undefined);
+  const widths = samples.map((s) => t.segments[s.seg]?.width ?? t.width);
   for (let i = 0; i < samples.length; i++) {
     let sum = 0;
+    let wide = 0;
     let n = 0;
     for (let j = 0; j < samples.length; j++) {
       if (Math.abs(samples[j].dist - samples[i].dist) <= BLEND / 2) {
         sum += raw[j];
+        wide += widths[j];
         n++;
       }
     }
     const p = sum / n;
     samples[i].pipe = p * p * (3 - 2 * p); // smoothstep
+    if (varied) samples[i].width = wide / n;
   }
   return samples;
 }
 
 /** Querschnittspunkt j (0..K-1) einer Probe: seitlicher Versatz und Höhe */
-export function profile(s: TrackSample, j: number, width: number): THREE.Vector3 {
+export function profile(s: TrackSample, j: number): THREE.Vector3 {
+  const { width } = s;
   const a = j / (K - 1);
   const half = width / 2;
   const theta = (a - 0.5) * Math.PI;
@@ -89,7 +97,7 @@ export function buildTrackMeshes(t: TrackPiece): TrackMeshes {
     if (i === samples.length || surfAt(i) !== surfAt(start) || isGap(i) !== isGap(start)) {
       const end = Math.min(i, samples.length - 1);
       const seg = t.segments[samples[start].seg];
-      if (!seg?.gap) out.floors.push(floorRun(samples, start, end, t.width, surfAt(start), seg?.color));
+      if (!seg?.gap) out.floors.push(floorRun(samples, start, end, surfAt(start), seg?.color));
       start = i;
     }
   }
@@ -105,8 +113,8 @@ export function buildTrackMeshes(t: TrackPiece): TrackMeshes {
       // vor einer Lücke bis genau an die Kante bauen
       const end = i < samples.length && isGap(i) ? i : i - 1;
       if (end > runStart) {
-        out.walls.push(wallRun(samples, runStart, end, t.width / 2, wallH, 1));
-        out.walls.push(wallRun(samples, runStart, end, t.width / 2, wallH, -1));
+        out.walls.push(wallRun(samples, runStart, end, wallH, 1));
+        out.walls.push(wallRun(samples, runStart, end, wallH, -1));
       }
       runStart = -1;
     }
@@ -114,7 +122,7 @@ export function buildTrackMeshes(t: TrackPiece): TrackMeshes {
   return out;
 }
 
-function floorRun(samples: TrackSample[], from: number, to: number, width: number, surface: SurfaceId, color?: number) {
+function floorRun(samples: TrackSample[], from: number, to: number, surface: SurfaceId, color?: number) {
   const positions: number[] = [];
   const indices: number[] = [];
   const colors: number[] = [];
@@ -129,9 +137,9 @@ function floorRun(samples: TrackSample[], from: number, to: number, width: numbe
     // Mähstreifen wie auf einem Golfplatz
     const stripe = Math.floor(s.dist / 2) % 2 === 0 ? 1.04 : 0.9;
     for (let j = 0; j < K; j++) {
-      const v = profile(s, j, width);
+      const v = profile(s, j);
       positions.push(v.x, v.y, v.z);
-      pp.push((j / (K - 1) - 0.5) * width * (1 + 0.57 * s.pipe), 0, s.dist);
+      pp.push((j / (K - 1) - 0.5) * s.width * (1 + 0.57 * s.pipe), 0, s.dist);
       c.copy(base).multiplyScalar(stripe);
       // Halfpipe im Stil der Bahn: gleiche Fläche, oben eine Kante wie die Banden (orange, creme Rand)
       if (!color && s.pipe > 0) {
@@ -157,7 +165,7 @@ function floorRun(samples: TrackSample[], from: number, to: number, width: numbe
 }
 
 
-function wallRun(samples: TrackSample[], from: number, to: number, half: number, h: number, side: 1 | -1) {
+function wallRun(samples: TrackSample[], from: number, to: number, h: number, side: 1 | -1) {
   const WALL_SIDE = new THREE.Color(1, 1, 1), WALL_TOP = WALL_SIDE;
   const T = 0.2;
   const physPositions: number[] = [];
@@ -170,6 +178,7 @@ function wallRun(samples: TrackSample[], from: number, to: number, half: number,
   const rows: THREE.Vector3[][] = [];
   for (let i = from; i <= to; i++) {
     const s = samples[i];
+    const half = s.width / 2;
     const edge = s.center.clone().addScaledVector(s.right, side * half);
     const outer = s.center.clone().addScaledVector(s.right, side * (half + T));
     const lowIn = edge.clone().addScaledVector(s.up, -0.3);

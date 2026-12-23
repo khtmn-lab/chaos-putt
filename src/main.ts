@@ -417,7 +417,7 @@ function renderRewards(strokes: number[]) {
     b.onclick = () => playCampaign(hard, []);
     box.appendChild(b);
   }
-  if (medal) sfx.play('sparkle');
+  if (medal) sfx.play((['bronze', 'silver', 'gold'] as const)[medal - 1]);
   refreshUnlocks();
 }
 
@@ -977,7 +977,7 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
     },
     onScore: (s) => {
       setScore(s.id, s.hole, s.strokes);
-      if (inGame && phase === 'play' && s.hole === holeIndex && s.strokes < holeMax()) game.friendSunk(s.strokes);
+      if (inGame && phase === 'play' && s.hole === holeIndex && s.strokes < holeMax()) game.friendSunk(s.strokes, s.id);
     },
     onShot: (s) => {
       if (inGame && s.hole === holeIndex && s.shot?.path?.length) holeShots.set(s.id, s.shot);
@@ -1947,7 +1947,7 @@ function showReplay(id: string, onDone?: () => void): boolean {
     const fn = replayDone;
     replayDone = null;
     fn?.();
-  }, { trail: p.trail, cup: p.cup });
+  }, { trail: p.trail, cup: p.cup, tone: p.tone });
   return true;
 }
 
@@ -2167,6 +2167,7 @@ if (params.has('debug')) Object.assign(window, { cp: {
       music,
       sfx,
       game,
+      editor,
       holeDone,
       replay: showReplay,
       stat: addStat,

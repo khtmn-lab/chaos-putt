@@ -159,6 +159,11 @@ export function finaleFixtures(kind: FinaleKind, pos: Vec3, heading: number): Pi
   const ray = new THREE.Ray(), a = new THREE.Vector3(), b = new THREE.Vector3(), hit = new THREE.Vector3();
   const inv = q.clone().invert();
   let shown = 1;
+  // für den Hall: Ball ist im Tunnel
+  group.userData.inside = (ball: THREE.Vector3) => {
+    b.copy(ball).sub(group.position).applyQuaternion(inv);
+    return Math.abs(b.x) < OPEN && Math.abs(b.z) < f.length / 2 && b.y > -0.5 && b.y < TOP;
+  };
   group.userData.fade = (ball: THREE.Vector3, camera: THREE.Vector3, dt: number) => {
     a.copy(camera).sub(group.position).applyQuaternion(inv);
     b.copy(ball).sub(group.position).applyQuaternion(inv);
