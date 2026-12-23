@@ -15,7 +15,7 @@ export interface HardStyle {
 /** Dinge, die den Ball weit tragen: davor und dahinter bleibt die Bahn, wie sie ist */
 const CARRY = new Set<Thing['type']>(['booster', 'launchpad', 'trampoline', 'fan', 'finale', 'wrecker', 'tanks']);
 /** Freier Platz vor dem Abschlag und zwischen zwei Hindernissen */
-const START = 4.2, SPACE = 4;
+const START = 4.2, SPACE = 3.4;
 
 export function harden(name: string, width: number, steps: Step[], style: HardStyle): Step[] {
   const rnd = mulberry(hash(...[...name].map((c) => c.charCodeAt(0))));
@@ -38,9 +38,16 @@ export function harden(name: string, width: number, steps: Step[], style: HardSt
     const on = (s.o.on ?? []).map((t) => (t.type === 'mill' || t.type === 'gate' ? { ...t, speed: (t.speed ?? (t.type === 'mill' ? 1.3 : 0.25)) * 1.3 } : t));
     if (s.k === 'room') {
       if (s.cup) on.push(...style.guard[Math.floor(rnd() * style.guard.length)](s.cup, side()));
+      // Platz ohne Loch im Boden und ohne Mühle: ein Bumper mehr, wo noch Luft ist
+      else if (!s.o.pit && !s.o.inner && !on.some((t) => t.type === 'mill')) {
+        const spot = [0.5, 0.35, 0.65].flatMap((k) => [0, 0.22, -0.22].map((v) => [s.d * k, s.w * v] as const)).find(([a, b]) => on.every((t) => Math.hypot(t.at - a, (t.side ?? 0) - b) > 1.5));
+        if (spot) on.push(T('pin', spot[0], spot[1], { size: 0.42 }));
+      }
       return { ...s, o: { ...s.o, on } };
     }
     if (open.has(i)) return { ...s, o: { ...s.o, walls: false } } as Step;
+    // Kurve mit Banden: ein Bumper auf halbem Weg
+    if (s.k === 'turn' && !s.o.pipe && s.o.walls !== false && !on.length && !carries(steps[i + 1]) && !carries(steps[i - 1])) on.push(T('pin', (Math.abs(s.deg) * Math.PI * s.r) / 360, side() * width * 0.2, { size: 0.36 }));
     if (s.k === 'go' && !s.o.up && !s.o.pipe && s.o.walls !== false && !carries(s) && !carries(steps[i + 1])) {
       const taken = on.map((t) => t.at);
       for (let at = i ? 1.8 : START; at <= s.len - 1.4; at += 0.4) {
