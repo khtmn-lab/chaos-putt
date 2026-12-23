@@ -25,6 +25,7 @@ import { resultSound } from './moments';
 import { music } from './music';
 import { groundSpray, type SprayKind } from './spray';
 import { teeSign, type TeeLabel } from './scenery/teesign';
+import { keyOf } from './keys';
 import { AimArrow, Club, LandingRing } from './aiming';
 import { BallDirt, RollMarks } from './marks';
 import { freePath, liftAboveGround, overview } from './camera';
@@ -1340,19 +1341,20 @@ export class Game {
       this.camDist = Math.max(1.5, Math.min(max, this.camDist * (1 + e.deltaY * 0.001)));
     });
     window.addEventListener('keydown', (e) => {
-      this.keys.add(e.key.toLowerCase());
+      const key = keyOf(e);
+      this.keys.add(key);
       this.idle = 0;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-      if (e.key.toLowerCase() === 'f' && !this.build && !this.edit && !this.paused) this.dropBanana();
-      if (e.key === ' ' && this.freecam) e.preventDefault();
-      if (e.key.toLowerCase() === 'c' && !this.paused && !(e.target instanceof HTMLInputElement)) this.toggleFreecam();
+      if (key === 'f' && !this.build && !this.edit && !this.paused) this.dropBanana();
+      if (key === ' ' && this.freecam) e.preventDefault();
+      if (key === 'c' && !this.paused && !(e.target instanceof HTMLInputElement)) this.toggleFreecam();
       // Gegenstand drehen
-      if (this.build && ['q', 'e', 'r'].includes(e.key.toLowerCase())) {
-        this.build.yaw += (e.key.toLowerCase() === 'q' ? 1 : -1) * (Math.PI / 8);
+      if (this.build && ['q', 'e', 'r'].includes(key)) {
+        this.build.yaw += (key === 'q' ? 1 : -1) * (Math.PI / 8);
         this.refreshPreview();
       }
     });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    window.addEventListener('keyup', (e) => this.keys.delete(keyOf(e)));
     window.addEventListener('blur', () => this.keys.clear());
   }
 

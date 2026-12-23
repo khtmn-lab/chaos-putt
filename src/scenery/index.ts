@@ -333,7 +333,13 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   if (!light) {
     sign = signSpot(def, world);
     if (sign) taken.push({ x: sign.x, z: sign.z, r: 1 });
-    people = buildPeople(theme.id, seed, def.cup, def.start, { ...world, reserve: (x, z, r) => void taken.push({ x, z, r }) });
+    people = buildPeople(theme.id, seed, def.cup, def.start, {
+      ...world,
+      reserve: (x, z, r) => {
+        taken.push({ x, z, r });
+        obstacles.push({ x, z, r: 1.1, top: def.cup[1] + 1.4 });
+      },
+    });
     alive.push(people);
 
     const placeLandmark = (kind: Parameters<typeof landmark>[0], minD: number, maxD: number, y?: number) => {
