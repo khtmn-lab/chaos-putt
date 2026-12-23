@@ -3,6 +3,7 @@ import './campaign.css';
 import { CAMPAIGNS, type CourseDef } from './course';
 import { campaignMedal, campaignPar, medalIcon, medalLimit, MEDAL_NAMES } from './medals';
 import { THEMES } from './scenery';
+import { coursePreview } from './previews';
 import { progressChanged } from './account/sync';
 
 const KEY = 'cp-campaigns';
@@ -80,9 +81,12 @@ function card(c: CourseDef): string {
   const goal = next ? `<span class="campaign-goal">${medalIcon(next, `${MEDAL_NAMES[next]} ab`)}${medalLimit(c, next)}</span>` : '';
   const dots = c.holes.map((h, i) => `<i class="${p.best[i] == null ? '' : p.best[i]! <= h.par ? 'gold' : 'done'}"></i>`).join('');
   const hills = t.ridge.kind === 'none' ? 0x2fb3c4 : t.ridge.color;
+  // Farbige Hügel als Ersatz, falls es (noch) kein Bild gibt
+  const image = coursePreview(c.id);
   const colors = `--top:${hex(t.sky.top)};--horizon:${hex(t.sky.horizon)};--far:${hex(hills)};--near:${hex(t.ground[0])}`;
   return `<li class="campaign-card">
     <button class="campaign-play" data-id="${c.id}" style="${colors}">
+      ${image ? `<img class="campaign-image" alt="" src="${image}">` : ''}
       <span class="campaign-name">${c.name}</span>
       <span class="campaign-row"><span class="campaign-state">${p.run ? `Weiter: Loch ${p.run.length + 1}` : p.total ? `${p.total} / Par ${par}` : `Par ${par}`}</span>${goal}</span>
       <span class="campaign-dots" role="img" aria-label="${p.best.filter((b) => b != null).length} von 9 Löchern gespielt">${dots}</span>

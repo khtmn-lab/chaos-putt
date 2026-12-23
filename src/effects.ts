@@ -1,7 +1,7 @@
 // Kleine Grafik-Effekte: Explosion (Mine/Bombe), Raketen-Rauch, Ölspur.
 import * as THREE from 'three';
 
-interface Particle {
+export interface Particle {
   obj: THREE.Mesh;
   vel: THREE.Vector3;
   life: number;
@@ -24,7 +24,7 @@ export class Effects {
   private parts: Particle[] = [];
   private decals: { obj: THREE.Mesh; life: number }[] = [];
 
-  private add(p: Particle) {
+  add(p: Particle) {
     this.parts.push(p);
     this.group.add(p.obj);
   }
