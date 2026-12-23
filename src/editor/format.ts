@@ -325,18 +325,18 @@ export function holeToDef(h: EdHole, index: number, powerups: boolean): HoleDef 
   const inner = lastWidth(h.width, h.segments) / 2 + 0.1;
   if (G / 2 - inner > 0.3) pieces.push(wallBetween(P(0, G / 2), P(0, inner)), wallBetween(P(0, -G / 2), P(0, -inner)));
 
-  // Start: Rückwand hinter dem ersten Punkt, Ball etwas davor
+  // Start: Rückwand am ersten Punkt, Ball etwas davor
   const [p0, p1] = h.points;
   let dx = p1[0] - p0[0], dz = p1[2] - p0[2];
   const dl = Math.hypot(dx, dz) || 1;
   dx /= dl;
   dz /= dl;
   const rx = -dz, rz = dx;
-  const bx = p0[0] - dx * 0.3, bz = p0[2] - dz * 0.3;
+  const bx = p0[0], bz = p0[2];
   // liegt gleich hinter dem Start ein breiterer Abschnitt, ist die Bahn dort schon breiter
   const early = h.segments.filter((_, i) => i === 0 || Math.hypot(h.points[i][0] - p0[0], h.points[i][2] - p0[2]) < 2.5);
   const back = Math.max(...early.map((s) => s.width ?? h.width)) / 2 + 0.1;
-  pieces.push(wall(bx + rx * back, bz + rz * back, bx - rx * back, bz - rz * back, WALL_H, p0[1] - 0.05));
+  pieces.push(wall(bx + rx * back, bz + rz * back, bx - rx * back, bz - rz * back, WALL_H, p0[1]));
   const t = Math.min(0.45, 1.3 / Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]));
   const start: Vec3 = [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, p0[2] + (p1[2] - p0[2]) * t];
 

@@ -16,6 +16,10 @@ import type { HoleDef, ItemType, Piece, PlacedItem, Quat, SurfaceId, TrackPiece,
 const WALL_H = 0.5;
 /** So liegt eine Bodenplatte minimal unter der anschließenden Strecke (kein Flimmern, keine Kante) */
 const SINK = 0.003;
+/** So dicht vor einem Platz ist eine Rampe schon wieder eben */
+const EVEN = 0.25;
+/** Gerades Stück zwischen einer Kurve und einem Platz, damit die Kante nicht schräg liegt */
+const LEAD = 0.9;
 
 /**
  * Etwas auf der Bahn: ein Gegenstand aus dem Party-Modus oder eines der einfachen Hindernisse
@@ -162,7 +166,11 @@ export function hole(name: string, par: number, width: number, steps: Step[], op
       const o = s.o;
       const seg: TrackSegment = { kind: o.pipe ? 'pipe' : 'flat', walls: o.walls !== false, surface: o.surface, bridge: o.bridge };
       const up = o.up ?? 0;
-      const len = s.k === 'go' ? s.len : Math.abs(rad(s.deg)) * s.r;
+      // Kurve direkt an einem Platz: etwas enger, dafür vorn und hinten gerade. Anfang und Ende bleiben, wo sie sind.
+      const lead = s.k === 'turn' && (before?.k === 'room' || after?.k === 'room') ? LEAD : 0;
+      const r = s.k === 'turn' ? s.r - lead / Math.tan(Math.abs(rad(s.deg)) / 2) : 0;
+      const bend = s.k === 'turn' ? Math.abs(rad(s.deg)) * r : 0;
+      const len = s.k === 'go' ? s.len : bend + 2 * lead;
       const at = [x, y, z, h] as const;
       /** Stelle nach d Metern in diesem Abschnitt */
       const locate = (d: number): [THREE.Vector3, number] => {
@@ -172,11 +180,14 @@ export function hole(name: string, par: number, width: number, steps: Step[], op
           return [new THREE.Vector3(at[0] + fx * d, yy, at[2] + fz * d), at[3]];
         }
         const sg = Math.sign(s.deg);
-        const a = at[3] + (sg * d) / s.r;
+        const arc = THREE.MathUtils.clamp(d - lead, 0, bend);
+        const a = at[3] + (sg * arc) / r;
         // Mittelpunkt der Kurve liegt seitlich (links bei positiver Drehung)
+        const [fx, fz] = fwd(at[3]), [gx, gz] = fwd(a);
         const [lx, lz] = [-Math.cos(at[3]) * sg, Math.sin(at[3]) * sg];
-        const cx = at[0] + lx * s.r, cz = at[2] + lz * s.r;
-        return [new THREE.Vector3(cx + Math.cos(a) * sg * s.r, yy, cz - Math.sin(a) * sg * s.r), a];
+        const before = Math.min(d, lead), beyond = Math.max(0, d - lead - bend);
+        const cx = at[0] + fx * before + lx * r, cz = at[2] + fz * before + lz * r;
+        return [new THREE.Vector3(cx + Math.cos(a) * sg * r + gx * beyond, yy, cz - Math.sin(a) * sg * r + gz * beyond), a];
       };
       const stops: number[] = [];
       if (s.k === 'go') {
@@ -184,14 +195,16 @@ export function hole(name: string, par: number, width: number, steps: Step[], op
         const edge = Math.min(1.2, len / 3);
         if (len > 2.4 && (up === 0 || before?.k === 'gap')) stops.push(edge);
         if (len > 2.4 && (up === 0 || after?.k === 'gap' || after?.k === 'room')) stops.push(len - edge);
+        // eine Rampe endet kurz vor dem Platz, damit sie eben hineinläuft
+        if (len > 2.4 && up !== 0 && after?.k === 'room') stops.push(len - EVEN);
       } else {
         const n = Math.max(2, Math.ceil(Math.abs(s.deg) / 24));
-        for (let i = 1; i < n; i++) stops.push((len * i) / n);
+        for (let i = lead ? 0 : 1; i < n + (lead ? 1 : 0); i++) stops.push(lead + (bend * i) / n);
       }
       stops.push(len);
       for (const d of stops) {
         const [p, a] = locate(d);
-        [x, y, z, h] = [p.x, p.y, p.z, a];
+        [x, y, z, h] = [p.x, s.k === 'go' && up !== 0 && after?.k === 'room' && d >= len - EVEN ? at[1] + up : p.y, p.z, a];
         add(seg);
       }
       slope = up / len;
@@ -328,7 +341,7 @@ export function hole(name: string, par: number, width: number, steps: Step[], op
   const len = samples[samples.length - 1].dist;
   const y0 = opts.y ?? 0;
   const half = width / 2 + 0.1;
-  pieces.unshift(track, wall(-half, 0.3, half, 0.3, WALL_H, y0 - 0.05));
+  pieces.unshift(track, wall(-half, 0, half, 0, WALL_H, y0));
   return {
     name,
     par,
