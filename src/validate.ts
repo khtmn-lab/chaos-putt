@@ -13,6 +13,8 @@ const CODE = /^[A-Z0-9]{5}$/;
 const MODE = /^(custom:[0-9a-f-]{36}|campaign:[a-z]{1,20}|[a-z]{1,20})$/i;
 /** Mehr Löcher oder Runden hat kein Modus */
 const MAX_HOLE = 18;
+/** Wählbare Rundenzahlen im Chaos-Modus */
+const ROUNDS = [3, 5, 9];
 const MAX_ITEMS = 200;
 /** Loch-Nummer für das Übungsgrün in der Lobby */
 export const PRACTICE_HOLE = -1;
@@ -54,6 +56,7 @@ export function lobbyMeta(v: unknown): LobbyMeta | undefined {
     strokes: isInt(m.strokes, 2, 50) ? m.strokes : undefined,
     rev: isInt(m.rev, 0, 1e6) ? m.rev : 0,
     kicked: ids(m.kicked, 64),
+    rounds: ROUNDS.includes(m.rounds as number) ? (m.rounds as number) : undefined,
   };
 }
 
@@ -122,9 +125,9 @@ export function placeMsg(v: unknown): { owner: string; item: PlacedItem | null }
   return item && item.owner === m.owner ? { owner: m.owner, item } : null;
 }
 
-export function usedMsg(v: unknown): string | null {
-  const { id } = obj(v);
-  return isId(id) ? id : null;
+export function usedMsg(v: unknown): { id: string; by?: string } | null {
+  const { id, by } = obj(v);
+  return isId(id) ? { id, by: isId(by) ? by : undefined } : null;
 }
 
 export function hitMsg(v: unknown): { target: string; dv: Vec3 } | null {

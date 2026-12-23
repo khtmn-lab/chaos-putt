@@ -34,7 +34,9 @@ export class Route {
     let best = this.samples[0];
     let bd = Infinity;
     for (const s of this.samples) {
-      const d = s.center.distanceToSquared(p);
+      // Höhe zählt stärker, sonst landet ein Ball unter einer Brücke rechnerisch obendrauf
+      const dy = (s.center.y - p.y) * 3;
+      const d = (s.center.x - p.x) ** 2 + (s.center.z - p.z) ** 2 + dy * dy;
       if (d < bd) {
         bd = d;
         best = s;

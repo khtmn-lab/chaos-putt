@@ -1,6 +1,7 @@
 // Alles, was mit der Kamera mitwandert: Himmel, Sonne/Mond, Sterne, Horizont, Wolken und Wetter.
 import * as THREE from 'three';
 import { mulberry } from './geo';
+import { skyLife, type SkyLife } from './skylife';
 import type { SceneryPick, Theme } from './themes';
 
 const R = 380;
@@ -153,6 +154,7 @@ export class Backdrop {
   readonly sky = new THREE.Group();
   readonly weather = new THREE.Group();
   private clouds: THREE.Group | null = null;
+  private life: SkyLife | null = null;
   private points: THREE.Points | null = null;
   private base = new Float32Array(0);
   private kind: Theme['weather'];
@@ -165,6 +167,7 @@ export class Backdrop {
         const m = o as THREE.Mesh;
         if (!m.geometry) return;
         m.geometry.dispose();
+        if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
         (m.material as THREE.Material).dispose();
       });
       g.clear();
@@ -187,6 +190,8 @@ export class Backdrop {
       // transparent: false, damit Sterne in derselben Reihenfolge wie der Himmel gezeichnet werden
       add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xdfe8ff, size: 1.8, sizeAttenuation: false, fog: false, depthTest: false, depthWrite: false })));
     }
+    this.life = light ? null : skyLife(t, seed);
+    if (this.life?.streak) add(this.life.streak);
     if (t.sky.orb) {
       const a = rand() * Math.PI * 2, e = 0.3 + rand() * 0.2;
       const at = new THREE.Vector3(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)).multiplyScalar(360);
@@ -198,6 +203,8 @@ export class Backdrop {
     if (t.ridge.kind !== 'none') for (const layer of [0, 1]) add(ridge(t, rand, layer));
 
     if (t.underwater) add(rays(rand));
+
+    if (this.life) this.sky.add(this.life.group);
 
     this.clouds = null;
     if (t.clouds !== undefined) {
@@ -251,6 +258,7 @@ export class Backdrop {
     this.sky.visible = this.weather.visible = visible;
     this.sky.position.copy(cam);
     if (this.clouds) this.clouds.rotation.y = (t * 0.0025) % (Math.PI * 2);
+    if (visible) this.life?.update(t % 10000);
     if (!this.points || !this.kind || !visible) return;
     const w = WEATHER[this.kind], b = this.base;
     const p = this.points.geometry.attributes.position as THREE.BufferAttribute;

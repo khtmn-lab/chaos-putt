@@ -40,6 +40,8 @@ export interface LobbyMeta {
   rev?: number;
   /** Kennungen (Spieler und Account) entfernter Mitspieler */
   kicked?: string[];
+  /** Rundenzahl im Chaos-Modus */
+  rounds?: number;
 }
 
 export interface PlayerInfo {
@@ -111,7 +113,7 @@ type Handlers = {
   onBuild: (round: number) => void;
   onPlace: (owner: string, item: PlacedItem | null) => void;
   /** Einmal-Gegenstand (Mine) wurde ausgelöst und verschwindet */
-  onUsed?: (id: string) => void;
+  onUsed?: (m: { id: string; by?: string }) => void;
   /** Ein anderer Spieler hat meinen Ball angestoßen */
   onHit?: (target: string, dv: [number, number, number]) => void;
   onFinish: () => void;
@@ -190,7 +192,7 @@ export class Room {
       .on('broadcast', { event: 'hole' }, this.on(check.holeMsg, (m) => this.h.onHole(m.index, m.items)))
       .on('broadcast', { event: 'build' }, this.on(check.buildMsg, (round) => this.h.onBuild(round)))
       .on('broadcast', { event: 'place' }, this.on(check.placeMsg, (m) => this.isOther(m.owner) && this.h.onPlace(m.owner, m.item)))
-      .on('broadcast', { event: 'used' }, this.on(check.usedMsg, (id) => this.h.onUsed?.(id)))
+      .on('broadcast', { event: 'used' }, this.on(check.usedMsg, (m) => this.h.onUsed?.(m)))
       .on('broadcast', { event: 'hit' }, this.on(check.hitMsg, (m) => this.h.onHit?.(m.target, m.dv)))
       .on('broadcast', { event: 'finish' }, () => this.h.onFinish())
       .on('broadcast', { event: 'ball' }, this.on(check.ballMsg, (m) => this.isOther(m.id) && this.h.onBall(m)))
@@ -283,8 +285,8 @@ export class Room {
     this.send('build', { round });
   }
 
-  sendUsed(id: string) {
-    this.send('used', { id });
+  sendUsed(id: string, by: string) {
+    this.send('used', { id, by });
   }
 
   sendHit(target: string, dv: [number, number, number]) {

@@ -1,5 +1,7 @@
 // Lustige Soundeffekte, komplett im Browser erzeugt (Web Audio, keine Dateien).
 // Lautstärke 0..1 wird gespeichert (ESC-Menü).
+import { MOMENTS, type MomentSound } from './moments';
+import { noise, tone, env, type Synth } from './synth';
 
 export type SoundName =
   | 'putt'
@@ -29,7 +31,10 @@ export type SoundName =
   | 'click'
   | 'roll'
   | 'pole'
-  | 'suspense';
+  | 'suspense'
+  | 'screech'
+  | 'tube'
+  | MomentSound;
 
 class Sfx {
   private ctx: AudioContext | null = null;
@@ -40,7 +45,19 @@ class Sfx {
   setVolume(v: number) {
     this.volume = Math.max(0, Math.min(1, v));
     localStorage.setItem('cp-volume', String(this.volume));
-    if (this.master) this.master.gain.value = this.volume;
+    this.setMuted(false);
+  }
+
+  /** Alles stumm, ohne die eingestellte Lautstärke zu verlieren */
+  muted = false;
+  setMuted(on: boolean) {
+    this.muted = on;
+    if (this.master) this.master.gain.value = on ? 0 : this.volume;
+  }
+
+  /** Ausgang für alles, was mit der Effekt-Lautstärke läuft (null bis zur ersten Nutzeraktion) */
+  get output() {
+    return this.master;
   }
 
   /** Browser erlauben Ton erst nach einer Nutzeraktion */
@@ -50,7 +67,7 @@ class Sfx {
       if (!AC) return;
       this.ctx = new AC();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.volume;
+      this.master.gain.value = this.muted ? 0 : this.volume;
       this.master.connect(this.ctx.destination);
       for (const fn of this.unlockHandlers.splice(0)) fn();
     }
@@ -139,7 +156,7 @@ class Sfx {
 
   play(name: SoundName, strength = 1) {
     if (this.silent) return;
-    if (!this.ctx || !this.master || this.volume <= 0 || this.ctx.state !== 'running') return;
+    if (!this.ctx || !this.master || this.volume <= 0 || this.muted || this.ctx.state !== 'running') return;
     // gleiches Geräusch nicht im Dauerfeuer
     const now = this.ctx.currentTime;
     if (now - (this.last.get(name) ?? -1) < 0.08) return;
@@ -153,49 +170,8 @@ class Sfx {
   }
 }
 
-type Synth = (ctx: AudioContext, out: AudioNode, t: number, s: number) => void;
-
-function env(ctx: AudioContext, out: AudioNode, t: number, peak: number, attack: number, decay: number) {
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + attack);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
-  g.connect(out);
-  return g;
-}
-
-function tone(ctx: AudioContext, out: AudioNode, t: number, type: OscillatorType, f0: number, f1: number, dur: number, peak: number, attack = 0.005) {
-  const o = ctx.createOscillator();
-  o.type = type;
-  o.frequency.setValueAtTime(f0, t);
-  o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
-  o.connect(env(ctx, out, t, peak, attack, dur));
-  o.start(t);
-  o.stop(t + attack + dur + 0.05);
-  return o;
-}
-
-let noiseBuf: AudioBuffer | null = null;
-function noise(ctx: AudioContext, out: AudioNode, t: number, dur: number, peak: number, filter: BiquadFilterType, f0: number, f1 = f0, q = 1, attack = 0.005) {
-  if (!noiseBuf) {
-    noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-    const d = noiseBuf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  }
-  const src = ctx.createBufferSource();
-  src.buffer = noiseBuf;
-  const f = ctx.createBiquadFilter();
-  f.type = filter;
-  f.Q.value = q;
-  f.frequency.setValueAtTime(f0, t);
-  f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
-  src.connect(f);
-  f.connect(env(ctx, out, t, peak, attack, dur));
-  src.start(t);
-  src.stop(t + attack + dur + 0.05);
-}
-
 const SOUNDS: Record<SoundName, Synth> = {
+  ...MOMENTS,
   // Schläger trifft Ball
   putt: (c, o, t, s) => {
     // Putter trifft Ball: kurzes, trockenes "Tock" mit etwas Körper
@@ -203,12 +179,10 @@ const SOUNDS: Record<SoundName, Synth> = {
     tone(c, o, t, 'sine', 1150, 700, 0.04, 0.22 * s, 0.001);
     tone(c, o, t, 'sine', 240, 150, 0.06, 0.25 * s, 0.002);
   },
-  // Ball fällt ins Loch: Plopp und kleine Fanfare
+  // Ball fällt ins Loch: Plopp und Klappern, die Melodie dazu hängt vom Ergebnis ab (moments.ts)
   cup: (c, o, t) => {
-    // Ball klappert in den Becher, dann eine kleine Fanfare
     tone(c, o, t, 'sine', 260, 140, 0.12, 0.45);
     [0, 0.07, 0.12, 0.155].forEach((d, i) => noise(c, o, t + d, 0.03, 0.22 / (i + 1), 'bandpass', 3200 - i * 300, 2200, 3, 0.001));
-    [523, 659, 784, 1046].forEach((f, i) => tone(c, o, t + 0.15 + i * 0.09, 'square', f, f, 0.12, 0.12));
   },
   // Holzbande: kurzes, kräftiges Klopfen
   wall: (c, o, t, s) => {
@@ -344,6 +318,16 @@ const SOUNDS: Record<SoundName, Synth> = {
       tone(c, o, t + d, 'sine', 72, 44, 0.16, 0.5 * s, 0.01);
       tone(c, o, t + d + 0.2, 'sine', 62, 40, 0.18, 0.35 * s, 0.01);
     }
+  },
+  // Handbremse
+  screech: (c, o, t, s) => {
+    noise(c, o, t, 0.28, 0.3 * s, 'bandpass', 2600, 1500, 6, 0.01);
+    tone(c, o, t, 'triangle', 1500, 900, 0.22, 0.12 * s, 0.01);
+  },
+  // Ball rollt durchs Rohr
+  tube: (c, o, t, s) => {
+    noise(c, o, t, 0.45, 0.35 * s, 'bandpass', 500, 1300, 5, 0.05);
+    tone(c, o, t, 'sine', 210, 420, 0.4, 0.18 * s, 0.03);
   },
   // Förderband
   belt: (c, o, t, s) => {
