@@ -42,6 +42,8 @@ export interface RemoteCourse {
   holes: number;
   plays: number;
   updated_at: string;
+  /** Runden im Party-Modus, 0 = aus */
+  party: number | null;
 }
 
 export interface CourseFilter {
@@ -52,7 +54,7 @@ export interface CourseFilter {
   holes: [min: number, max: number] | null;
 }
 
-const LIST_COLUMNS = 'id,name,author,holes,plays,updated_at';
+const LIST_COLUMNS = 'id,name,author,holes,plays,updated_at,party:data->party';
 
 /** Die neuesten geteilten Strecken; der Filter sucht in allen, nicht nur in den neuesten */
 export async function listRemote(f?: CourseFilter): Promise<RemoteCourse[]> {

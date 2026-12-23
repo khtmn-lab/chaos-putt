@@ -2,12 +2,13 @@
 import './practice.css';
 import { localBest } from './account/sync';
 import { campaignProgress } from './campaign';
+import { courseBest } from './editor/records';
 import { ballIcon, foundBalls } from './hidden';
 import { getCourse, isCampaignId } from './course';
 
 /** Bestes Ergebnis pro Loch, null = noch nicht gespielt */
 export function bestScores(course: string): (number | null)[] {
-  const best = isCampaignId(course) ? campaignProgress(course).best : localBest(course);
+  const best = isCampaignId(course) ? campaignProgress(course).best : course.startsWith('custom:') ? courseBest(course) : localBest(course);
   return getCourse(course).holes.map((_, i) => best[i] ?? null);
 }
 

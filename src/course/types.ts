@@ -157,6 +157,8 @@ export type Piece = BoxPiece | BumperPiece | SpinnerPiece | TrackPiece | ZonePie
 export interface HoleDef {
   name: string;
   par: number;
+  /** Eigene Strecken: Kennung der Bauweise, siehe src/editor/records.ts */
+  key?: string;
   /** Startpunkt auf dem Boden */
   start: Vec3;
   /** Loch-Mitte auf Bodenhöhe. Muss auf einer flachen, nicht gedrehten Bodenplatte liegen. */

@@ -1,6 +1,7 @@
 // Spielstand zwischen Browser und Account abgleichen. Das Spiel liest und schreibt immer nur localStorage,
 // dadurch läuft ohne Account und ohne Verbindung alles genauso.
 import { supabase } from '../net';
+import { COURSE_BEST } from '../editor/records';
 import { mergeStats, STATS_KEY } from '../stats-data';
 
 /** Woher der lokale Stand kommt: ohne Account gespielt, noch nicht hochgeladen, oder schon abgeglichen */
@@ -159,7 +160,7 @@ async function run(): Promise<boolean> {
 }
 
 function clearLocal() {
-  for (const key of [...Object.keys(KEYS), OWNER, DIRTY]) localStorage.removeItem(key);
+  for (const key of [...Object.keys(KEYS), COURSE_BEST, OWNER, DIRTY]) localStorage.removeItem(key);
 }
 
 export function startSync(id: string): Promise<boolean> {
