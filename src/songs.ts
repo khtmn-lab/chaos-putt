@@ -46,6 +46,21 @@ export const SONGS = {
     seed: 3,
     classic: true,
   },
+  // Am – F – C – G, schnell und dringend: große Finalrunde
+  final: {
+    bpm: 138,
+    chords: [[45, 48, 52, 57], [41, 45, 48, 53], [48, 52, 55, 60], [43, 47, 50, 55], [45, 48, 52, 57], [41, 45, 48, 53], [40, 44, 47, 52], [40, 44, 47, 52]],
+    scale: MINOR5,
+    root: 69,
+    bass: { at: [0, 3, 6, 8, 11, 14], len: 1.5 },
+    drums: 'groove',
+    lead: 'marimba',
+    leadGain: 0.11,
+    comp: { by: 'marimba', at: [2, 6, 10, 14], gain: 0.04 },
+    pad: 0.03,
+    density: 0.5,
+    seed: 23,
+  },
   // C – Am – F – G, verspielt
   meadow: {
     bpm: 116,

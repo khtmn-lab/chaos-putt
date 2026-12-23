@@ -17,9 +17,9 @@ Physik-Minigolf für dich und deine Freunde, direkt im Browser. Alle spielen gle
 | Zoom | Mausrad | |
 | Punkte-Tabelle | | Tab |
 
-Im Chaos-Modus wird eine lange Strecke 9 Runden lang gespielt. Vor jeder weiteren Runde wählt jeder einen von drei zufälligen Gegenständen und stellt ihn auf die Strecke (Linksklick, Q/E drehen, WASD Kamera). Gegenstände bleiben liegen, bis eine Bombe sie wegräumt.
+Im Chaos-Modus wird eine lange Strecke 3, 5 oder 9 Runden lang gespielt, zur Wahl stehen „Chaos“ und „Chaos-Gipfel“ (über eine Brücke und eine Schlucht). Vor jeder weiteren Runde wählt jeder einen von drei zufälligen Gegenständen und stellt ihn auf die Strecke (Linksklick, Q/E drehen, WASD Kamera). Einmal pro Partie darf man neu würfeln. Gegenstände bleiben liegen, bis eine Bombe sie wegräumt; ein Ring in Spielerfarbe zeigt, wem sie gehören. Nach jeder Runde erscheint der Zwischenstand, die letzte Runde ist die Finalrunde mit goldener Fahne und eigener Musik.
 
-Gegenstände (zufällig aus einem gemischten Stapel, jeder kommt gleich oft): Mauer, Bumper, Drehmühle, Schanze, Booster, Trampolin, Magnet, Abrissbirne, Launchpad, Ventilator (darf auch neben der Strecke stehen), bewegliche Mauer, Mine (einmalig, schießt den Ball in die Höhe), Bierfass (3 Schläge gespiegelte Steuerung), Förderband, Hole of Tanks (Wiese mit Panzern, die auf Bälle in Sichtweite schießen), Eisfläche, Sandfalle, Klebefläche, Ölfläche und Bombe. Flächen belegen ein Stück der Strecke in voller Breite (etwa 1/5 des Abschnitts). Bälle der Mitspieler stoßen zusammen (erst, wenn sie sich einmal getrennt haben, damit niemand am Start ineinander hängt). Auf der Strecke liegen Überraschungskisten (Lage pro Partie zufällig, bei allen Spielern gleich). Der Inhalt wird erst beim Einsammeln gezogen: Power-Ups POWER Schlag, Bananenschale (Taste F nach dem Schlag), Lupfer, Magnetloch, Rückenwind; Anti-Ups Katzi, Zitterhand, Wackelpudding, Nebelbank, Bleikugel. Taste C schaltet die Freecam um. Farben der Karte stehen zentral in `src/course/theme.ts`. Soundeffekte entstehen im Browser (`src/sound.ts`), Lautstärke im ESC-Menü, Taste M schaltet stumm. Jede Landschaft hat eigene Musik (`src/songs.ts`), Umgebungsgeräusche (`src/ambience.ts`), Tiere (`src/scenery/animals.ts`), Himmelsleben (`src/scenery/skylife.ts`) und Publikum am Grün (`src/scenery/people.ts`).
+Gegenstände (rein zufällig): Mauer, Bumper, Drehmühle, Schanze, Booster, Trampolin, Magnet, Abrissbirne, Launchpad, Ventilator (darf auch neben der Strecke stehen), bewegliche Mauer, Mine (einmalig, schießt den Ball in die Höhe), Bierfass (3 Schläge gespiegelte Steuerung), Förderband, Drehscheibe (nimmt Bälle mit), Flipperhebel, Rohr (schickt Bälle um die Ecke, von beiden Seiten), Nebelmaschine, Falsche Kiste (sieht für alle anderen aus wie eine Überraschungskiste), Hole of Tanks (Wiese mit Panzern, die auf Bälle in Sichtweite schießen), Eisfläche, Sandfalle, Klebefläche, Ölfläche und Bombe. Flächen belegen ein Stück der Strecke in voller Breite (etwa 1/5 des Abschnitts). Bälle der Mitspieler stoßen zusammen (erst, wenn sie sich einmal getrennt haben, damit niemand am Start ineinander hängt). Auf der Strecke liegen Überraschungskisten (Lage pro Partie zufällig, bei allen Spielern gleich). Der Inhalt wird erst beim Einsammeln gezogen: Power-Ups POWER Schlag, Bananenschale (Taste F nach dem Schlag), Lupfer, Magnetloch, Rückenwind, Schutzengel (nächstes Aus ohne Strafschlag), Handbremse (Taste F stoppt den rollenden Ball einmal); Anti-Ups Katzi, Zitterhand, Wackelpudding, Nebelbank, Bleikugel. Taste C schaltet die Freecam um. Farben der Karte stehen zentral in `src/course/theme.ts`. Soundeffekte entstehen im Browser (`src/sound.ts`), Lautstärke im ESC-Menü, Taste M schaltet stumm. Jede Landschaft hat eigene Musik (`src/songs.ts`), Umgebungsgeräusche (`src/ambience.ts`), Tiere (`src/scenery/animals.ts`), Himmelsleben (`src/scenery/skylife.ts`) und Publikum am Grün (`src/scenery/people.ts`).
 
 **Fallen-Punkte:** Fliegt ein Mitspieler von der Bahn, nachdem ihn im selben Schlag dein Gegenstand erwischt hat, bekommst du einen Schlag abgezogen (`src/traps.ts`). Es zählt der zuletzt berührte Gegenstand; der eigene bringt nichts.
 
@@ -89,7 +89,9 @@ Jeder Push auf `main` wird automatisch per GitHub Actions auf GitHub Pages verö
 
 Das Supabase-Projekt `chaos-putt` ist eingerichtet, URL und Publishable Key stehen in `.env.production` / `.env.development` (die sind öffentlich gedacht, der Schutz läuft über Row Level Security). Die Tabelle kommt aus `supabase/migrations/`.
 
-Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast für Ballpositionen und Punkte), dafür braucht es keine Tabellen.
+Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast für Ballpositionen und Punkte), dafür braucht es keine Tabellen. „Freunde online“ und Einladungen kommen aus der Migration `20261223180000_friends_online.sql`; solange sie fehlt, blendet das Spiel die Liste aus.
+
+Wer die Verbindung verliert oder neu lädt, bekommt den Stand der Runde von einem Mitspieler (`src/online/snapshot.ts`) und bleibt so lange 20 Sekunden in der Runde. Neue Zustände einer Runde müssen darum in `Snapshot` ergänzt werden.
 
 ## Backups
 
@@ -128,17 +130,20 @@ Vor jeder Wiederherstellung wird der aktuelle Stand gesichert, gelöscht wird da
   - `material.ts` / `trim.ts` – Muster im Shader bzw. Belag, Banden und Schmuck der Bahn
   - `terrain.ts` – Eis/Sand-Belag über ein Stück der Strecke
   - `campaign/` – die Kampagnen mit 9 Löchern pro Landschaft
-  - `classic.ts`, `chaos.ts` – die Modi; `index.ts` – Liste aller Modi
+  - `party-models.ts` – Modelle für Drehscheibe, Flipperhebel, Rohr und Nebelmaschine
+  - `classic.ts`, `chaos.ts`, `gipfel.ts` – die Modi; `index.ts` – Liste aller Modi
 - `src/scenery/` – Landschaft um jede Bahn, wechselt von Bahn zu Bahn bzw. Runde zu Runde (alle Spieler sehen dieselbe):
   - `themes.ts` – die Landschaften (Sommerwiese, Herbstwald, Winterwald, Tropeninsel, Wüstencanyon, Kirschblütengarten, Zauberwald, Vulkan, Korallenriff) und ihre Rotation
   - `index.ts` – Gelände und Verteilung von Wald, Unterholz, Deko, Teichen und Einzelstücken
   - `plants.ts`, `landmarks.ts` – Modelle (Bäume und Deko in großer Zahl bzw. Windmühle, Hütte, Leuchtturm ...)
   - `backdrop.ts` – Himmel, Horizont, Wolken und Wetter (Schnee, Laub, Blütenblätter, Glühwürmchen)
+- `src/party.ts` – Fallen-Meldungen und Zwischenstand; `src/gadgets.ts` – Physik von Drehscheibe und Rohr, Besitzer-Ring; `src/item-thumbs.ts` – Bilder der Gegenstände für die Auswahl
 - `src/hud-effects.ts` – Symbole für aktive Power-Ups und Anti-Ups
 - `src/game.ts` – Ball, Physik-Schleife, Steuerung, Kamera, Zuschauen.
 - `src/aiming.ts` – Zielpfeil, sichtbarer Schläger, Landepunkt; `src/marks.ts` – Rollspuren und Schmutz am Ball; `src/camera.ts` – Kamera weicht Hindernissen aus, Blick von oben.
 - `src/nametags.ts` – Namen über den Bällen; `src/progress.ts` – Fortschrittsleiste (Weg zum Loch aus `course/route.ts`); `src/slowmo.ts` – wann und wie die Zeitlupe am Loch läuft.
 - `src/net.ts` – Räume über Supabase Realtime, öffentliche Lobby-Liste, Runden speichern.
+- `src/online/` – Wiederverbinden, Zuschauen, Verbindungsanzeige, Übungsgrün, Freunde online, Hinweis auf neue Version.
 - `src/main.ts` – Menüs, Lobby, Ablauf, Timer, Punkte.
 
 ## Bahnen bauen

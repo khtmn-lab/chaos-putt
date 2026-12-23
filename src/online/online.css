@@ -1,0 +1,52 @@
+/* ---------- Verbindung ---------- */
+.signal { width: 16px; height: 14px; flex: none; fill: rgba(255, 255, 255, 0.3); }
+.signal.slow { color: #ffc857; }
+.signal.lost { color: #ff7d8f; animation: blink 1.2s infinite; }
+.signal.slow rect:nth-of-type(-n + 2), .signal.lost rect:nth-of-type(1) { fill: currentColor; }
+#links { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 46vw; pointer-events: none; }
+#links span { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 12px; background: var(--panel); backdrop-filter: blur(10px); font-size: 0.9rem; font-weight: 800; white-space: nowrap; }
+
+/* ---------- Hinweise in den Menüs ---------- */
+#notices { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 7; display: flex; flex-direction: column; gap: 8px; width: min(460px, calc(100vw - 28px)); }
+body.playing #notices, body.editing #notices { display: none; }
+.notice { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border-radius: 14px; background: var(--panel-solid); border: 1px solid var(--accent-2); font-weight: 800; animation: rise 0.3s ease-out; }
+.notice span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.notice .btn { padding: 9px 14px; box-shadow: none; }
+.notice-close { width: 36px; height: 36px; border-radius: 10px; font-size: 1.3rem; color: var(--muted); }
+.notice-close:hover { background: var(--chip); color: var(--ink); }
+
+/* ---------- Lobby ---------- */
+.ready { color: var(--ok); font-size: 0.8rem; }
+.tag.old { background: var(--chip); color: var(--muted); }
+.kick { width: 32px; height: 32px; margin: -6px -6px -6px 0; border-radius: 9px; font-size: 1.15rem; font-weight: 800; color: var(--muted); flex: none; }
+.kick:hover { background: rgba(255, 77, 109, 0.25); color: #ffb3c0; }
+.kick.sure { width: auto; padding: 0 10px; font-size: 0.82rem; background: rgba(255, 77, 109, 0.3); color: #ffb3c0; }
+.course-info .btn { margin-top: 8px; padding: 9px 16px; }
+.lobby-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; }
+.btn[aria-pressed='true'] { border-color: var(--ok); color: var(--ok); background: rgba(94, 224, 122, 0.12); }
+.limits { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.limits label { grid-row: 1; }
+
+/* ---------- Übungsgrün ---------- */
+#practice-bar { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 16px; background: var(--panel); backdrop-filter: blur(12px); border: 1px solid var(--line); pointer-events: auto; white-space: nowrap; }
+#practice-count { padding: 0 8px; font-weight: 800; }
+body.practicing #tip { bottom: 92px; }
+body.practicing .power { bottom: 138px; }
+body.practicing #stroke-info, body.practicing #timer, body.practicing #wait-info, body.practicing #effects, body.practicing #board { display: none; }
+
+/* ---------- Freunde online ---------- */
+.online-friends { display: flex; flex-direction: column; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.online-friends li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 5px 5px 5px 14px; border-radius: 12px; background: rgba(0, 0, 0, 0.22); font-weight: 800; }
+.online-friends li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.online-friends small { color: var(--muted); font-weight: 700; }
+.online-friends .btn { padding: 7px 12px; font-size: 0.9rem; }
+.online-friends .btn:disabled { opacity: 0.6; cursor: default; }
+@media (max-width: 620px) {
+  #practice-count { display: none; }
+  #practice-bar .btn { padding: 10px 14px; }
+}
+
+/* ---------- Lobby erstellen und ändern ---------- */
+.form-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+.form-cols > div { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+@media (max-width: 620px) { .form-cols { grid-template-columns: 1fr; } }

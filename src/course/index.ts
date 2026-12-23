@@ -1,5 +1,6 @@
 import { getCampaign } from './campaign';
 import { CHAOS } from './chaos';
+import { GIPFEL } from './gipfel';
 import { CLASSIC } from './classic';
 import type { CourseDef } from './types';
 
@@ -10,6 +11,7 @@ export { CAMPAIGNS, HARD_CAMPAIGNS, hardId, isCampaignId, isHardId } from './cam
 export const COURSES: Record<string, CourseDef> = {
   [CLASSIC.id]: CLASSIC,
   [CHAOS.id]: CHAOS,
+  [GIPFEL.id]: GIPFEL,
 };
 
 export const DEFAULT_COURSE = CLASSIC.id;

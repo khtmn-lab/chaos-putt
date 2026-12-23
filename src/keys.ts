@@ -19,7 +19,7 @@ export const BINDINGS: Binding[] = [
   { key: 'v', label: 'Loch zeigen' },
   { key: 't', label: 'Zuschauen von oben' },
   { key: 'c', label: 'Freecam' },
-  { key: 'f', label: 'Bananenschale' },
+  { key: 'f', label: 'Bananenschale, Handbremse' },
   { key: 'r', label: 'Übungsloch neu starten' },
   { key: 'tab', label: 'Punkte' },
   { key: 'm', label: 'Stumm' },

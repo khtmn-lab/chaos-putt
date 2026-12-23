@@ -4,6 +4,7 @@ import { ITEMS } from './course/items';
 import type { ItemType, PlacedItem, Vec3 } from './course/types';
 import type { ShotRecord } from './game';
 import type { AimMsg, BallState, LobbyListing, LobbyMeta, PlayerInfo, ScoreMsg, ShotMsg, Stats } from './net';
+import type { HelloMsg, Snapshot, StateMsg } from './online/snapshot';
 import type { Caught, TrapMsg } from './traps';
 
 type Raw = Record<string, unknown>;
@@ -12,7 +13,11 @@ const CODE = /^[A-Z0-9]{5}$/;
 const MODE = /^(custom:[0-9a-f-]{36}|campaign:[a-z]{1,20}|[a-z]{1,20})$/i;
 /** Mehr Löcher oder Runden hat kein Modus */
 const MAX_HOLE = 18;
+/** Wählbare Rundenzahlen im Chaos-Modus */
+const ROUNDS = [3, 5, 9];
 const MAX_ITEMS = 200;
+/** Loch-Nummer für das Übungsgrün in der Lobby */
+export const PRACTICE_HOLE = -1;
 const COORD = 2000;
 
 const obj = (v: unknown): Raw => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : {});
@@ -35,6 +40,8 @@ function vec(v: unknown, lim: number): Vec3 | null {
   return Array.isArray(v) && v.length === 3 && v.every((x) => isNum(x, -lim, lim)) ? [v[0], v[1], v[2]] : null;
 }
 
+const ids = (v: unknown, max: number): string[] => (Array.isArray(v) ? v.slice(0, max).filter(isId) : []);
+
 // ---------- Lobby ----------
 
 export function lobbyMeta(v: unknown): LobbyMeta | undefined {
@@ -45,6 +52,11 @@ export function lobbyMeta(v: unknown): LobbyMeta | undefined {
     mode: typeof m.mode === 'string' && MODE.test(m.mode) ? m.mode : 'classic',
     isPublic: m.isPublic === true,
     maxPlayers: isInt(m.maxPlayers, 2, 8) ? m.maxPlayers : 8,
+    time: isInt(m.time, 30, 1800) ? m.time : undefined,
+    strokes: isInt(m.strokes, 2, 50) ? m.strokes : undefined,
+    rev: isInt(m.rev, 0, 1e6) ? m.rev : 0,
+    kicked: ids(m.kicked, 64),
+    rounds: ROUNDS.includes(m.rounds as number) ? (m.rounds as number) : undefined,
   };
 }
 
@@ -61,6 +73,9 @@ export function playerInfo(v: unknown, key: string): PlayerInfo | null {
     cup: isId(p.cup) ? p.cup : undefined,
     account: typeof p.account === 'string' && UUID.test(p.account) ? p.account : undefined,
     joinedAt: p.joinedAt,
+    at: isNum(p.at, 0, 1e14) ? p.at : 0,
+    ready: p.ready === true,
+    build: isInt(p.build, 0, 1e14) ? p.build : undefined,
     lobby: lobbyMeta(p.lobby),
   };
 }
@@ -83,10 +98,10 @@ export function placedItem(v: unknown): PlacedItem | null {
   return { id: i.id, type: i.type as ItemType, pos, normal, yaw: i.yaw, owner: i.owner };
 }
 
-export function startMsg(v: unknown): { participants: string[]; seed?: number } | null {
+export function startMsg(v: unknown): { participants: string[]; seed?: number; meta?: LobbyMeta } | null {
   const m = obj(v);
   if (!Array.isArray(m.participants) || m.participants.length > 32) return null;
-  return { participants: m.participants.filter(isId), seed: isInt(m.seed, 0, 0xffffffff) ? m.seed : undefined };
+  return { participants: m.participants.filter(isId), seed: isInt(m.seed, 0, 0xffffffff) ? m.seed : undefined, meta: lobbyMeta(m.meta) };
 }
 
 export function holeMsg(v: unknown): { index: number; items?: PlacedItem[] } | null {
@@ -110,9 +125,9 @@ export function placeMsg(v: unknown): { owner: string; item: PlacedItem | null }
   return item && item.owner === m.owner ? { owner: m.owner, item } : null;
 }
 
-export function usedMsg(v: unknown): string | null {
-  const { id } = obj(v);
-  return isId(id) ? id : null;
+export function usedMsg(v: unknown): { id: string; by?: string } | null {
+  const { id, by } = obj(v);
+  return isId(id) ? { id, by: isId(by) ? by : undefined } : null;
 }
 
 export function hitMsg(v: unknown): { target: string; dv: Vec3 } | null {
@@ -124,7 +139,8 @@ export function hitMsg(v: unknown): { target: string; dv: Vec3 } | null {
 export function ballMsg(v: unknown): BallState | null {
   const b = obj(v);
   const p = vec(b.p, COORD);
-  return isId(b.id) && isInt(b.hole, 0, MAX_HOLE - 1) && p && isInt(b.strokes, 0, 99) ? { id: b.id, hole: b.hole, p, strokes: b.strokes } : null;
+  if (!isId(b.id) || !isInt(b.hole, PRACTICE_HOLE, MAX_HOLE - 1) || !p || !isInt(b.strokes, 0, 99)) return null;
+  return { id: b.id, hole: b.hole, p, strokes: b.strokes, t: isNum(b.t, 0, 1e14) ? b.t : undefined };
 }
 
 export function aimMsg(v: unknown): AimMsg | null {
@@ -174,11 +190,77 @@ export function statsMsg(v: unknown): { id: string; stats: Stats } | null {
   return isId(m.id) ? { id: m.id, stats: numbers(m.stats, 1e5) } : null;
 }
 
+const caughtBy = (v: unknown): Caught => Object.fromEntries(Object.entries(numbers(v, 99)).map(([k, n]) => [k, Math.floor(n)]));
+
 export function trapMsg(v: unknown): TrapMsg | null {
   const m = obj(v);
   if (!isId(m.id)) return null;
-  const caught: Caught = Object.fromEntries(Object.entries(numbers(m.caught, 99)).map(([k, n]) => [k, Math.floor(n)]));
+  const caught = caughtBy(m.caught);
   const hit = obj(m.hit);
   const valid = isId(hit.owner) && typeof hit.type === 'string' && Object.hasOwn(ITEMS, hit.type);
   return { id: m.id, caught, hit: valid ? { owner: hit.owner as string, type: hit.type as ItemType } : undefined };
+}
+
+// ---------- Wiedereinstieg ----------
+
+/** Schläge pro Loch, null = noch nicht gespielt */
+function strokeList(v: unknown): (number | null)[] {
+  return Array.isArray(v) ? v.slice(0, MAX_HOLE).map((x) => (isInt(x, 1, 99) ? x : null)) : [];
+}
+
+function perPlayer<T>(v: unknown, parse: (x: unknown) => T | null): Record<string, T> {
+  const out: [string, T][] = [];
+  for (const [id, x] of Object.entries(obj(v)).slice(0, 32)) {
+    const parsed = isId(id) ? parse(x) : null;
+    if (parsed !== null) out.push([id, parsed]);
+  }
+  return Object.fromEntries(out);
+}
+
+export function snapshot(v: unknown): Snapshot | null {
+  const s = obj(v);
+  const meta = lobbyMeta(s.meta);
+  if (!meta || !isInt(s.seed, 0, 0xffffffff) || !isInt(s.hole, 0, MAX_HOLE - 1) || !isNum(s.elapsed, 0, 1e7)) return null;
+  if (s.phase !== 'play' && s.phase !== 'build' && s.phase !== 'end') return null;
+  return {
+    meta,
+    seed: s.seed,
+    participants: ids(s.participants, 32),
+    phase: s.phase,
+    hole: s.hole,
+    elapsed: s.elapsed,
+    items: Array.isArray(s.items) ? s.items.slice(0, MAX_ITEMS).map(placedItem).filter((i): i is PlacedItem => !!i) : [],
+    placed: ids(s.placed, 32),
+    scores: perPlayer(s.scores, strokeList),
+    caught: perPlayer(s.caught, caughtBy),
+    balls: perPlayer(s.balls, (x) => {
+      const b = obj(x);
+      const p = vec(b.p, COORD);
+      return p && isInt(b.strokes, 0, 99) ? { p, strokes: b.strokes } : null;
+    }),
+    boxes: Array.isArray(s.boxes) ? s.boxes.slice(0, 64).map((b): [number, number] => (Array.isArray(b) && isInt(b[0], 0, 9999) && isNum(b[1], 0, 60) ? [b[0], b[1]] : [0, 0])) : [],
+  };
+}
+
+export function helloMsg(v: unknown): HelloMsg | null {
+  const m = obj(v);
+  if (!isId(m.id)) return null;
+  return { id: m.id, seed: isInt(m.seed, 0, 0xffffffff) ? m.seed : undefined, scores: strokeList(m.scores) };
+}
+
+export function stateMsg(v: unknown): StateMsg | null {
+  const m = obj(v);
+  if (!isId(m.to)) return null;
+  const state = m.state == null ? null : snapshot(m.state);
+  return m.state != null && !state ? null : { to: m.to, state };
+}
+
+export function pulseMsg(v: unknown): { id: string; ping: number } | null {
+  const m = obj(v);
+  return isId(m.id) && isNum(m.ping, 0, 60000) ? { id: m.id, ping: m.ping } : null;
+}
+
+export function byeMsg(v: unknown): string | null {
+  const { id } = obj(v);
+  return isId(id) ? id : null;
 }

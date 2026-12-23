@@ -70,7 +70,7 @@ const chaosHole: HoleDef = {
 export const CHAOS: CourseDef = {
   id: 'chaos',
   name: 'Chaos',
-  description: '9 Runden mit Gegenständen',
+  description: 'Kurven und Halfpipe',
   holes: [chaosHole],
-  party: { rounds: 9 },
+  party: { rounds: 9, choose: true },
 };

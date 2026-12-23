@@ -155,7 +155,7 @@ export const dome = (r: number, sy = 1) => new THREE.SphereGeometry(r, r < 0.3 ?
 /** Liegender Ring */
 export const hoop = (R: number, r: number) => new THREE.TorusGeometry(R, r, r < 0.03 ? 6 : 10, R < 0.12 ? 20 : R < 0.3 ? 32 : 56).rotateX(H);
 
-function animate<T extends THREE.Object3D>(obj: T, fn: Anim) {
+export function animate<T extends THREE.Object3D>(obj: T, fn: Anim) {
   obj.userData.update = fn;
   return obj;
 }
@@ -202,7 +202,7 @@ const rivet = (x: number, y: number, z: number, r = 0.035) => mesh(new THREE.Sph
 const corners = (w: number, d: number, y: number, r = 0.035) => [-1, 1].flatMap((a) => [-1, 1].map((b) => rivet(a * w, y, b * d, r)));
 
 /** Eichensockel mit Messing: gemeinsames Erkennungszeichen aller Gegenstände */
-function basePlate(w: number, d: number, round = false) {
+export function basePlate(w: number, d: number, round = false) {
   if (round && D.plate) return D.plate(w / 2);
   if (round) return group(mesh(cyl(w / 2, w / 2 + 0.03, 0.06, 48), oak(), 0, 0.03, 0, false), mesh(hoop(w / 2 - 0.02, 0.018), brass(), 0, 0.06, 0, false));
   return group(mesh(rbox(w, 0.05, d, 0.025), oak(), 0, 0.025, 0, false), ...corners(w / 2 - 0.07, d / 2 - 0.07, 0.055));
@@ -747,7 +747,7 @@ export function catModel() {
   return g;
 }
 
-export type PowerKind = 'power' | 'banana' | 'lob' | 'magnet' | 'turbo' | 'cat' | 'shaky' | 'jelly' | 'fog' | 'lead';
+export type PowerKind = 'power' | 'banana' | 'lob' | 'magnet' | 'turbo' | 'angel' | 'brake' | 'cat' | 'shaky' | 'jelly' | 'fog' | 'lead';
 
 /** Schrift der Überraschungskiste (gecacht) */
 const badgeMats = new Map<Design, THREE.MeshStandardMaterial>();
