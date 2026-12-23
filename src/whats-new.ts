@@ -5,6 +5,15 @@ import { dismiss, notify } from './online/notice';
 /** Neueste zuerst. id zählt hoch; ein neuer Eintrag löst den Hinweis aus */
 const NEWS: { id: number; date: string; items: string[] }[] = [
   {
+    id: 3,
+    date: '23.12.2026',
+    items: [
+      'Neu zum Aufstellen: Falsches Loch, Boxhandschuh und Rasensprenger',
+      'Neu in den Kisten: Flummi, Lochdeckel und Kraft verdeckt',
+      'Elf alte Gegenstände und Kisteninhalte sind raus',
+    ],
+  },
+  {
     id: 2,
     date: '23.12.2026',
     items: ['Menüs mit mehr Platz und Bildern', 'Pokale für schwere Kampagnen im Pokalzimmer'],

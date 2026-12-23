@@ -36,7 +36,6 @@ export type SoundName =
   | 'pole'
   | 'rim'
   | 'suspense'
-  | 'screech'
   | 'tube'
   | MomentSound
   | WallSound
@@ -334,7 +333,7 @@ const SOUNDS: Record<SoundName, Synth> = {
     osc.disconnect();
     osc.connect(f).connect(env(c, o, t, 0.5 * s, 0.05, 0.5));
   },
-  // Zitterhand, Wackelpudding
+  // Zitterhand
   wobble: (c, o, t, s) => {
     const osc = tone(c, o, t, 'sine', 300, 300, 0.6, 0.35 * s, 0.02);
     const lfo = c.createOscillator();
@@ -359,11 +358,6 @@ const SOUNDS: Record<SoundName, Synth> = {
       tone(c, o, t + d, 'sine', 72, 44, 0.16, 0.5 * s, 0.01);
       tone(c, o, t + d + 0.2, 'sine', 62, 40, 0.18, 0.35 * s, 0.01);
     }
-  },
-  // Handbremse
-  screech: (c, o, t, s) => {
-    noise(c, o, t, 0.28, 0.3 * s, 'bandpass', 2600, 1500, 6, 0.01);
-    tone(c, o, t, 'triangle', 1500, 900, 0.22, 0.12 * s, 0.01);
   },
   // Ball rollt durchs Rohr
   tube: (c, o, t, s) => {

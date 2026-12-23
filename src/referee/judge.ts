@@ -3,7 +3,7 @@ import { Vector2 } from 'three';
 import { getCourse, hasCourse, type HoleDef } from '../course';
 import { MAX_STROKES, Game } from '../game';
 import { sfx } from '../sound';
-import { CLOCK, LEAD, MAX_KICKS, MAX_TICKS, type Kick, type Shot, type Tape } from './tape';
+import { CLOCK, LEAD, MAX_KICKS, MAX_TICKS, SHOT_FX, type Kick, type Shot, type Tape } from './tape';
 
 /** Zwischenstand, damit sich die Rechnung auf mehrere Aufrufe verteilen lässt */
 export interface Progress {
@@ -62,14 +62,14 @@ export function readTape(raw: unknown): Tape | null {
       if (!s.k.every((k) => k && count(k.n, s.n) && finite(k.p, 3) && finite(k.v, 3) && finite(k.w, 3))) return null;
       shot.k = s.k.map(({ n, p, v, w }) => ({ n, p, v, w }));
     }
-    if (s.fx === 'magnet' || s.fx === 'turbo') shot.fx = s.fx;
+    if (Array.isArray(s.fx)) shot.fx = SHOT_FX.filter((f) => s.fx!.includes(f));
     out.push(shot);
   }
   return ticks <= MAX_TICKS && kicks <= MAX_KICKS ? { shots: out, saves } : null;
 }
 
 /** Felder von Game, die mitten im Schlag zum Stand gehören */
-const FIELDS = ['moving', 'airTime', 'slowTime', 'reversals', 'spinTime', 'waveTime', 'oilTimer', 'turboTime', 'rimUsed', 'bouncedNow', 'shotFx', 'lastDir', 'pinned', 'lastRest', 'groundNormal'] as const;
+const FIELDS = ['moving', 'airTime', 'slowTime', 'reversals', 'spinTime', 'waveTime', 'oilTimer', 'rimUsed', 'bouncedNow', 'shotFx', 'springs', 'lastDir', 'pinned', 'lastRest', 'groundNormal'] as const;
 
 /** Was auf diesem Loch vom Zufall abhängen kann */
 function chances(def: HoleDef) {
@@ -156,7 +156,7 @@ export class Judge {
     if (s.still !== undefined) {
       // Auf ebenem Boden bleibt er damit liegen, nur ein Hang oder ein Stoß bringt ihn weiter
       if (speed > 0.5) return 'roll';
-    } else if (speed > (luck.boxes ? POWER : FULL) || (s.v[1] !== 0 && !luck.boxes) || (s.fx && !luck.boxes)) return 'speed';
+    } else if (speed > (luck.boxes ? POWER : FULL) || (s.v[1] !== 0 && !luck.boxes) || (s.fx?.length && !luck.boxes)) return 'speed';
     const { ball } = g;
     const { strokes, rimUsed } = g;
     ball.position.set(...s.p);
@@ -166,8 +166,7 @@ export class Judge {
     if (s.w) ball.angularVelocity.set(...s.w);
     else if (s.v[1]) ball.angularVelocity.setZero();
     else ball.angularVelocity.set(s.v[2] / this.radius, 0, -s.v[0] / this.radius);
-    g.shotFx = s.fx ?? null;
-    g.turboTime = s.fx === 'turbo' ? 3 : 0;
+    g.setShotFx(s.fx ?? []);
     if (s.still !== undefined) Object.assign(g, { strokes, rimUsed: at.rim || rimUsed, moving: false });
     return null;
   }
@@ -180,12 +179,11 @@ export class Judge {
   private kick(k: Kick, luck: ReturnType<typeof chances>): boolean {
     const g = this.game as any, p = g.ball.position, v = g.ball.velocity;
     const dp = apart(k.p, [p.x, p.y, p.z]), dv = apart(k.v, [v.x, v.y, v.z]);
-    const braked = Math.hypot(...k.v) === 0;
     // Mine: hier hat sie auch gezündet, nur die Richtung ist Zufall
     const mine = luck.mines && v.y > 30 && dv < 2.2 && dp < 0.01;
     // Panzer: Treffer geben Schwung, Abpraller nehmen ihn
     const tank = luck.tanks && Math.hypot(...k.v) < Math.hypot(v.x, v.y, v.z) + 6.5 && dp < 0.5;
-    if (!mine && !tank && !(luck.boxes && (dv < 3 || braked) && dp < 0.05)) return false;
+    if (!mine && !tank && !(luck.boxes && dv < 3 && dp < 0.05)) return false;
     p.set(...k.p);
     v.set(...k.v);
     g.ball.angularVelocity.set(...k.w);
@@ -218,6 +216,7 @@ export class Judge {
     g.ball.velocity.set(...v);
     g.ball.angularVelocity.set(...w);
     const { lastDir, pinned, lastRest, groundNormal, ...plain } = rest;
+    g.setShotFx(plain.shotFx ?? []);
     Object.assign(g, plain);
     g.lastRest.copy(lastRest);
     g.groundNormal.copy(groundNormal);

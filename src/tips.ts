@@ -3,7 +3,7 @@
 import { keyLabel } from './keys';
 
 /** Situation, in der ein Tipp helfen kann */
-export type TipState = 'aim' | 'charge' | 'banana' | 'brake' | 'freecam' | 'watch' | 'build' | null;
+export type TipState = 'aim' | 'charge' | 'banana' | 'freecam' | 'watch' | 'build' | null;
 /** Was man schon kann (Anzahl der Male) */
 export type Skill = 'shot' | 'look' | 'charge' | 'board' | 'place' | 'peek' | 'read';
 
@@ -72,8 +72,6 @@ export class Tips {
         return touch ? 'Loslassen: schlagen' : 'Loslassen: schlagen · Rechtsklick: abbrechen';
       case 'banana':
         return touch ? 'Ball antippen: Bananenschale ablegen' : `${keyLabel('f')}: Bananenschale ablegen`;
-      case 'brake':
-        return touch ? 'Ball antippen: stoppen' : `${keyLabel('f')}: Ball stoppen`;
       case 'freecam':
         return `${['w', 'a', 's', 'd'].map(keyLabel).join(' ')}: fliegen · ${keyLabel('c')}: beenden`;
       case 'watch':

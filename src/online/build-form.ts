@@ -24,7 +24,7 @@ export class BuildForm {
   }
 
   set(off: ItemType[] = []) {
-    this.off = new Set(off);
+    this.off = new Set(off.filter((t) => TYPES.includes(t)));
     this.render();
   }
 

@@ -26,7 +26,7 @@ import { hasCourseRecords, saveCourseBest } from './editor/records';
 import { countPlay, ensureCourse, loadLocal, publish, registerLocal, saveLocal } from './editor/store';
 import { CLASSIC } from './course/classic';
 import { normalId } from './course/campaign';
-import { applyItem, BUILD_TIME, ITEMS, randomOffer } from './course/items';
+import { applyItem, BUILD_TIME, ITEMS, randomOffer, SECRET_ITEMS } from './course/items';
 import { cleanColor, isRoomCode, PRACTICE_HOLE } from './validate';
 import type { ItemType, PlacedItem } from './course/types';
 import { CUP_LAP, Game, MAX_STROKES, REPLAY_MAX, type ShotRecord, type StatKey } from './game';
@@ -253,14 +253,17 @@ const game = new Game($('stage'), myColor, {
     if (n > 0) tips.learn('charge');
     $('stroke-info').textContent = strokesText(n);
     showHoleInfo();
+    // Anti-Up „Kraft verdeckt“: auch danach nicht verraten, wie fest es war
     if (n > 0) {
-      $('power-mark').hidden = false;
+      $('power-mark').hidden = game.lastBlind;
       $('power-mark').style.left = `${game.lastPower * 100}%`;
     }
   },
-  onPower: (p) => {
-    if (p > 0) $('power-num').textContent = `${Math.round(p * 100)} %`;
-    $('power-fill').style.width = `${p * 100}%`;
+  onPower: (p, hidden) => {
+    if (p > 0) $('power-num').textContent = hidden ? '? %' : `${Math.round(p * 100)} %`;
+    $('power-fill').classList.toggle('blind', !!hidden);
+    $('power-fill').style.width = `${(hidden ? 1 : p) * 100}%`;
+    if (hidden) $('power-mark').hidden = true;
     document.body.classList.toggle('charging', p > 0);
   },
   // nur wenn jemand zuschaut oder schon fertig ist
@@ -302,14 +305,14 @@ const game = new Game($('stage'), myColor, {
   },
   // Aufgestellte Gegenstände altern, solange sie stehen bleiben
   onWear: ({ id, type }) => {
-    if (!inGame || !course.party || type === 'mine' || type === 'fakebox' || type === 'banana') return;
+    if (!inGame || !course.party || type === 'mine' || type === 'banana' || SECRET_ITEMS.includes(type)) return;
     game.wearItem(id);
     room?.sendWorn(id);
   },
   onShotEnd: (shot) => inGame && !testing && lifetime.shot(shot),
-  // Eine falsche Kiste bleibt geheim, auch beim Aufstellen
+  // Getarnte Fallen bleiben geheim, auch beim Aufstellen
   onHold: (hold) => {
-    if (inGame && phase === 'build') holdSender.set(hold?.type === 'fakebox' ? null : hold);
+    if (inGame && phase === 'build') holdSender.set(hold && SECRET_ITEMS.includes(hold.type) ? null : hold);
   },
   onSlowmo: (on) => document.body.classList.toggle('slowmo', on),
 });

@@ -2,7 +2,11 @@
 // Neuer Gegenstand: Eintrag in ITEMS + Fall in itemPieces().
 import * as THREE from 'three';
 import { bananaModel, conveyorModel, beerBarrelModel, bombModel, boosterModel, bumperModel, fanModel, kickerModel, launchpadModel, magnetModel, mineModel, movingWallBlock, movingWallRails, mysteryBoxModel, spinnerArm, spinnerBase, trampolineModel, wallModel, wreckerBall, wreckerFrame } from './models';
+import { GLOVE_REACH, GLOVE_WIDTH, newPunch } from '../glove';
 import { HAMMER_R } from '../hammer';
+import { SPRAY_R } from '../sprinkler';
+import { CUP_DEPTH, CUP_R, flagModel } from './build';
+import { fakeHoleModel, gloveModel, sprinklerModel } from './new-models';
 import { flipperArm, flipperBase, foggerModel, hammerModel, pipeModel, turntableModel } from './party-models';
 import type { ItemType, Piece, PlacedItem, Quat, SurfaceId, Vec3 } from './types';
 
@@ -41,11 +45,20 @@ export const ITEMS: Record<ItemType, ItemInfo> = {
   pipe: { name: 'Rohr', description: 'Schickt Bälle um die Ecke', solid: true },
   fogger: { name: 'Nebelmaschine', description: 'Hüllt alles in Dampf', solid: true },
   fakebox: { name: 'Falsche Kiste', description: 'Kiste mit böser Überraschung', solid: false },
+  fakehole: { name: 'Falsches Loch', description: 'Spuckt den Ball wieder aus', solid: false },
+  glove: { name: 'Boxhandschuh', description: 'Schlägt zu, wenn ein Ball vorbeirollt', solid: true },
+  sprinkler: { name: 'Rasensprenger', description: 'Der Strahl drückt Bälle weg', solid: true },
   banana: { name: 'Bananenschale', description: 'Wer drüberrollt, rutscht weg', solid: false },
 };
 
-/** Gegenstände, die nicht in der Bau-Phase angeboten werden (kommen aus Power-Ups) */
-export const HIDDEN_ITEMS: ItemType[] = ['banana'];
+/** Gibt es in Chaos-Runden nicht mehr. Kampagnen und eigene Strecken benutzen sie weiter. */
+const RETIRED: ItemType[] = ['ice', 'sticky', 'trampoline', 'wrecker', 'fan', 'tanks'];
+
+/** Gegenstände, die nicht in der Bau-Phase angeboten werden (die Bananenschale kommt aus einem Power-Up) */
+export const HIDDEN_ITEMS: ItemType[] = ['banana', ...RETIRED];
+
+/** Fallen, die sich tarnen: Nur wer sie aufgestellt hat, erkennt sie */
+export const SECRET_ITEMS: ItemType[] = ['fakebox', 'fakehole'];
 
 /**
  * Untergründe: bedecken ein Stück der Strecke in voller Breite, etwa 1/5 des Abschnitts lang,
@@ -114,8 +127,8 @@ function phaseOf(pos: Vec3) {
   return (x - Math.floor(x)) * Math.PI * 2;
 }
 
-/** Wandelt einen platzierten Gegenstand in normale Bahn-Bauteile um (Physik + Modell). power = Regler aus dem Editor */
-export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'yaw'> & { id?: string; power?: number }): Piece[] {
+/** Wandelt einen platzierten Gegenstand in normale Bahn-Bauteile um (Physik + Modell). power = Regler aus dem Editor, final = große Finalrunde */
+export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'yaw'> & { id?: string; power?: number; final?: boolean }): Piece[] {
   const power = item.power ?? 1;
   const q = itemQuat(item.normal, item.yaw);
   const quat: Quat = [q.x, q.y, q.z, q.w];
@@ -298,6 +311,26 @@ export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'y
       return [
         { type: 'zone', effect: 'fakebox', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [0.7, 0.7], color: 0, height: [-0.1, 0.9], tag: item.id, visual: null },
         deco(mysteryBoxModel()),
+      ];
+    case 'fakehole':
+      return [
+        { type: 'zone', effect: 'fakehole', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [CUP_R * 2, CUP_R * 2], color: 0, height: [-0.1, 0.25], visual: null },
+        // so hoch wie die echte Fahne, die unten im Loch steht
+        deco(fakeHoleModel(CUP_R, flagModel(1.7 - CUP_DEPTH, item.final))),
+      ];
+    case 'glove': {
+      const punch = newPunch();
+      return [
+        { type: 'box', role: 'wall', pos: at(0.28, 0.3), size: [0.62, 0.56, 0.5], quat, visual: null },
+        { type: 'zone', effect: 'glove', pos: at(0, -GLOVE_REACH / 2), normal: item.normal, yaw: item.yaw, size: [GLOVE_WIDTH, GLOVE_REACH], color: 0, height: [-0.1, 0.6], punch, visual: null },
+        deco(gloveModel(punch)),
+      ];
+    }
+    case 'sprinkler':
+      return [
+        { type: 'bumper', pos: at(-0.05), radius: 0.18, height: 0.5, surface: 'wall', visual: null },
+        { type: 'zone', effect: 'spray', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [SPRAY_R * 2, SPRAY_R * 2], color: 0, strength: phase, height: [-0.1, 0.8], visual: null },
+        deco(sprinklerModel(phase)),
       ];
     case 'banana':
       return [

@@ -13,6 +13,10 @@ export interface Kick {
   w: V3;
 }
 
+/** Was den ganzen Schlag über wirkt: bouncy = Flummi, lid = Lochdeckel */
+export type ShotFx = 'bouncy' | 'lid';
+export const SHOT_FX: ShotFx[] = ['bouncy', 'lid'];
+
 export interface Shot {
   p: V3;
   v: V3;
@@ -24,7 +28,7 @@ export interface Shot {
   /** Uhr je Takt in Zehntausendstel Sekunden: der erste Wert ganz, dann die Abstände. Nur mit bewegten Hindernissen */
   t?: number[];
   k?: Kick[];
-  fx?: 'magnet' | 'turbo';
+  fx?: ShotFx[];
 }
 
 export interface Tape {
@@ -76,11 +80,11 @@ export class Recorder {
     this.idle = [];
   }
 
-  shot(ball: CANNON.Body, fx: Shot['fx'] | null) {
+  shot(ball: CANNON.Body, fx: ShotFx[]) {
     this.seen = null;
     this.idle = [];
     if (!this.ok) return;
-    this.now = { p: v3(ball.position), v: v3(ball.velocity), n: 0, ...(fx ? { fx } : {}) };
+    this.now = { p: v3(ball.position), v: v3(ball.velocity), n: 0, ...(fx.length ? { fx } : {}) };
     this.shots.push(this.now);
   }
 
