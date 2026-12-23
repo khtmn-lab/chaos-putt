@@ -1193,6 +1193,8 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
   show('lobby');
   onRoomChanged();
   sync.ask();
+  // gleich merken, sonst kommt man nach schnellem Neuladen als Fremder zurück
+  remember();
   friendsOnline.roomChanged();
 }
 
@@ -1663,7 +1665,9 @@ function enterRound(s: Snapshot, mine: (number | null)[]) {
 
 /** Zum Wiederfinden nach dem Neuladen */
 function remember() {
-  if (!room || sync.waiting || comeback) return;
+  if (!room) return;
+  // Solange der Stand der anderen noch fehlt, den gespeicherten nicht überschreiben
+  if ((sync.waiting || comeback) && savedRoom(room.code)) return;
   const playing = inGame && participants.includes(myId);
   saveRoom({
     code: room.code,
@@ -1918,9 +1922,9 @@ function holeDone(strokes: number, how: 'cup' | 'max' | 'time' = 'cup') {
     if (drill || course.mix) savePracticeHole(from.course, from.hole, myRecord()[holeIndex]);
     else saveCampaignHole(from.course, from.hole, myRecord(), !room);
   } else if (ranked) saveBest(from.course, from.hole, myRecord()[holeIndex]);
-  else if (!testing && hasCourseRecords(course)) saveCourseBest(course, holeIndex, myRecord()[holeIndex]);
+  else if (!testing && !extra && hasCourseRecords(course)) saveCourseBest(course, holeIndex, myRecord()[holeIndex]);
   if (!testing) lifetime.hole(strokes, par, how === 'cup', game.themeId, holeMax(), ranked ? holeKey(from.course, from.hole) : undefined);
-  const isRecord = how === 'cup' && !testing && beatsRecord(from.course, from.hole, strokes);
+  const isRecord = how === 'cup' && !testing && !extra && beatsRecord(from.course, from.hole, strokes);
   showHoleInfo();
   room?.sendScore({ id: myId, hole: holeIndex, strokes });
   const best = game.getBestShot();
