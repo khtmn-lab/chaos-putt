@@ -74,9 +74,20 @@ export const BOMB_RADIUS = 3.5;
 /** Mindestabstände, damit Start und Loch frei bleiben */
 export const KEEP_FREE = { start: 4, cup: 2.5 };
 
-/** Zufällige Auswahl für eine Bau-Phase: drei verschiedene Gegenstände, jeder gleich wahrscheinlich. not = diesmal nicht anbieten */
-export function randomOffer(n = 3, not: ItemType[] = []): ItemType[] {
-  const all = (Object.keys(ITEMS) as ItemType[]).filter((t) => !HIDDEN_ITEMS.includes(t) && !not.includes(t));
+/** So viele Gegenstände bietet eine Bau-Phase an; weniger darf der Host nicht übrig lassen */
+export const MIN_ITEMS = 3;
+
+/** Bauzeit in Sekunden, wählbar in der Lobby */
+export const BUILD_TIMES = [20, 40, 60];
+export const BUILD_TIME = 40;
+
+/** Zufällige Auswahl für eine Bau-Phase: verschiedene Gegenstände, jeder gleich wahrscheinlich. off = vom Host abgewählt, not = diesmal möglichst nicht */
+export function randomOffer(off: ItemType[] = [], not: ItemType[] = [], n = MIN_ITEMS): ItemType[] {
+  const every = (Object.keys(ITEMS) as ItemType[]).filter((t) => !HIDDEN_ITEMS.includes(t));
+  let allowed = every.filter((t) => !off.includes(t));
+  if (allowed.length < n) allowed = every;
+  let all = allowed.filter((t) => !not.includes(t));
+  if (all.length < n) all = allowed;
   const out: ItemType[] = [];
   const rnd = new Uint32Array(1);
   while (out.length < n) {

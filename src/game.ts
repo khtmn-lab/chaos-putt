@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import * as CANNON from 'cannon-es';
 import type { HoleDef, SurfaceId } from './course';
 import { buildHole, buildPieces, CUP_DEPTH, CUP_R, GROUND_Y, updateMovers, type BuiltHole, type BuiltTrack, type Mover, type SurfaceMaterials, type Zone } from './course/build';
-import { ANYWHERE_ITEMS, isTerrain, itemPieces, KEEP_FREE, previewPieces, TERRAIN_ITEMS, TERRAIN_LENGTH } from './course/items';
+import { ANYWHERE_ITEMS, isTerrain, itemPieces, itemQuat, KEEP_FREE, previewPieces, TERRAIN_ITEMS, TERRAIN_LENGTH } from './course/items';
 import { Effects } from './effects';
 import { sfx } from './sound';
 import { ballMaterial, DEFAULT_SKIN } from './skins';
@@ -22,6 +22,7 @@ import { itemThumb } from './item-thumbs';
 import { SlowMo } from './slowmo';
 import { GhostMotion } from './online/motion';
 import { colorTexture, ownerRing, spinBall, TubeRide } from './gadgets';
+import { Holds, type Hold } from './holds';
 import { ambience } from './ambience';
 import { Crossfade } from './crossfade';
 import { Crowd } from './crowd';
@@ -89,6 +90,8 @@ export interface GameEvents {
   /** Bananenschale ablegen (für alle als Gegenstand) */
   onDropBanana?: (pos: Vec3, normal: Vec3) => void;
   onFreecam?: (on: boolean) => void;
+  /** Bau-Phase: wo der eigene Gegenstand gerade steht, null = keiner in der Hand */
+  onHold?: (hold: Hold | null) => void;
   /** Zähler für die Ehrungen am Spielende */
   onStat?: (key: StatKey, amount?: number) => void;
   /** Eigener Ball ist von der Bahn geflogen, nachdem dieser Gegenstand ihn im selben Schlag erwischt hat */
@@ -315,6 +318,18 @@ export class Game {
     patchPreview: THREE.Object3D | null;
     onPlace: (p: { pos: Vec3; normal: Vec3; yaw: number }) => void } | null = null;
   private buildTarget = new THREE.Vector3();
+  /** Was die Mitspieler in der Bau-Phase gerade in der Hand halten */
+  readonly holds = new Holds({
+    scene: this.scene,
+    model: (type) => this.makePreview(type),
+    patch: (type, pos) => {
+      const surface = TERRAIN_ITEMS[type];
+      const p = surface ? this.patchAt(pos) : null;
+      return surface && p ? { key: `${p.track}:${p.d0.toFixed(1)}`, make: () => patchOverlay(this.tracks[p.track], p.d0, p.d1, surface, 0.75) } : null;
+    },
+    turn: (type, normal, yaw) => itemQuat(ANYWHERE_ITEMS.includes(type) ? [0, 1, 0] : normal, yaw),
+    free: freeGeometry,
+  });
   /** Strecken-Editor aktiv */
   private edit: EditHooks | null = null;
   private raycaster = new THREE.Raycaster();
@@ -623,6 +638,7 @@ export class Game {
       this.scene.remove(this.build.preview);
       freeGeometry(this.build.preview);
       this.setPatchPreview(null);
+      this.ev.onHold?.(null);
     }
     this.build = null;
     this.setFogFar(this.edit ? 260 : 0);
@@ -865,6 +881,7 @@ export class Game {
       (isTerrain(b.type)
         ? b.patchKey !== null
         : n.y > (ANYWHERE_ITEMS.includes(b.type) ? 0.5 : 0.75) && p.distanceTo(start) > KEEP_FREE.start && p.distanceTo(cup) > KEEP_FREE.cup);
+    if (!this.edit) this.ev.onHold?.({ type: b.type, pos: b.hit.pos, normal: b.hit.normal, yaw: b.yaw });
     b.preview.position.copy(p);
     b.preview.quaternion
       .setFromUnitVectors(new THREE.Vector3(0, 1, 0), ANYWHERE_ITEMS.includes(b.type) ? new THREE.Vector3(0, 1, 0) : n)
@@ -1002,6 +1019,7 @@ export class Game {
       this.fade.hold(this.renderer.domElement);
     }
     this.hidden.clear();
+    this.holds.clear();
     this.removePodium();
     this.menuMode = false;
     this.buildPhase = false;
@@ -1361,9 +1379,10 @@ export class Game {
 
   /** Namen über den Bällen der Mitspieler */
   private updateTags() {
+    const el = this.renderer.domElement;
+    if (this.buildPhase) return this.tags.update(this.holds.tags(), this.camera, el.clientWidth, el.clientHeight, (this.scene.fog as THREE.Fog).far);
     if (this.build || this.replay) return this.tags.hide();
     const targets = [...this.ghosts].filter(([, g]) => g.mesh.visible && g.name).map(([id, g]) => ({ id, name: g.name, color: g.color, pos: g.mesh.position }));
-    const el = this.renderer.domElement;
     this.tags.update(targets, this.camera, el.clientWidth, el.clientHeight, (this.scene.fog as THREE.Fog).far);
   }
 
@@ -1859,6 +1878,7 @@ export class Game {
     this.fx.update(dt * slow);
     for (const a of this.anims) a(t);
     for (const a of this.holeAnims) a(t);
+    this.holds.update(t, dt);
     this.updateTanks(t, dt);
     this.updatePickups(t);
     if (!this.hole || this.sunk || this.buildPhase) updateMovers(this.movers, t);
@@ -2166,6 +2186,18 @@ export class Game {
       pk.model.visible = !wait;
       pk.respawnAt = this.time() + wait;
     });
+  }
+
+  /** Nächste Überraschungskiste vor dem eigenen Ball: Meter bis zum Loch, null = keine */
+  get nextBox(): number | null {
+    if (!this.route || this.sunk) return null;
+    const mine = this.distanceLeft();
+    let best: number | null = null;
+    for (const pk of this.pickups) {
+      const left = pk.model.visible ? this.route.remaining(pk.pos) : Infinity;
+      if (left < mine && left > (best ?? 0)) best = left;
+    }
+    return best;
   }
 
   private collectPickups() {
@@ -2929,6 +2961,13 @@ export class Game {
     const ghost = this.spectateId ? this.ghosts.get(this.spectateId) : undefined;
     if (this.topView && !this.replay && !this.freecam && !this.build) return this.updateTopView(dt);
     let target = this.replay ? this.replay.mesh.position : this.build || this.edit ? this.buildTarget : this.freecam ? this.freecam : ghost && ghost.mesh.visible ? ghost.mesh.position : this.ballMesh.position;
+    // Selbst fertig gebaut: den anderen dabei zusehen
+    const watched = this.buildPhase && !this.build && !this.freecam ? this.holds.focus() : null;
+    if (watched) {
+      target = watched;
+      this.camDist = Math.max(this.camDist, 9);
+      this.pitch = Math.max(this.pitch, 0.6);
+    }
     const own = target === this.ballMesh.position;
     const eased = this.updatePeek(dt, own);
     if (eased) target = target.clone().lerp(this.cup, eased);

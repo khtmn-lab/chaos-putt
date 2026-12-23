@@ -2,6 +2,8 @@
 import { isCampaignId, isCustomId, type HoleDef } from '../course';
 import { fillCourseSelect } from '../editor/courses';
 import type { LobbyMeta } from '../net';
+import { BUILD_TIME } from '../course/items';
+import { BuildForm } from './build-form';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -20,6 +22,8 @@ export function limitText(meta: LobbyMeta | undefined): string {
   const parts: string[] = [];
   if (meta?.time) parts.push(meta.time % 60 ? `${meta.time} s` : `${meta.time / 60} min`);
   if (meta?.strokes) parts.push(`höchstens ${meta.strokes} Schläge`);
+  if (meta?.build) parts.push(`${meta.build} s Bauzeit`);
+  if (meta?.off) parts.push(`${meta.off.length} ${meta.off.length === 1 ? 'Gegenstand' : 'Gegenstände'} aus`);
   return parts.join(' · ');
 }
 
@@ -38,10 +42,13 @@ const limit = (id: string) => Number($<HTMLSelectElement>(id).value) || undefine
 export class LobbyForm {
   /** Der Host ändert gerade eine offene Lobby */
   editing = false;
+  private items = new BuildForm();
 
   create(name: string) {
     this.setEditing(false);
     $<HTMLInputElement>('lobby-name').value = name;
+    choose('build-time', String(BUILD_TIME));
+    this.items.set();
   }
 
   edit(meta: LobbyMeta) {
@@ -58,6 +65,8 @@ export class LobbyForm {
     choose('visibility', meta.isPublic ? 'public' : 'private');
     choose('max-players', String([2, 4, 6, 8].find((n) => n >= meta.maxPlayers) ?? 8));
     if (meta.rounds) choose('rounds', String(meta.rounds));
+    choose('build-time', String(meta.build ?? BUILD_TIME));
+    this.items.set(meta.off);
     setLimit('limit-time', meta.time);
     setLimit('limit-strokes', meta.strokes);
   }
@@ -65,6 +74,12 @@ export class LobbyForm {
   /** Zeitlimit und Schläge, wie im Formular gewählt */
   get limits(): Pick<LobbyMeta, 'time' | 'strokes'> {
     return { time: limit('limit-time'), strokes: limit('limit-strokes') };
+  }
+
+  /** Bauzeit und abgewählte Gegenstände (nur für den Chaos-Modus) */
+  get building(): Pick<LobbyMeta, 'build' | 'off'> {
+    const time = Number($('build-time').querySelector<HTMLElement>('button.active')?.dataset.value);
+    return { build: time && time !== BUILD_TIME ? time : undefined, ...this.items.value };
   }
 
   private setEditing(on: boolean) {

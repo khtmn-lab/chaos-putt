@@ -18,7 +18,7 @@ import { CourseBrowser, fillCourseSelect } from './editor/courses';
 import { courseToDef, type CustomCourse } from './editor/format';
 import { countPlay, ensureCourse, loadLocal, publish, registerLocal, saveLocal } from './editor/store';
 import { CLASSIC } from './course/classic';
-import { applyItem, ITEMS, randomOffer } from './course/items';
+import { applyItem, BUILD_TIME, ITEMS, randomOffer } from './course/items';
 import { cleanColor, isRoomCode, PRACTICE_HOLE } from './validate';
 import type { ItemType, PlacedItem } from './course/types';
 import { Game, MAX_STROKES, REPLAY_MAX, type ShotRecord, type StatKey } from './game';
@@ -34,6 +34,7 @@ import { ProgressBar } from './progress';
 import { keyOf } from './keys';
 import { Settings } from './settings';
 import { Tips } from './tips';
+import { HoldSender } from './holds';
 import { Feed, Standings } from './party';
 import { TrapScore } from './traps';
 import { TRAILS } from './ball-effects';
@@ -113,7 +114,7 @@ function setCourse(id: string | undefined, override?: CourseDef, rounds?: number
 const roundsOf = (c: CourseDef, chosen?: number) => (c.party?.choose && chosen) || (c.party?.rounds ?? 0);
 
 // ---------- Party-Modus (Gegenstände platzieren) ----------
-const BUILD_TIME = 40;
+const buildTime = () => (room && roundMeta?.build) || BUILD_TIME;
 let phase: 'play' | 'build' = 'play';
 /** Loch der laufenden Runde ist aufgebaut */
 let gameReady = false;
@@ -259,8 +260,15 @@ const game = new Game($('stage'), myColor, {
     renderBoard();
   },
   onShotEnd: (shot) => inGame && !testing && lifetime.shot(shot),
+  // Eine falsche Kiste bleibt geheim, auch beim Aufstellen
+  onHold: (hold) => {
+    if (inGame && phase === 'build') holdSender.set(hold?.type === 'fakebox' ? null : hold);
+  },
   onSlowmo: (on) => document.body.classList.toggle('slowmo', on),
 });
+
+/** Meldet den anderen, wo ich meinen Gegenstand hinhalte */
+const holdSender = new HoldSender((hold) => room?.sendHold(myId, hold));
 
 game.playerId = myId;
 game.ownerColor = (id) => (isMulti() ? (players.find((p) => p.id === id)?.color ?? null) : null);
@@ -797,13 +805,18 @@ function renderModes(id: string, selectId: string, campaignId?: string) {
 }
 const getMode = renderModes('mode', 'mode-custom', 'mode-campaign');
 const getSoloMode = renderModes('solo-mode', 'solo-custom');
+segmented('build-time');
 const getRounds = renderRounds('mode', 'rounds');
 const getSoloRounds = renderRounds('solo-mode', 'solo-rounds');
 
 /** Rundenzahl nur zeigen, wenn der gewählte Modus sie erlaubt */
 function renderRounds(modeId: string, id: string) {
   const get = segmented(id);
-  const update = () => ($(`${id}-field`).hidden = !COURSES[$(modeId).querySelector<HTMLElement>('button.active')?.dataset.value ?? '']?.party?.choose);
+  const update = () => {
+    const party = COURSES[$(modeId).querySelector<HTMLElement>('button.active')?.dataset.value ?? '']?.party?.choose;
+    $(`${id}-field`).hidden = !party;
+    if (id === 'rounds') $('build-field').hidden = !party;
+  };
   $(modeId).addEventListener('click', update);
   update();
   return () => Number(get());
@@ -861,6 +874,7 @@ $('create-confirm').onclick = async () => {
     maxPlayers: Number(getMaxPlayers()),
     ...lobbyForm.limits,
     rounds: getCourse(mode).party?.choose ? getRounds() : undefined,
+    ...(getCourse(mode).party?.choose ? lobbyForm.building : { build: undefined, off: undefined }),
   };
   if (lobbyForm.editing) {
     // Inzwischen kann die Runde gestartet oder die Verbindung weg sein
@@ -934,7 +948,12 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
       if (item && item.type !== 'banana' && (phase !== 'build' || placedBy.has(owner))) return;
       if (item) placeItem(item);
       else placedBy.add(owner);
+      game.holds.set(owner, null);
       renderBuild();
+    },
+    onHold: (owner, hold) => {
+      const p = players.find((x) => x.id === owner);
+      if (inGame && phase === 'build' && p && !placedBy.has(owner) && participants.includes(owner)) game.holds.set(owner, hold, p.name, p.color);
     },
     onUsed: ({ id, by }) => {
       if (!inGame) return;
@@ -1050,7 +1069,10 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
 /** list = wer laut Server da ist; wer mitten in der Runde wegbricht, bleibt noch kurz dabei */
 function updatePlayers(list: PlayerInfo[]) {
   const next = roster.update(list, (id) => inGame && id !== myId && participants.includes(id));
-  for (const g of players) if (!next.some((p) => p.id === g.id)) game.removeGhost(g.id);
+  for (const g of players) if (!next.some((p) => p.id === g.id)) {
+    game.removeGhost(g.id);
+    game.holds.set(g.id, null);
+  }
   players = next;
   onRoomChanged();
 }
@@ -1521,7 +1543,7 @@ function beginBuild(round: number) {
   document.body.classList.add('building');
   $('hole-info').textContent = `Runde ${round + 1}/${COURSE.length}`;
   $('stroke-info').hidden = true;
-  showOffers(randomOffer(3));
+  showOffers(randomOffer(roundMeta?.off));
   $('build').hidden = false;
   renderBuild();
   if (isMulti()) standings.show(activePlayers(), currentTotals());
@@ -1556,7 +1578,7 @@ $('reroll').onclick = () => {
   if (rerolled || myPlaced || phase !== 'build') return;
   rerolled = true;
   game.startBuild(null);
-  showOffers(randomOffer(3, offered));
+  showOffers(randomOffer(roundMeta?.off, offered));
   renderBuild();
 };
 
@@ -1775,10 +1797,10 @@ setInterval(() => {
 
 function buildTick() {
   const elapsed = (performance.now() - buildStartedAt) / 1000;
-  const left = Math.max(0, BUILD_TIME - elapsed);
+  const left = Math.max(0, buildTime() - elapsed);
   const t = $('timer');
   t.hidden = false;
-  t.textContent = `0:${String(Math.ceil(left)).padStart(2, '0')}`;
+  t.textContent = `${Math.floor(Math.ceil(left) / 60)}:${String(Math.ceil(left) % 60).padStart(2, '0')}`;
   t.classList.toggle('urgent', left <= 10);
   // Zeit um: wer nichts platziert hat, setzt diese Runde aus
   if (!myPlaced && left <= 0) {
@@ -1792,7 +1814,7 @@ function buildTick() {
   }
   if (isMulti() && leads() && !advancing) {
     const all = activePlayers().every((p) => placedBy.has(p.id));
-    if (all || elapsed > BUILD_TIME + 4) {
+    if (all || elapsed > buildTime() + 4) {
       advancing = true;
       setTimeout(() => {
         if (!inGame || !room || phase !== 'build') return;
@@ -1818,6 +1840,7 @@ setInterval(() => {
       return { id: p.id, name: p.name, color: p.color, me: mine, left: done ? 0 : game.distanceLeft(mine ? undefined : p.id) };
     }),
     length,
+    isWatching() ? null : game.nextBox,
   );
 }, 100);
 

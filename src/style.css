@@ -332,6 +332,8 @@ body.replaying #tip, body.replaying #wait-info, body.replaying #spectate { displ
 .pg-fill { position: absolute; bottom: 0; width: 100%; border-radius: 4px; background: var(--accent); transition: height 0.15s linear; }
 .pg-flag { position: absolute; bottom: 100%; left: 3px; width: 2px; height: 26px; background: #fff; }
 .pg-flag::after { content: ''; position: absolute; left: 2px; top: 0; border: 6px solid transparent; border-left: 13px solid #d2433f; border-right: 0; }
+.pg-box { position: absolute; right: 13px; width: 20px; height: 20px; border-radius: 6px; transform: translateY(50%); display: grid; place-items: center; background: var(--accent-2); color: #2a2210; font-size: 0.82rem; font-weight: 900; line-height: 1; }
+.pg-box[hidden] { display: none; }
 .pg-dot { position: absolute; left: 50%; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; transform: translate(-50%, 50%); transition: bottom 0.15s linear; }
 .pg-dot.me { width: 20px; height: 20px; border-width: 3px; z-index: 1; }
 .pg-label { position: absolute; left: 22px; transform: translateY(50%); padding: 0 8px; border-radius: 999px; background: var(--panel); font-size: 0.78rem; line-height: 20px; white-space: nowrap; transition: bottom 0.15s linear; }

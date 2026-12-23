@@ -55,3 +55,11 @@ body.practicing #stroke-info, body.practicing #timer, body.practicing #wait-info
 .form-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
 .form-cols > div { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 @media (max-width: 620px) { .form-cols { grid-template-columns: 1fr; } }
+
+/* ---------- Bau-Phase einstellen ---------- */
+.item-choice { margin-top: 12px; }
+.item-choice summary { padding: 10px 2px; font-weight: 800; cursor: pointer; }
+.item-choice summary span { margin-left: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.item-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 10px; }
+.item-chip { min-height: 36px; padding: 6px 12px; border-radius: 999px; border: 2px solid transparent; background: rgba(0, 0, 0, 0.22); font-size: 0.88rem; font-weight: 800; color: var(--muted); text-decoration: line-through; }
+.item-chip[aria-pressed='true'] { border-color: var(--accent-2); background: rgba(227, 196, 126, 0.12); color: var(--ink); text-decoration: none; }

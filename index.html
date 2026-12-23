@@ -312,6 +312,19 @@
               <button data-value="9" class="active">9</button>
             </div>
           </div>
+          <div class="field" id="build-field" hidden>
+            <span class="field-label">Bauzeit</span>
+            <div class="segmented compact" id="build-time">
+              <button data-value="20">20 s</button>
+              <button data-value="40" class="active">40 s</button>
+              <button data-value="60">60 s</button>
+            </div>
+            <details class="item-choice">
+              <summary>Gegenstände <span id="items-count"></span></summary>
+              <div id="item-chips" class="item-chips"></div>
+              <button id="items-all" class="btn" hidden>Alle an</button>
+            </details>
+          </div>
         </div>
       </div>
       <button id="create-confirm" class="btn btn-primary btn-large">Lobby erstellen</button>
