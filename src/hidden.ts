@@ -57,8 +57,8 @@ function surroundings(scenery: THREE.Object3D, terrain: THREE.Object3D) {
     const inst = o as THREE.InstancedMesh;
     if (!inst.isInstancedMesh) {
       const b = new THREE.Box3().setFromObject(mesh).expandByScalar(0.4);
-      // das Meer liegt überall
-      if (b.max.x - b.min.x < 60) blocks.push(b);
+      // das Meer liegt überall, Wolken und Vögel sind hoch genug
+      if (b.max.x - b.min.x < 60 && b.min.y < 4) blocks.push(b);
       return;
     }
     const g = inst.geometry;

@@ -51,12 +51,12 @@ export const AUTUMN = () => [
   hole('Erntekreis', 4, 4, [go(6), roomLeft(9, 9, 6.4, { on: [thing('mill', 4.5, 0, { size: 7.6, speed: 0.75 }), thing('pin', 1.5, -3.6), thing('pin', 1.5, 3.6), thing('pin', 7.5, 3.6), thing('pin', 7.5, -3.6)] }), go(4), right(90, 4), go(2), green()]),
   hole(
     'Herbststurm',
-    5,
+    6,
     4.4,
     [
       go(9),
       left(90, 6),
-      go(14, { walls: false, on: [thing('fan', 7, 4.6, { yaw: 90 })] }),
+      go(11, { walls: false, on: [thing('fan', 5.5, 4.6, { yaw: 90 })] }),
       right(90, 6),
       go(4, { up: 0.8 }), go(4, { up: -0.8 }),
       go(5, { on: [thing('movingwall', 2.5)] }),

@@ -19,7 +19,7 @@ export const DESERT = () => [
     go(5),
     green(6, 6, [4, -1.4]),
   ]),
-  hole('Ölquelle', 4, 4.6, [go(6), go(4, { surface: 'oil' }), left(90, 7), go(3), go(3, { surface: 'oil' }), left(90, 7), go(4), green(6, 6)]),
+  hole('Ölquelle', 4, 4.6, [go(6), go(4, { surface: 'oil' }), left(90, 7, { walls: true }), go(3), go(3, { surface: 'oil' }), left(90, 7), go(4), green(6, 6)]),
   hole('Minenfeld', 3, 4, [
     go(5),
     roomRight(10, 8, 7.6, {

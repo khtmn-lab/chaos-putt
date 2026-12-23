@@ -8,7 +8,7 @@ export interface HardStyle {
   extra: ((at: number, side: 1 | -1, W: number) => Thing[])[];
   /** Was rund ums Loch steht. cup = Lage des Lochs auf dem Grün */
   guard: ((cup: [at: number, side: number], side: 1 | -1) => Thing[])[];
-  /** Par pro Loch, mit dem Testspieler ermittelt */
+  /** Par pro Loch, Schläge des Testspielers + 1, nie unter dem Par der normalen Fassung */
   par: number[];
 }
 
@@ -23,9 +23,10 @@ export function harden(name: string, width: number, steps: Step[], style: HardSt
   const side = (): 1 | -1 => (rnd() < 0.5 ? 1 : -1);
   const carries = (s: Step | undefined) => !!s && (s.k === 'gap' || ((s.k === 'go' || s.k === 'turn') && !!s.o.on?.some((t) => CARRY.has(t.type))));
 
-  // Banden weg: nie am Abschlag, nie rund um Sprünge und nie zweimal hintereinander
+  // Banden weg: nie am Abschlag, nie rund um Sprünge und nie zweimal hintereinander.
+  // `walls: true` in der Beschreibung heißt: Die Bande bleibt auch hier, sonst gäbe es eine Abkürzung.
   const open = new Set<number>();
-  const mayOpen = steps.map((s, i) => i > 0 && (s.k === 'go' || s.k === 'turn') && !s.o.pipe && s.o.walls !== false && !s.o.on?.length && ![steps[i - 1], s, steps[i + 1]].some(carries));
+  const mayOpen = steps.map((s, i) => i > 0 && (s.k === 'go' || s.k === 'turn') && !s.o.pipe && s.o.walls === undefined && !s.o.on?.length && ![steps[i - 1], s, steps[i + 1]].some(carries));
   // Kurven zuerst, sie machen den größten Unterschied
   for (const kind of ['turn', 'go'] as const)
     steps.forEach((s, i) => {
@@ -80,13 +81,13 @@ const shield: Guard = ([at, side]) => [T('bar', at - 0.95, side * 0.8, { size: 1
 const spin: Guard = ([at, side], s) => [T('mill', at - 0.3, side + 1.25 * s, { size: 1.5, speed: 2 * s })];
 
 export const HARD: Record<string, HardStyle> = {
-  meadow: { extra: [mill, pins, gate], guard: [ring, block, spin], par: [4, 4, 5, 5, 5, 5, 6, 5, 7] },
-  autumn: { extra: [gate, item('beer'), bar], guard: [block, shield, ring], par: [4, 4, 5, 5, 5, 5, 5, 5, 6] },
-  winter: { extra: [gate, posts, pins], guard: [ring, shield, block], par: [4, 5, 4, 5, 5, 5, 5, 6, 6] },
-  island: { extra: [posts, gate, item('conveyor')], guard: [block, ring, shield], par: [4, 5, 5, 5, 5, 5, 6, 5, 7] },
-  desert: { extra: [posts, item('mine', 0.2), bar], guard: [block, shield, spin], par: [4, 5, 5, 5, 5, 5, 5, 6, 6] },
-  sakura: { extra: [bar, posts, gate], guard: [block, shield, ring], par: [4, 6, 5, 5, 5, 5, 6, 5, 7] },
-  night: { extra: [mill, item('magnet', 0.28), pins], guard: [spin, ring, block], par: [4, 4, 5, 5, 5, 6, 6, 6, 7] },
-  volcano: { extra: [gate, posts, item('mine', 0.2)], guard: [block, spin, shield], par: [5, 5, 6, 5, 5, 5, 6, 5, 7] },
-  reef: { extra: [item('conveyor'), posts, bar], guard: [ring, block, shield], par: [5, 4, 4, 5, 5, 5, 6, 6, 7] },
+  meadow: { extra: [mill, pins, gate], guard: [ring, block, spin], par: [3, 4, 4, 5, 4, 4, 7, 4, 6] },
+  autumn: { extra: [gate, item('beer'), bar], guard: [block, shield, ring], par: [4, 5, 6, 4, 4, 3, 5, 5, 7] },
+  winter: { extra: [gate, posts, pins], guard: [ring, shield, block], par: [4, 5, 4, 4, 4, 4, 6, 6, 5] },
+  island: { extra: [posts, gate, item('conveyor')], guard: [block, ring, shield], par: [4, 4, 5, 7, 4, 4, 6, 6, 7] },
+  desert: { extra: [posts, item('mine', 0.2), bar], guard: [block, shield, spin], par: [3, 4, 4, 3, 5, 4, 5, 4, 5] },
+  sakura: { extra: [bar, posts, gate], guard: [block, shield, ring], par: [4, 5, 4, 5, 4, 6, 5, 3, 6] },
+  night: { extra: [mill, item('magnet', 0.28), pins], guard: [spin, ring, block], par: [4, 3, 4, 4, 4, 6, 5, 7, 6] },
+  volcano: { extra: [gate, posts, item('mine', 0.2)], guard: [block, spin, shield], par: [5, 5, 5, 5, 5, 4, 7, 4, 6] },
+  reef: { extra: [item('conveyor'), posts, bar], guard: [ring, block, shield], par: [4, 4, 3, 4, 4, 4, 5, 6, 6] },
 };

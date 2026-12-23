@@ -56,7 +56,7 @@ export const SAKURA = () => [
   ]),
   hole(
     'Blütensturm',
-    5,
+    6,
     3.8,
     [
       go(8, { on: [thing('gate', 5, 0, { size: 1.5, speed: 0.28 })] }),
