@@ -64,10 +64,10 @@ export function trackEdges(def: HoleDef, built: BuiltHole, seed: number): EdgeSp
       for (const side of [-1, 1]) {
         const r = mulberry(hash(seed, 91, ti, i, side));
         const wall = !!seg.walls;
-        const p = s.center.clone().addScaledVector(s.right, side * (t.piece.width / 2 + (wall ? 0.25 : 0.03) + r() * 0.05)).addScaledVector(s.up, wall ? -0.32 : -0.06);
+        const p = s.center.clone().addScaledVector(s.right, side * (s.width / 2 + (wall ? 0.25 : 0.03) + r() * 0.05)).addScaledVector(s.up, wall ? -0.32 : -0.06);
         const near = (x: number, y: number, z: number, d: number) => Math.hypot(x - p.x, z - p.z) < d && y > p.y - 0.4 && y < p.y + 3;
         if (boxes.some((b) => near(b.x, b.y, b.z, b.r + 0.1))) continue;
-        if (built.tracks.some((o) => o.samples.some((q) => (o !== t || Math.abs(q.dist - s.dist) > o.piece.width) && near(q.center.x, q.center.y, q.center.z, o.piece.width / 2 + 0.2)))) continue;
+        if (built.tracks.some((o) => o.samples.some((q) => (o !== t || Math.abs(q.dist - s.dist) > q.width) && near(q.center.x, q.center.y, q.center.z, q.width / 2 + 0.2)))) continue;
         out.push({ x: p.x, y: p.y, z: p.z, yaw: Math.atan2(s.right.x * side, s.right.z * side), size: wall ? 1.75 : 0.75, r });
       }
     });
