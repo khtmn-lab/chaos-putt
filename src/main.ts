@@ -919,6 +919,12 @@ function advance(next: number) {
   }
 }
 
+/** Landschaft für ein Loch oder eine Runde: fest (Kampagne, eigene Strecke) oder gemischt */
+function sceneryFor(i: number) {
+  // Testfahrt: so, wie die Bahn später in der ganzen Strecke aussieht
+  return course.theme ? campaignScenery(course.theme, testing ? testing.hole : i) : pickScenery(gameSeed, i);
+}
+
 function beginBuild(round: number) {
   if (round > holeIndex) fillMissing(holeIndex);
   endReplay();
@@ -930,7 +936,7 @@ function beginBuild(round: number) {
   advancing = false;
   setSpectate(null);
   $('wait-info').hidden = true;
-  game.setScenery(pickScenery(gameSeed, round));
+  game.setScenery(sceneryFor(round));
   game.loadHole(COURSE[round]);
   game.startBuildPhase();
   game.setItems(items);
@@ -999,7 +1005,7 @@ function beginHole(i: number) {
   const h = COURSE[i];
   // Fest aufgestellte Gegenstände der Bahn; im Party-Modus bleibt liegen, was die Spieler gebaut haben
   if (!course.party) items = [...(h.items ?? [])];
-  game.setScenery(course.theme ? campaignScenery(course.theme, i) : pickScenery(gameSeed, i));
+  game.setScenery(sceneryFor(i));
   game.loadHole(h);
   if (isMulti()) game.lineUp(activePlayers().filter((p) => p.id !== myId));
   game.setItems(items);

@@ -134,7 +134,11 @@ class Sfx {
   }
 
   /** Abspielen; strength 0..1 skaliert die Lautstärke (z.B. nach Aufprall-Tempo) */
+  /** Prüf-Ball rechnet im Hintergrund: nichts abspielen */
+  silent = false;
+
   play(name: SoundName, strength = 1) {
+    if (this.silent) return;
     if (!this.ctx || !this.master || this.volume <= 0 || this.ctx.state !== 'running') return;
     // gleiches Geräusch nicht im Dauerfeuer
     const now = this.ctx.currentTime;
