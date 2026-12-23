@@ -1,11 +1,13 @@
 // Tipps im Spiel: erscheinen nur in der passenden Situation und verschwinden, sobald man es ein paarmal gemacht hat.
 
+import { keyLabel } from './keys';
+
 /** Situation, in der ein Tipp helfen kann */
 export type TipState = 'aim' | 'charge' | 'banana' | 'brake' | 'freecam' | 'watch' | 'build' | null;
 /** Was man schon kann (Anzahl der Male) */
-export type Skill = 'shot' | 'look' | 'charge' | 'board' | 'place';
+export type Skill = 'shot' | 'look' | 'charge' | 'board' | 'place' | 'peek';
 
-const ENOUGH: Record<Skill, number> = { shot: 3, look: 1, charge: 3, board: 1, place: 3 };
+const ENOUGH: Record<Skill, number> = { shot: 3, look: 1, charge: 3, board: 1, place: 3, peek: 1 };
 /** So lange tut jemand nichts, bis der Tipp zum Schlagen wiederkommt (ms) */
 const STUCK = 20000;
 
@@ -61,21 +63,22 @@ export class Tips {
       case 'aim':
         if (!this.knows('shot') || performance.now() - this.since > STUCK) return touch ? 'Ball antippen und nach unten ziehen' : 'Linke Maustaste halten und nach unten ziehen';
         if (!this.knows('look')) return touch ? 'Wischen: umschauen' : 'Rechte Maustaste: umschauen';
+        if (!touch && !this.knows('peek')) return `${keyLabel('v')} halten: Loch zeigen`;
         return '';
       case 'charge':
         if (this.knows('charge')) return '';
         return touch ? 'Loslassen: schlagen' : 'Loslassen: schlagen · Rechtsklick: abbrechen';
       case 'banana':
-        return touch ? 'Ball antippen: Bananenschale ablegen' : 'F: Bananenschale ablegen';
+        return touch ? 'Ball antippen: Bananenschale ablegen' : `${keyLabel('f')}: Bananenschale ablegen`;
       case 'brake':
-        return touch ? 'Ball antippen: stoppen' : 'F: Ball stoppen';
+        return touch ? 'Ball antippen: stoppen' : `${keyLabel('f')}: Ball stoppen`;
       case 'freecam':
-        return 'WASD: fliegen · C: beenden';
+        return `${['w', 'a', 's', 'd'].map(keyLabel).join(' ')}: fliegen · ${keyLabel('c')}: beenden`;
       case 'watch':
-        return touch || this.knows('board') ? '' : 'Tab: Punkte';
+        return touch || this.knows('board') ? '' : `${keyLabel('tab')}: Punkte`;
       case 'build':
         if (this.knows('place')) return '';
-        return touch ? 'Tippen: abstellen' : 'Klick: abstellen · Q/E: drehen';
+        return touch ? 'Tippen: abstellen' : `Klick: abstellen · ${keyLabel('q')}/${keyLabel('e')}: drehen`;
       default:
         return '';
     }

@@ -16,6 +16,9 @@ interface Progress {
   run?: number[];
 }
 
+/** Zuletzt gespielte Kampagne, nur für „Weiterspielen“ in diesem Browser */
+const LAST = 'cp-last-campaign';
+
 const isCount = (v: unknown): v is number => typeof v === 'number' && v > 0 && v < 100;
 
 function loadAll(): Record<string, Progress> {
@@ -48,10 +51,21 @@ export function saveCampaignHole(id: string, hole: number, played: number[], sol
   all[id] = p;
   try {
     localStorage.setItem(KEY, JSON.stringify(all));
+    if (solo) localStorage.setItem(LAST, id);
   } catch {
     // Speicher voll oder gesperrt: dann eben ohne Fortschritt
   }
   progressChanged();
+}
+
+/** Angefangene Solo-Runde, zu der „Weiterspielen“ führt: die zuletzt gespielte, sonst irgendeine */
+export function openCampaign(): { course: CourseDef; run: number[] } | null {
+  const last = localStorage.getItem(LAST);
+  const open = CAMPAIGNS.flatMap((course) => {
+    const { run } = campaignProgress(course.id);
+    return run ? [{ course, run }] : [];
+  });
+  return open.find((o) => o.course.id === last) ?? open[0] ?? null;
 }
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;

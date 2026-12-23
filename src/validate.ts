@@ -3,7 +3,7 @@
 import { ITEMS } from './course/items';
 import type { ItemType, PlacedItem, Vec3 } from './course/types';
 import type { ShotRecord } from './game';
-import type { BallState, LobbyListing, LobbyMeta, PlayerInfo, ScoreMsg, ShotMsg, Stats } from './net';
+import type { AimMsg, BallState, LobbyListing, LobbyMeta, PlayerInfo, ScoreMsg, ShotMsg, Stats } from './net';
 import type { Caught, TrapMsg } from './traps';
 
 type Raw = Record<string, unknown>;
@@ -126,6 +126,11 @@ export function ballMsg(v: unknown): BallState | null {
   const b = obj(v);
   const p = vec(b.p, COORD);
   return isId(b.id) && isInt(b.hole, 0, MAX_HOLE - 1) && p && isInt(b.strokes, 0, 99) ? { id: b.id, hole: b.hole, p, strokes: b.strokes } : null;
+}
+
+export function aimMsg(v: unknown): AimMsg | null {
+  const a = obj(v);
+  return isId(a.id) && isInt(a.hole, 0, MAX_HOLE - 1) && isNum(a.yaw, -1e4, 1e4) && isNum(a.power, -1, 1) ? { id: a.id, hole: a.hole, yaw: a.yaw, power: a.power } : null;
 }
 
 export function scoreMsg(v: unknown): ScoreMsg | null {
