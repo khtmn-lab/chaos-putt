@@ -25,7 +25,7 @@ import { normalId } from './course/campaign';
 import { applyItem, ITEMS, randomOffer } from './course/items';
 import { cleanColor, isRoomCode, PRACTICE_HOLE } from './validate';
 import type { ItemType, PlacedItem } from './course/types';
-import { Game, MAX_STROKES, REPLAY_MAX, type ShotRecord, type StatKey } from './game';
+import { CUP_LAP, Game, MAX_STROKES, REPLAY_MAX, type ShotRecord, type StatKey } from './game';
 import { campaignScenery, pickScenery } from './scenery';
 import { BALL_PLACES } from './scenery/ball-places';
 import { computeAwards } from './awards';
@@ -147,8 +147,8 @@ let participants: string[] = [];
 let myStrokes = 0;
 let myDone = false;
 /** Wann der eigene Ball fertig war: kurz am Loch bleiben, bevor die Kamera zu den anderen springt */
-let myDoneAt = 0;
-const CUP_PAUSE = 1500;
+/** Pause nach dem Loch, wenn der Ball nicht drin ist (ms). Eingelocht: bis die Kamera einmal um die Fahne ist */
+const DONE_PAUSE = 1500;
 let holeStartedAt = 0;
 let advancing = false;
 /** Aktuelle Schlagzahl der Mitspieler (für den Zuschauermodus) */
@@ -227,6 +227,7 @@ const game = new Game($('stage'), myColor, {
     }
   },
   onPower: (p) => {
+    if (p > 0) $('power-num').textContent = `${Math.round(p * 100)} %`;
     $('power-fill').style.width = `${p * 100}%`;
     document.body.classList.toggle('charging', p > 0);
   },
@@ -1298,6 +1299,19 @@ const isMulti = () => !!room && (participants.length > 1 || !participants.includ
 /** Allein hält die Pause das Spiel wirklich an */
 const isFrozen = () => paused && inGame && !isMulti();
 /** Wie setTimeout, wartet aber das Ende einer Pause ab */
+/** Läuft die Pause nach dem eigenen Loch noch? Überspringen mit Klick oder Leertaste */
+let skipPause: (() => void) | null = null;
+
+function afterHole(fn: () => void, ms: number) {
+  const go = () => {
+    if (skipPause !== go) return;
+    skipPause = null;
+    fn();
+  };
+  skipPause = go;
+  later(go, ms);
+}
+
 function later(fn: () => void, ms: number) {
   setTimeout(() => (isFrozen() ? later(fn, 250) : fn()), ms);
 }
@@ -1454,7 +1468,7 @@ function enterRound(s: Snapshot, mine: (number | null)[]) {
   }
   if (!myDone && scores.get(myId)?.[s.hole] != null) {
     myDone = true;
-    myDoneAt = -Infinity;
+    skipPause = null;
     game.forceFinish();
   } else if (!here && !myDone) {
     // Eigener Ball: dort weiter, wo er vor dem Neuladen lag
@@ -1656,7 +1670,7 @@ function beginHole(i: number) {
   $('build').hidden = true;
   holeIndex = i;
   myDone = isWatching();
-  myDoneAt = -Infinity;
+  skipPause = null;
   myStrokes = 0;
   advancing = false;
   holeStartedAt = performance.now();
@@ -1698,7 +1712,6 @@ function beginHole(i: number) {
 function holeDone(strokes: number, how: 'cup' | 'max' | 'time' = 'cup') {
   if (myDone) return;
   myDone = true;
-  myDoneAt = performance.now();
   const par = COURSE[holeIndex].par;
   if (how !== 'cup') gaveUp.add(holeIndex);
   setScore(myId, holeIndex, strokes);
@@ -1718,6 +1731,7 @@ function holeDone(strokes: number, how: 'cup' | 'max' | 'time' = 'cup') {
     room?.sendShot({ id: myId, hole: holeIndex, shot: best });
   }
   toast(how === 'time' ? 'Zeit abgelaufen' : how === 'max' ? 'Zu viele Schläge' : strokes === 1 ? 'Hole in One!' : isRecord ? 'Neuer Rekord!' : scoreName(strokes - par));
+  const pause = how === 'cup' ? CUP_LAP * 1000 : DONE_PAUSE;
   if (!isMulti()) {
     const round = ++attempt;
     const next = () => {
@@ -1729,20 +1743,21 @@ function holeDone(strokes: number, how: 'cup' | 'max' | 'time' = 'cup') {
         finish();
       }
     };
-    later(() => {
+    afterHole(() => {
       if (!inGame || attempt !== round) return;
       // Testfahrt aus dem Editor: ohne Wiederholung direkt zurück
       if (testing || !showReplay(myId, next)) next();
-    }, 1800);
+    }, pause);
     return;
   }
   // Multiplayer: warten, bis alle fertig sind, solange anderen zuschauen
-  setTimeout(() => {
-    if (!inGame || !myDone) return;
+  const index = holeIndex;
+  afterHole(() => {
+    if (!inGame || !myDone || holeIndex !== index) return;
     const next = stillPlaying()[0];
     if (next) setSpectate(next.id);
     updateWaiting();
-  }, CUP_PAUSE + 20);
+  }, pause);
 }
 
 /** Wer hat das aktuelle Loch noch nicht beendet? */
@@ -1751,7 +1766,7 @@ function stillPlaying() {
 }
 
 function updateWaiting() {
-  if (!inGame || !myDone || !isMulti() || performance.now() - myDoneAt < CUP_PAUSE) return;
+  if (!inGame || !myDone || !isMulti() || skipPause) return;
   const left = stillPlaying();
   const info = $('wait-info');
   info.hidden = left.length === 0;
@@ -1804,6 +1819,7 @@ setInterval(() => {
           finish();
         }
       };
+      // wer als Letzter einlocht, sieht die Runde um die Fahne auch ganz
       setTimeout(() => {
         if (!inGame || !room || holeIndex !== hole) return;
         // Erst die Wiederholung des besten Schlags für alle, dann weiter
@@ -1812,7 +1828,7 @@ setInterval(() => {
         room.sendReplay(hole, bestId);
         showReplay(bestId);
         setTimeout(next, replayLength(holeShots.get(bestId)!) * 1000 + 600);
-      }, 2000);
+      }, allDone ? CUP_LAP * 1000 : 2000);
     }
   }
 }, 250);
@@ -1991,7 +2007,7 @@ function showReplay(id: string, onDone?: () => void): boolean {
     const fn = replayDone;
     replayDone = null;
     fn?.();
-  }, { trail: p.trail, cup: p.cup, tone: p.tone });
+  }, { trail: p.trail, cup: p.cup, club: p.club, tone: p.tone });
   return true;
 }
 
@@ -2001,10 +2017,13 @@ function endReplay() {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (keyOf(e) === ' ' && game.replaying && !paused) {
-    e.preventDefault();
-    game.stopReplay();
-  }
+  if (keyOf(e) !== ' ' || paused || !(game.replaying || skipPause)) return;
+  e.preventDefault();
+  if (game.replaying) game.stopReplay();
+  else skipPause?.();
+});
+$('stage').addEventListener('pointerdown', (e) => {
+  if (e.button === 0 && !paused) skipPause?.();
 });
 
 // ---------- Ehrungen ----------
@@ -2172,6 +2191,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (keyOf(e) === 'v' && inGame && !paused && game.situation === 'aim') tips.learn('peek');
+  if (keyOf(e) === 'g' && inGame && !paused && game.situation === 'aim') tips.learn('read');
   if (keyOf(e) === 'tab' && inGame && !paused) {
     e.preventDefault();
     tips.learn('board');
