@@ -1,6 +1,7 @@
 // Datenformat für Bahnen. Alles hier ist reine Beschreibung, gebaut wird in game.ts.
 // Einheiten ≈ Meter, y zeigt nach oben.
 
+import type { Punch } from '../glove';
 import type { Object3D } from 'three';
 
 export type Vec3 = [number, number, number];
@@ -82,9 +83,10 @@ export interface ZonePiece {
    * launch = schleudert nach oben, launchpad = schießt schräg nach oben in Pfeilrichtung,
    * magnet = zieht zur Mitte, wind = wie ein leichter Booster in Pfeilrichtung (auch in der Luft),
    * turn = Drehscheibe (strength in rad/s), pipe = Rohr (path), fakebox = Falle, die wie eine Kiste aussieht,
-   * hammer = Riesenhammer (strength = Phase im Takt)
+   * hammer = Riesenhammer (strength = Phase im Takt), glove = Boxhandschuh (punch), spray = Rasensprenger (strength = Phase),
+   * fakehole = Falsches Loch
    */
-  effect: 'surface' | 'boost' | 'launch' | 'launchpad' | 'magnet' | 'wind' | 'mine' | 'beer' | 'conveyor' | 'banana' | 'turn' | 'pipe' | 'fakebox' | 'hammer';
+  effect: 'surface' | 'boost' | 'launch' | 'launchpad' | 'magnet' | 'wind' | 'mine' | 'beer' | 'conveyor' | 'banana' | 'turn' | 'pipe' | 'fakebox' | 'hammer' | 'glove' | 'spray' | 'fakehole';
   surface?: SurfaceId;
   pos: Vec3;
   /** Flächennormale (für schräge Untergründe) */
@@ -102,6 +104,8 @@ export interface ZonePiece {
   tag?: string;
   /** Rohr: Weg des Balls von dieser Öffnung bis zum Ausgang */
   path?: Vec3[];
+  /** Boxhandschuh: gemeinsamer Zustand von Modell und Regel */
+  punch?: Punch;
   visual?: null;
 }
 
@@ -249,6 +253,9 @@ export type ItemType =
   | 'pipe'
   | 'fogger'
   | 'fakebox'
+  | 'fakehole'
+  | 'glove'
+  | 'sprinkler'
   /** Bananenschale aus dem Power-Up (wird nicht in der Bau-Phase angeboten) */
   | 'banana';
 

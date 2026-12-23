@@ -13,7 +13,7 @@ const W = 300, H = 180;
 const cache = new Map<string, string>();
 
 /** Bildausschnitt: [Radius, Höhe der Mitte] für Gegenstände, deren Wirkungsbereich viel größer ist als sie selbst */
-const FRAME: Partial<Record<ItemType, [number, number]>> = { bomb: [0.75, 0.5], magnet: [1, 0.6], fan: [3.3, 2.3], fogger: [2.1, 0.5], mine: [0.75, 0.3], wrecker: [6, 4.5], hammer: [2.7, 1.1] };
+const FRAME: Partial<Record<ItemType, [number, number]>> = { bomb: [0.75, 0.5], magnet: [1, 0.6], fan: [3.3, 2.3], fogger: [2.1, 0.5], mine: [0.75, 0.3], wrecker: [6, 4.5], hammer: [2.7, 1.1], glove: [1.35, 0.35], sprinkler: [1.15, 0.35] };
 
 /** Eis, Sand & Co.: ein kurzes Stück Strecke mit dem Belag */
 function patchModel(type: ItemType) {
@@ -63,7 +63,12 @@ export function itemModel(mats: SurfaceMaterials, type: ItemType): ItemModel {
   else {
     const built = buildPieces(previewPieces(type), mats);
     model = built.group;
-    tick = (t) => updateMovers(built.movers, t);
+    // Der Boxhandschuh wartet sonst auf einen Ball: hier schlägt er von selbst zu
+    const punch = built.zones.find((z) => z.punch)?.punch;
+    tick = (t) => {
+      updateMovers(built.movers, t);
+      if (punch) punch.at = Math.floor(t / 2.4) * 2.4;
+    };
   }
   const move = (t: number) => {
     tick(t);

@@ -151,6 +151,7 @@ input::placeholder { color: rgba(255, 255, 255, 0.35); }
 body.charging .power, body.charging #power-num { opacity: 1; }
 #power-num { position: absolute; bottom: 54px; left: calc(50% + min(30%, 160px) + 12px); min-width: 3.4em; opacity: 0; transition: opacity 0.15s; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 1.15rem; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75); }
 #power-fill { height: 100%; width: 0; background: linear-gradient(90deg, #6cc788, #e3c47e, #d2433f); }
+#power-fill.blind { background: repeating-linear-gradient(45deg, #8b9690 0 10px, #6d7872 10px 20px); }
 #power-mark { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); }
 #board { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); background: var(--panel); backdrop-filter: blur(12px); border-radius: 14px; padding: 12px; }
 table { border-collapse: collapse; width: 100%; font-size: 0.95rem; font-weight: 700; }
@@ -277,8 +278,8 @@ body.building #tip { bottom: auto; top: 68px; }
 .coin { position: relative; flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 35% 28%, #fff, #f3eee2 70%); border: 3px solid #d8ad5a; }
 .coin svg { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .coin .f { fill: currentColor; }
-.good .coin { color: #1d6b44; }
-.anti .coin { color: #c23a36; }
+.good .coin, .coin.good { color: #1d6b44; }
+.anti .coin, .coin.anti { color: #c23a36; }
 .coin b { position: absolute; right: -6px; bottom: -5px; min-width: 21px; height: 21px; padding: 0 5px; border-radius: 11px; display: grid; place-items: center; background: #c23a36; color: #fff; font-size: 0.8rem; line-height: 1; }
 /* Der Name klappt nach ein paar Sekunden ein, die Münze bleibt */
 .effect-text { overflow: hidden; white-space: nowrap; max-width: 200px; animation: effect-name 0.4s ease-in 4s forwards; }

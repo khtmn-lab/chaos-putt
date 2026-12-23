@@ -7,6 +7,7 @@ import type { BoxPiece, HoleDef, MoundPiece, MoverPiece, Piece, SurfaceId, Track
 import { bumperModel, fuse, spinnerArm, spinnerBase } from './models';
 import { MAP } from './theme';
 import { lit } from '../gfx/glow';
+import type { Punch } from '../glove';
 import { design } from './designs';
 import { decorate, flagMaterial, flushDecor, floorMaterial, railsAlong, wallMaterials } from './trim';
 
@@ -45,6 +46,7 @@ export interface Zone {
   tag?: string;
   /** Rohr: Weg des Balls bis zum Ausgang */
   path?: THREE.Vector3[];
+  punch?: Punch;
 }
 
 export const CUP_R = 0.2;
@@ -423,22 +425,13 @@ function buildCupFloor(p: BoxPiece, def: HoleDef, out: BuiltHole, addBody: (b: C
 const GOLD = 0xf2c14e;
 const goldCloth = new THREE.MeshLambertMaterial({ color: GOLD, emissive: GOLD, emissiveIntensity: 0.35, side: THREE.DoubleSide });
 
-function buildFlag(def: HoleDef, out: BuiltHole, realCup: boolean) {
-  const [cx, cy, cz] = def.cup;
-  if (!realCup) {
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(CUP_R, 32), new THREE.MeshBasicMaterial({ color: 0x111111 }));
-    disc.rotation.x = -Math.PI / 2;
-    disc.position.set(cx, cy + 0.003, cz);
-    out.group.add(disc);
-  }
+/** Fahne mit Stange, Ursprung = Fuß der Stange */
+export function flagModel(poleH: number, final = false): THREE.Group {
   // Fahnenstange mit Streifen, goldener Knauf, wehende Fahne
   const flagGroup = new THREE.Group();
-  const poleH = 1.7;
-  // Drehpunkt unten im Loch, damit die Stange bei einem Treffer wackeln kann
-  flagGroup.position.set(cx, cy - CUP_DEPTH, cz);
   const stripes = 8;
   for (let i = 0; i < stripes; i++) {
-    const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, poleH / stripes, 10), lambert(def.final ? GOLD : design().pole[i % 2]));
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, poleH / stripes, 10), lambert(final ? GOLD : design().pole[i % 2]));
     seg.position.set(0, (i + 0.5) * (poleH / stripes), 0);
     seg.castShadow = true;
     flagGroup.add(seg);
@@ -449,7 +442,7 @@ function buildFlag(def: HoleDef, out: BuiltHole, realCup: boolean) {
   const W = 0.5, H = 0.32;
   const clothGeo = new THREE.PlaneGeometry(W, H, 14, 6).translate(W / 2, 0, 0);
   const base = clothGeo.attributes.position.array.slice() as Float32Array;
-  const cloth = new THREE.Mesh(clothGeo, def.final ? goldCloth : flagMaterial());
+  const cloth = new THREE.Mesh(clothGeo, final ? goldCloth : flagMaterial());
   cloth.position.set(0.015, poleH - H / 2 - 0.02, 0);
   cloth.castShadow = true;
   flagGroup.add(cloth);
@@ -482,7 +475,21 @@ function buildFlag(def: HoleDef, out: BuiltHole, realCup: boolean) {
     pos.needsUpdate = true;
     clothGeo.computeVertexNormals();
   };
-  out.group.add(flagGroup);
+  return flagGroup;
+}
+
+function buildFlag(def: HoleDef, out: BuiltHole, realCup: boolean) {
+  const [cx, cy, cz] = def.cup;
+  if (!realCup) {
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(CUP_R, 32), new THREE.MeshBasicMaterial({ color: 0x111111 }));
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.set(cx, cy + 0.003, cz);
+    out.group.add(disc);
+  }
+  // Drehpunkt unten im Loch, damit die Stange bei einem Treffer wackeln kann
+  const flag = flagModel(1.7, def.final);
+  flag.position.set(cx, cy - CUP_DEPTH, cz);
+  out.group.add(flag);
 }
 
 function buildTrack(piece: TrackPiece, out: BuiltHole, addBody: (b: CANNON.Body, s: SurfaceId) => void) {
@@ -689,6 +696,7 @@ function buildZone(z: ZonePiece, out: BuiltHole) {
     height: z.height ?? [-0.1, 0.5],
     tag: z.tag,
     path: z.path?.map((v) => new THREE.Vector3(...v)),
+    punch: z.punch,
   });
   if (z.visual === null) return;
   const group = new THREE.Group();
