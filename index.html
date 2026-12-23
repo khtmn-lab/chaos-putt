@@ -38,6 +38,10 @@
         <button class="action" data-go="solo">Solo</button>
         <button class="action" data-go="records">Bestenliste</button>
       </nav>
+      <div id="play-friends" class="field" hidden>
+        <span class="field-label">Freunde online</span>
+        <ul class="online-friends"></ul>
+      </div>
       <p id="offline-note" class="note" hidden>Online-Modus ist nicht verfügbar.</p>
     </section>
 
@@ -172,35 +176,62 @@
     </section>
 
     <!-- Lobby erstellen -->
-    <section id="create" class="screen sheet hidden">
+    <section id="create" class="screen sheet wide hidden">
       <div class="sheet-head">
         <button class="back" data-go="play" aria-label="Zurück">&larr;</button>
-        <h2>Lobby erstellen</h2>
+        <h2 id="create-title">Lobby erstellen</h2>
       </div>
-      <div class="field">
-        <span class="field-label">Name der Lobby</span>
-        <input id="lobby-name" maxlength="24" autocomplete="off" />
-      </div>
-      <div class="field">
-        <span class="field-label">Modus</span>
-        <div class="segmented stacked" id="mode"></div>
-        <select id="mode-campaign" class="mode-select" hidden aria-label="Kampagne"></select>
-        <select id="mode-custom" class="mode-select" hidden aria-label="Eigene Strecke"></select>
-      </div>
-      <div class="field">
-        <span class="field-label">Sichtbarkeit</span>
-        <div class="segmented compact" id="visibility">
-          <button data-value="public" class="active">Öffentlich</button>
-          <button data-value="private">Privat</button>
+      <div class="form-cols">
+        <div>
+          <div class="field">
+            <span class="field-label">Name der Lobby</span>
+            <input id="lobby-name" maxlength="24" autocomplete="off" />
+          </div>
+          <div class="field">
+            <span class="field-label">Sichtbarkeit</span>
+            <div class="segmented compact" id="visibility">
+              <button data-value="public" class="active">Öffentlich</button>
+              <button data-value="private">Privat</button>
+            </div>
+          </div>
+          <div class="field">
+            <span class="field-label">Spieler</span>
+            <div class="segmented compact" id="max-players">
+              <button data-value="2">2</button>
+              <button data-value="4">4</button>
+              <button data-value="6">6</button>
+              <button data-value="8" class="active">8</button>
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="field">
-        <span class="field-label">Spieler</span>
-        <div class="segmented compact" id="max-players">
-          <button data-value="2">2</button>
-          <button data-value="4">4</button>
-          <button data-value="6">6</button>
-          <button data-value="8" class="active">8</button>
+        <div>
+          <div class="field">
+            <span class="field-label">Modus</span>
+            <div class="segmented stacked" id="mode"></div>
+            <select id="mode-campaign" class="mode-select" hidden aria-label="Kampagne"></select>
+            <select id="mode-custom" class="mode-select" hidden aria-label="Eigene Strecke"></select>
+          </div>
+          <div class="field limits">
+            <label class="field-label" for="limit-time">Zeit pro Loch</label>
+            <select id="limit-time" class="mode-select">
+              <option value="">Normal</option>
+              <option value="60">1 min</option>
+              <option value="120">2 min</option>
+              <option value="180">3 min</option>
+              <option value="300">5 min</option>
+              <option value="600">10 min</option>
+            </select>
+            <label class="field-label" for="limit-strokes">Schläge pro Loch</label>
+            <select id="limit-strokes" class="mode-select">
+              <option value="">Normal</option>
+              <option value="5">5</option>
+              <option value="8">8</option>
+              <option value="10">10</option>
+              <option value="15">15</option>
+              <option value="20">20</option>
+              <option value="30">30</option>
+            </select>
+          </div>
         </div>
       </div>
       <button id="create-confirm" class="btn btn-primary btn-large">Lobby erstellen</button>
@@ -254,12 +285,21 @@
           <div class="course-info">
             <span class="field-label">Kurs</span>
             <div id="course-summary"></div>
+            <button id="lobby-edit" class="btn">Ändern</button>
+          </div>
+          <div id="lobby-friends" hidden>
+            <span class="field-label">Freunde online</span>
+            <ul class="online-friends"></ul>
           </div>
         </aside>
       </div>
       <div class="lobby-foot">
         <p id="lobby-hint" class="note"></p>
-        <button id="start" class="btn btn-primary btn-large">Spiel starten</button>
+        <div class="lobby-actions">
+          <button id="practice" class="btn btn-large">Übungsgrün</button>
+          <button id="ready" class="btn btn-large" aria-pressed="false">Bereit</button>
+          <button id="start" class="btn btn-primary btn-large">Spiel starten</button>
+        </div>
       </div>
     </section>
 
@@ -305,6 +345,12 @@
         <button id="spec-next" class="spec-arrow" aria-label="Nächster Spieler">&rsaquo;</button>
       </div>
       <div id="board" class="hidden"></div>
+      <div id="practice-bar" hidden>
+        <span id="practice-count"></span>
+        <button id="practice-ready" class="btn" aria-pressed="false">Bereit</button>
+        <button id="practice-back" class="btn">Lobby</button>
+        <button id="practice-start" class="btn btn-primary">Spiel starten</button>
+      </div>
       <div class="power"><div id="power-fill"></div></div>
       <div id="tip" hidden></div>
     </section>
@@ -376,6 +422,7 @@
       </div>
     </section>
 
+    <div id="links" aria-live="polite"></div>
     <div id="toast"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

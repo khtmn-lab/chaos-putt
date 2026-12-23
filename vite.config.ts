@@ -27,7 +27,18 @@ function csp(supabaseUrl: string | undefined): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => ({
+/** Fassung des Builds: steckt im Spiel und in version.json, damit offene Tabs ein Update bemerken */
+const BUILD = Date.now();
+const version: Plugin = {
+  name: 'version',
+  apply: 'build',
+  generateBundle() {
+    this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: BUILD }) });
+  },
+};
+
+export default defineConfig(({ mode, command }) => ({
   base: './',
-  plugins: [csp(loadEnv(mode, process.cwd(), 'VITE_').VITE_SUPABASE_URL)],
+  define: { __BUILD__: command === 'build' ? BUILD : 0 },
+  plugins: [version, csp(loadEnv(mode, process.cwd(), 'VITE_').VITE_SUPABASE_URL)],
 }));

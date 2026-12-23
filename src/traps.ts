@@ -33,6 +33,11 @@ export class TrapScore {
     this.by.set(victim, caught);
   }
 
+  /** Stand aller Spieler, für den Wiedereinstieg */
+  all(): Record<string, Caught> {
+    return Object.fromEntries(this.by);
+  }
+
   of(victim: string): Caught {
     return this.by.get(victim) ?? {};
   }
