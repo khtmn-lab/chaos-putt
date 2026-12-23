@@ -36,53 +36,6 @@ export class AimArrow {
   }
 }
 
-/** Blasser Strich: dorthin ging der letzte Schlag, so lang wie der Pfeil bei dieser Kraft */
-export class LastAim {
-  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-  private last: { yaw: number; power: number } | null = null;
-  private basis = new THREE.Matrix4();
-
-  constructor() {
-    const dashes = 9;
-    const pos: number[] = [];
-    for (let i = 0; i < dashes; i++) {
-      const a = -i / dashes, b = -(i + 0.6) / dashes, w = 0.011;
-      pos.push(-w, 0, a, w, 0, a, w, 0, b, -w, 0, a, w, 0, b, -w, 0, b);
-    }
-    const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    this.mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
-    this.mesh.renderOrder = 3;
-    this.mesh.visible = false;
-  }
-
-  set(yaw: number, power: number) {
-    this.last = { yaw, power };
-  }
-
-  clear() {
-    this.last = null;
-    this.mesh.visible = false;
-  }
-
-  /** foot = Berührpunkt des Balls am Boden, n = Bodennormale */
-  show(foot: THREE.Vector3, n: THREE.Vector3) {
-    if (!this.last) return this.hide();
-    const { yaw, power } = this.last;
-    const dir = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-    if (n.y > 0.3) dir.y = -(dir.x * n.x + dir.z * n.z) / n.y;
-    const back = dir.normalize().clone().negate();
-    const right = new THREE.Vector3().crossVectors(n, back).normalize();
-    this.mesh.quaternion.setFromRotationMatrix(this.basis.makeBasis(right, new THREE.Vector3().crossVectors(back, right), back));
-    this.mesh.position.copy(foot).addScaledVector(dir, 0.14).addScaledVector(n, 0.008);
-    this.mesh.scale.set(1, 1, 0.5 + power * 2.2);
-    this.mesh.visible = true;
-  }
-
-  hide() {
-    this.mesh.visible = false;
-  }
-}
-
 /** Dauer des Durchschwungs in Sekunden */
 const SWING = 0.32;
 

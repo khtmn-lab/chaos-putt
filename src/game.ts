@@ -41,7 +41,7 @@ import { groundSpray, type SprayKind, wallSpray } from './spray';
 import { Post } from './gfx/post';
 import { teeSign, type TeeLabel } from './scenery/teesign';
 import { keyOf } from './keys';
-import { AimArrow, Club, LandingRing, LastAim } from './aiming';
+import { AimArrow, Club, LandingRing } from './aiming';
 import { BallDirt, RollMarks, WetTrail } from './marks';
 import { RimRide, tryRim } from './rim';
 import { Shake } from './shake';
@@ -410,7 +410,6 @@ export class Game {
   private landing = new LandingRing();
   private marks = new RollMarks();
   private dirt = new BallDirt(BALL_R);
-  private lastAim = new LastAim();
   private wet = new WetTrail();
   /** Ball kreist gerade am Lochrand; höchstens einmal pro Schlag */
   private rim: RimRide | null = null;
@@ -572,7 +571,7 @@ export class Game {
     this.scene.add(this.ballMesh);
 
     this.ballMesh.add(this.dirt.mesh, this.shield.bubble);
-    this.scene.add(this.aimArrow.mesh, this.club.group, this.ghostArrow.mesh, this.ghostClub.group, this.landing.mesh, this.marks.mesh, this.lastAim.mesh, this.wet.marks.mesh);
+    this.scene.add(this.aimArrow.mesh, this.club.group, this.ghostArrow.mesh, this.ghostClub.group, this.landing.mesh, this.marks.mesh, this.wet.marks.mesh);
     // Farbige Punkte für die Ansicht von oben, dort sind die Bälle selbst zu klein
     this.dots = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 16, sizeAttenuation: false, vertexColors: true, map: dotTexture(), transparent: true, depthTest: false, fog: false }));
     this.dots.frustumCulled = false;
@@ -1177,8 +1176,6 @@ export class Game {
     // Neue Landschaft = neues Design: aufgestellte Gegenstände darin neu bauen (unten, sobald die Strecke steht)
     const rebuild = setDesign((this.edit ? this.editLook : this.look).theme.id) ? [...this.placed.values()].map((p) => p.item) : [];
     if (rebuild.length) this.clearItems();
-    // beim Üben desselben Lochs bleibt der letzte Schlag sichtbar
-    if (this.hole !== def) this.lastAim.clear();
     this.hole = def;
     for (const b of this.holeBodies) this.world.removeBody(b);
     this.holeBodies = [];
@@ -1248,7 +1245,6 @@ export class Game {
     this.dirt.clear();
     this.groundNormal.set(0, 1, 0);
     this.wet.clear();
-    this.lastAim.hide();
     this.shake.reset();
     this.peek = 0;
     this.low = 0;
@@ -1794,7 +1790,6 @@ export class Game {
 
   private shoot(power: number) {
     this.lastPower = power;
-    if (!sfx.silent) this.lastAim.set(this.aimYaw, power);
     this.rimUsed = false;
     this.club.hit();
     this.ev.onAim?.(this.aimYaw, -1);
@@ -3174,15 +3169,11 @@ export class Game {
   }
 
   private updateArrow(p: CANNON.Vec3) {
-    if (!this.canShoot()) {
-      this.lastAim.hide();
-      return this.aimArrow.hide();
-    }
+    if (!this.canShoot()) return this.aimArrow.hide();
     const at = new THREE.Vector3(p.x, p.y, p.z);
     const yaw = this.aimYaw + this.aimWobble;
     const n = this.groundNormal;
     this.aimArrow.show(at, yaw, this.power, new THREE.Vector3(n.x, n.y, n.z));
-    this.lastAim.show(this.ballFoot(), new THREE.Vector3(n.x, n.y, n.z));
     this.club.setStyle(this.styleOf(null).club);
     if (this.drag === 'charge') this.club.aim(at, yaw, this.power);
     this.sendAim(yaw);
