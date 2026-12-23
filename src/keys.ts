@@ -21,6 +21,7 @@ export const BINDINGS: Binding[] = [
   { key: 'c', label: 'Freecam' },
   { key: 'f', label: 'Bananenschale, Handbremse' },
   { key: 'tab', label: 'Punkte' },
+  { key: 'm', label: 'Stumm' },
   { key: ' ', label: 'Wiederholung überspringen' },
 ];
 
