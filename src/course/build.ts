@@ -39,6 +39,7 @@ export interface Zone {
   halfW: number;
   halfD: number;
   strength?: number;
+  gain: number;
   height: [number, number];
   tag?: string;
 }
@@ -619,6 +620,7 @@ function buildZone(z: ZonePiece, out: BuiltHole) {
     halfW: z.size[0] / 2,
     halfD: z.size[1] / 2,
     strength: z.strength,
+    gain: z.gain ?? 1,
     height: z.height ?? [-0.1, 0.5],
     tag: z.tag,
   });

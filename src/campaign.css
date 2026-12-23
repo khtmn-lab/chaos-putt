@@ -3,7 +3,7 @@
 .campaign-card { position: relative; }
 .campaign-play {
   width: 100%; height: 164px; padding: 12px 14px; border-radius: var(--radius); border: 2px solid rgba(255, 255, 255, 0.35);
-  display: flex; flex-direction: column; align-items: flex-start; text-align: left; overflow: hidden;
+  position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: flex-start; text-align: left; overflow: hidden;
   background:
     radial-gradient(90% 60% at 25% 118%, var(--near) 0 99%, transparent 100%),
     radial-gradient(80% 66% at 90% 116%, var(--near) 0 99%, transparent 100%),
@@ -57,3 +57,4 @@
 .reward-ball:hover { background: var(--chip); }
 .reward-ball img { width: 44px; height: 44px; }
 .reward-ball.active { border-color: var(--accent); }
+.campaign-image { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; }

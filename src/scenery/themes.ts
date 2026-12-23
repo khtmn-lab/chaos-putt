@@ -260,3 +260,6 @@ export function campaignScenery(themeId: string, index: number): SceneryPick {
 }
 
 export const EDITOR_SCENERY: SceneryPick = { theme: THEMES[0], seed: 1, light: true };
+
+/** Schlanke Ansicht einer Landschaft für den Editor; ohne feste Wahl die Sommerwiese */
+export const editorScenery = (themeId: string | undefined): SceneryPick => ({ ...EDITOR_SCENERY, theme: THEMES.find((t) => t.id === themeId) ?? THEMES[0] });

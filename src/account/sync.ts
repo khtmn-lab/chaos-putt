@@ -1,6 +1,7 @@
 // Spielstand zwischen Browser und Account abgleichen. Das Spiel liest und schreibt immer nur localStorage,
 // dadurch läuft ohne Account und ohne Verbindung alles genauso.
 import { supabase } from '../net';
+import { mergeStats, STATS_KEY } from '../stats-data';
 
 /** Woher der lokale Stand kommt: ohne Account gespielt, noch nicht hochgeladen, oder schon abgeglichen */
 export type LocalState = 'guest' | 'dirty' | 'clean';
@@ -43,9 +44,10 @@ const KEYS: Record<string, Merge> = {
   'cp-campaigns': perCourse(mergeCampaign),
   'cp-best': perCourse(mergeBest),
   'cp-found': perCourse(union),
+  [STATS_KEY]: mergeStats,
 };
 /** Einfache Texte: hier gilt der zuletzt gewählte Wert */
-const PREFS = ['cp-skin', 'cp-color'];
+const PREFS = ['cp-skin', 'cp-color', 'cp-own', 'cp-trail', 'cp-cup'];
 
 function readJson(key: string): unknown {
   try {

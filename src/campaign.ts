@@ -5,6 +5,7 @@ import { getCampaign, normalId } from './course/campaign';
 import { ballIcon, foundBalls } from './hidden';
 import { campaignMedal, campaignPar, medalIcon, medalLimit, MEDAL_NAMES } from './medals';
 import { THEMES } from './scenery';
+import { coursePreview } from './previews';
 import { progressChanged } from './account/sync';
 
 const KEY = 'cp-campaigns';
@@ -17,6 +18,9 @@ interface Progress {
   /** Angefangene Solo-Runde: Schläge der schon gespielten Löcher */
   run?: number[];
 }
+
+/** Zuletzt gespielte Kampagne, nur für „Weiterspielen“ in diesem Browser */
+const LAST = 'cp-last-campaign';
 
 const isCount = (v: unknown): v is number => typeof v === 'number' && v > 0 && v < 100;
 
@@ -67,6 +71,23 @@ export function saveCampaignHole(id: string, hole: number, played: number[], sol
   if (solo) p.run = done.length < 9 ? done : undefined;
   all[id] = p;
   saveAll(all);
+  if (solo) {
+    try {
+      localStorage.setItem(LAST, id);
+    } catch {
+      // Speicher voll oder gesperrt: „Weiterspielen“ nimmt dann irgendeine offene Runde
+    }
+  }
+}
+
+/** Angefangene Solo-Runde, zu der „Weiterspielen“ führt: die zuletzt gespielte, sonst irgendeine */
+export function openCampaign(): { course: CourseDef; run: number[] } | null {
+  const last = localStorage.getItem(LAST);
+  const open = [...CAMPAIGNS, ...HARD_CAMPAIGNS].flatMap((course) => {
+    const { run } = campaignProgress(course.id);
+    return run ? [{ course, run }] : [];
+  });
+  return open.find((o) => o.course.id === last) ?? open[0] ?? null;
 }
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -96,8 +117,11 @@ function card(c: CourseDef): string {
   const goal = next ? `<span class="campaign-goal">${medalIcon(next, `${MEDAL_NAMES[next]} ab`)}${medalLimit(c, next)}</span>` : '';
   const dots = c.holes.map((h, i) => `<i class="${p.best[i] == null ? '' : p.best[i]! <= h.par ? 'gold' : 'done'}"></i>`).join('');
   const found = foundBalls(c.id).length;
+  // Farbige Hügel als Ersatz, falls es (noch) kein Bild gibt
+  const image = coursePreview(normalId(c.id));
   return `<li class="campaign-card">
     <button class="campaign-play" data-id="${c.id}" style="${landscape(c)}">
+      ${image ? `<img class="campaign-image" alt="" src="${image}">` : ''}
       <span class="campaign-name">${getCampaign(normalId(c.id))!.name}</span>
       <span class="campaign-row"><span class="campaign-state">${p.run ? `Weiter: Loch ${p.run.length + 1}` : p.total ? `${p.total} / Par ${par}` : `Par ${par}`}</span>${goal}</span>
       <span class="campaign-dots" role="img" aria-label="${p.best.filter((b) => b != null).length} von 9 Löchern gespielt">${dots}</span>

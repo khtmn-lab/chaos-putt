@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isOwn, ownSkin, type OwnId } from './own-ball';
 
 // Ball-Skins: schlichte Muster im Golf-Stil, alle in der Farbe des Spielers.
 // Jeder Skin ist eine Textur (Kugel-Abwicklung 256×128) plus Materialwerte.
@@ -7,7 +8,8 @@ import * as THREE from 'three';
 export type SkinId =
   | 'classic' | 'range' | 'twotone' | 'seam' | 'dots' | 'pearl' | 'metal'
   | 'ladybug' | 'leaves' | 'snow' | 'beach' | 'canyon' | 'blossom' | 'stars' | 'lava' | 'clownfish'
-  | 'silver' | 'gold' | 'champion';
+  | 'silver' | 'gold' | 'champion'
+  | OwnId;
 
 export interface SkinDef {
   id: SkinId;
@@ -410,7 +412,7 @@ export const SKINS: SkinDef[] = [
 export const DEFAULT_SKIN: SkinId = 'classic';
 
 export function getSkin(id: string | undefined | null): SkinDef {
-  return SKINS.find((s) => s.id === id) ?? SKINS[0];
+  return (isOwn(id) ? ownSkin(id) : SKINS.find((s) => s.id === id)) ?? SKINS[0];
 }
 
 /** Dellen eines Golfballs als Bump-Map (für alle Skins gleich) */

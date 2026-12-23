@@ -1,12 +1,17 @@
 // Datenformat für selbst gebaute Strecken (Strecken-Editor) und Umwandlung in normale Bahnen.
 // Eine Bahn besteht aus Kontrollpunkten (daraus wird eine glatte Strecke), Einstellungen pro Abschnitt
 // und Hindernissen. Start ist immer der erste Punkt, das Grün mit Loch hängt automatisch am letzten Punkt.
-import { itemPieces } from '../course/items';
+import { itemPieces, POWER_RANGE, TUNABLE } from '../course/items';
 import { wall, floor } from '../course/builder';
-import type { CourseDef, HoleDef, ItemType, Piece, SurfaceId, TrackPiece, Vec3 } from '../course/types';
+import type { CourseDef, DecoSpot, HoleDef, ItemType, Piece, SurfaceId, TrackPiece, Vec3 } from '../course/types';
+import { THEMES } from '../scenery';
+import { DECO, DECO_SIZE } from '../scenery/deco';
 
 export interface EdSegment {
-  kind: 'flat' | 'pipe';
+  /** gap = Lücke, über die der Ball springen muss (nie der erste Abschnitt, dort ist der Abschlag) */
+  kind: 'flat' | 'pipe' | 'gap';
+  /** Auf Pfosten statt Erdsockel, darunter kann die Bahn durchführen (nur bei flat) */
+  bridge?: boolean;
   walls: boolean;
   surface: SurfaceId;
 }
@@ -16,6 +21,8 @@ export interface EdItem {
   pos: Vec3;
   normal: Vec3;
   yaw: number;
+  /** Tempo oder Stärke, 1 = normal (siehe TUNABLE) */
+  power?: number;
 }
 
 export interface EdHole {
@@ -25,6 +32,7 @@ export interface EdHole {
   points: Vec3[];
   segments: EdSegment[];
   items: EdItem[];
+  deco: DecoSpot[];
 }
 
 export interface CustomCourse {
@@ -37,6 +45,8 @@ export interface CustomCourse {
   party: number;
   /** Überraschungskisten auf der Strecke */
   powerups: boolean;
+  /** Feste Landschaft (id aus scenery/themes.ts), ohne = zufällig */
+  theme?: string;
   holes: EdHole[];
   /** Online-Kopie (Supabase) */
   remoteId?: string;
@@ -47,7 +57,7 @@ export interface CustomCourse {
   updatedAt: number;
 }
 
-export const LIMITS = { holes: 9, points: 60, items: 80, minW: 3, maxW: 8, minY: 0, maxY: 14, xz: 250, minGap: 1.5 };
+export const LIMITS = { holes: 9, points: 100, items: 80, deco: 60, minW: 3, maxW: 8, minY: 0, maxY: 14, xz: 250, minGap: 1.5 };
 
 /** Untergründe, die man im Editor pro Abschnitt wählen kann */
 export const EDITOR_SURFACES: { id: SurfaceId; name: string }[] = [
@@ -96,6 +106,7 @@ export function newHole(n: number): EdHole {
       { kind: 'flat', walls: true, surface: 'grass' },
     ],
     items: [],
+    deco: [],
   };
 }
 
@@ -119,9 +130,11 @@ const num = (v: unknown, min: number, max: number, def: number) => {
   return Math.min(max, Math.max(min, n));
 };
 const str = (v: unknown, max: number, def: string) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : def);
+/** Auf Millimeter: hält geteilte Strecken klein. Beim Ersteller und bei allen anderen gleich, sonst laufen Hindernisse verschieden */
+const mm = (x: number) => Math.round(x * 1000) / 1000;
 const vec = (v: unknown, lim: number, minY = -lim, maxY = lim): Vec3 => {
   const a = Array.isArray(v) ? v : [];
-  return [num(a[0], -lim, lim, 0), num(a[1], minY, maxY, 0), num(a[2], -lim, lim, 0)];
+  return [mm(num(a[0], -lim, lim, 0)), mm(num(a[1], minY, maxY, 0)), mm(num(a[2], -lim, lim, 0))];
 };
 const SURFACE_IDS = EDITOR_SURFACES.map((s) => s.id);
 
@@ -133,7 +146,8 @@ export function sanitizeHole(raw: unknown, n: number): EdHole {
   const segments: EdSegment[] = points.slice(1).map((_, i) => {
     const s = (segsRaw[i] ?? {}) as Record<string, unknown>;
     return {
-      kind: s.kind === 'pipe' ? 'pipe' : 'flat',
+      kind: s.kind === 'pipe' ? 'pipe' : s.kind === 'gap' && i > 0 ? 'gap' : 'flat',
+      ...(s.bridge === true ? { bridge: true } : {}),
       walls: s.walls !== false,
       surface: SURFACE_IDS.includes(s.surface as SurfaceId) ? (s.surface as SurfaceId) : 'grass',
     };
@@ -148,10 +162,23 @@ export function sanitizeHole(raw: unknown, n: number): EdHole {
       return {
         type: it.type as ItemType,
         pos: vec(it.pos, LIMITS.xz + 20, -5, LIMITS.maxY + 5),
-        normal: (len < 0.1 ? [0, 1, 0] : nrm.map((x) => x / len)) as Vec3,
-        yaw: num(it.yaw, -100, 100, 0),
+        normal: (len < 0.1 ? [0, 1, 0] : nrm.map((x) => (Math.abs(len - 1) < 0.003 ? x : mm(x / len)))) as Vec3,
+        yaw: mm(num(it.yaw, -100, 100, 0)),
+        ...(TUNABLE[it.type as ItemType] && it.power !== undefined ? { power: mm(num(it.power, POWER_RANGE.min, POWER_RANGE.max, 1)) } : {}),
       };
     });
+  const deco: DecoSpot[] = (Array.isArray(h.deco) ? h.deco : [])
+    .slice(0, LIMITS.deco)
+    .map((d) => (d ?? {}) as Record<string, unknown>)
+    .filter((d) => typeof d.kind === 'string' && Object.hasOwn(DECO, d.kind))
+    .map((d) => ({
+      kind: d.kind as string,
+      x: mm(num(d.x, -LIMITS.xz - 30, LIMITS.xz + 30, 0)),
+      z: mm(num(d.z, -LIMITS.xz - 30, LIMITS.xz + 30, 0)),
+      yaw: mm(num(d.yaw, -100, 100, 0)),
+      size: mm(num(d.size, DECO_SIZE.min, DECO_SIZE.max, 1)),
+      v: Math.floor(num(d.v, 0, 99, 0)),
+    }));
   return {
     name: str(h.name, 24, `Bahn ${n}`),
     par: Math.round(num(h.par, 1, 9, 3)),
@@ -159,7 +186,13 @@ export function sanitizeHole(raw: unknown, n: number): EdHole {
     points,
     segments,
     items,
+    deco,
   };
+}
+
+/** Nach jeder Änderung im Editor: gespeicherte Form herstellen (gerundet, Lücke nie am Abschlag) */
+export function tidyHole(h: EdHole, n: number) {
+  Object.assign(h, sanitizeHole(h, n));
 }
 
 export function sanitizeCourse(raw: unknown): CustomCourse {
@@ -173,6 +206,7 @@ export function sanitizeCourse(raw: unknown): CustomCourse {
     author: str(c.author, 16, 'Unbekannt'),
     party: [0, 3, 5, 9].includes(c.party as number) ? (c.party as number) : 0,
     powerups: c.powerups === true,
+    theme: THEMES.find((t) => t.id === c.theme)?.id,
     holes,
     remoteId: typeof c.remoteId === 'string' ? c.remoteId : undefined,
     editKey: typeof c.editKey === 'string' ? c.editKey : undefined,
@@ -183,7 +217,7 @@ export function sanitizeCourse(raw: unknown): CustomCourse {
 
 /** Nur der Teil, der online geteilt wird (ohne Schlüssel und lokale Kennungen) */
 export function shareData(c: CustomCourse) {
-  return { v: 1, name: c.name, author: c.author, party: c.party, powerups: c.powerups, holes: c.holes };
+  return { v: 1, name: c.name, author: c.author, party: c.party, powerups: c.powerups, theme: c.theme, holes: c.holes };
 }
 
 // ---------- Umwandeln in eine spielbare Bahn ----------
@@ -214,7 +248,16 @@ export function trackPiece(h: EdHole): TrackPiece {
     width: h.width,
     wallHeight: WALL_H,
     points: [...h.points.map((p) => [...p] as Vec3), g.entry],
-    segments: [...h.segments.map((s) => ({ kind: s.kind, walls: s.walls, surface: s.surface === 'grass' ? undefined : s.surface })), { kind: 'flat', walls: lastSeg.kind === 'pipe' ? true : lastSeg.walls }],
+    segments: [
+      ...h.segments.map((s) => ({
+        kind: s.kind === 'pipe' ? ('pipe' as const) : ('flat' as const),
+        walls: s.walls,
+        surface: s.surface === 'grass' ? undefined : s.surface,
+        gap: s.kind === 'gap',
+        bridge: s.kind === 'flat' && !!s.bridge,
+      })),
+      { kind: 'flat', walls: lastSeg.kind === 'flat' ? lastSeg.walls : true },
+    ],
   };
 }
 
@@ -272,6 +315,7 @@ export function holeToDef(h: EdHole, index: number, powerups: boolean): HoleDef 
     timeLimit: Math.round(Math.min(300, Math.max(120, 60 + len * 2))),
     maxStrokes: len > 80 ? 15 : 10,
     powerups,
+    deco: h.deco,
   };
 }
 
@@ -284,6 +328,7 @@ export function courseToDef(c: CustomCourse): CourseDef {
     description: `Eigene Strecke von ${c.author}`,
     holes: c.holes.map((h, i) => holeToDef(h, i, c.powerups)),
     party: c.party > 0 ? { rounds: c.party } : undefined,
+    theme: c.theme,
     custom: true,
   };
 }

@@ -3,7 +3,7 @@ import { HiddenBall } from './hidden';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
 import type { HoleDef, SurfaceId } from './course';
-import { buildHole, buildPieces, CUP_DEPTH, CUP_R, updateMovers, type BuiltHole, type BuiltTrack, type Mover, type SurfaceMaterials, type Zone } from './course/build';
+import { buildHole, buildPieces, CUP_DEPTH, CUP_R, GROUND_Y, updateMovers, type BuiltHole, type BuiltTrack, type Mover, type SurfaceMaterials, type Zone } from './course/build';
 import { ANYWHERE_ITEMS, isTerrain, itemPieces, KEEP_FREE, previewPieces, TERRAIN_ITEMS, TERRAIN_LENGTH } from './course/items';
 import { Effects } from './effects';
 import { sfx } from './sound';
@@ -19,9 +19,12 @@ import { SURFACES, type Surface } from './course/surfaces';
 import { longRoute, type Route } from './course/route';
 import { NameTags } from './nametags';
 import { SlowMo } from './slowmo';
+import { keyOf } from './keys';
 import { AimArrow, Club, LandingRing } from './aiming';
 import { BallDirt, RollMarks } from './marks';
 import { freePath, liftAboveGround, overview } from './camera';
+import { Podium, type PodiumPlayer } from './podium';
+import { emitTrail, playCupEffect, trailSpeed, type BallStyle } from './ball-effects';
 
 const BALL_R = 0.09;
 /** Gemeinsame Uhr für bewegte Hindernisse: gleiche Stellung auf allen Geräten */
@@ -80,6 +83,8 @@ export interface GameEvents {
   onTrap?: (item: PlacedItem) => void;
   /** Zeitlupe am Loch beginnt oder endet */
   onSlowmo?: (on: boolean) => void;
+  /** Eigener Schlag ist zu Ende (Ball liegt, ist drin oder im Aus) */
+  onShotEnd?: (shot: ShotRecord) => void;
 }
 
 export type StatKey = 'oob' | 'wall' | 'bumpGiven' | 'bumpTaken' | 'powerup' | 'antiup' | 'mine' | 'beer' | 'mover' | 'tank' | 'trap' | 'air' | 'distance' | 'longest';
@@ -190,10 +195,16 @@ export class Game {
   /** Bauwerke, die durchsichtig werden, wenn sie den Ball verdecken */
   private fades: ((ball: THREE.Vector3, camera: THREE.Vector3, dt: number) => void)[] = [];
   private trailAt = 0;
+  private podium: Podium | null = null;
+  private ghostTrailAt = 0;
+  /** Schweif und Einloch-Effekt eines Spielers, null = eigener Ball */
+  styleOf: (id: string | null) => BallStyle = () => ({});
   /** Freie Kamera (Taste C): Blickpunkt frei bewegen, Schlagen solange aus */
   private freecam: THREE.Vector3 | null = null;
   private backdrop = new Backdrop();
   private look: SceneryPick = pickScenery(1, 0);
+  /** Landschaft im Strecken-Editor (vor editLoad setzen) */
+  editLook: SceneryPick = EDITOR_SCENERY;
   private scenery: { key: string; def: HoleDef; built: Scenery } | null = null;
   private hemi = new THREE.HemisphereLight();
   private terrain: THREE.Object3D | null = null;
@@ -245,6 +256,7 @@ export class Game {
     speed: number;
     dir: THREE.Vector3;
     color: THREE.Color;
+    style: BallStyle;
     cupDone: boolean;
     saved: { yaw: number; pitch: number; camDist: number; spectate: string | null };
     onDone: () => void;
@@ -625,11 +637,84 @@ export class Game {
     this.sinkAnim = 1;
   }
 
+  // Prüf-Ball: Probeschläge mit der echten Physik, ohne Ton, Effekte und Ereignisse (Suche in editor/solver.ts)
+  private quietFx = new Effects();
+  private quietMarks = new RollMarks();
+  private quiet<T>(fn: () => T): T {
+    const { ev, fx, marks, yaw, aimYaw, lastPower } = this;
+    const none = () => {};
+    this.ev = { onStroke: none, onSunk: none, onPower: none, onBallMove: none };
+    this.fx = this.quietFx;
+    this.marks = this.quietMarks;
+    sfx.silent = true;
+    try {
+      return fn();
+    } finally {
+      sfx.silent = false;
+      Object.assign(this, { ev, fx, marks, yaw, aimYaw, lastPower });
+      this.ballMesh.visible = false;
+      this.aimArrow.hide();
+      this.club.hide();
+    }
+  }
+
+  /** Probeschlag vorbereiten, danach probeRun aufrufen, bis er fertig ist */
+  probeShot(from: Vec3, yaw: number, power: number) {
+    this.quiet(() => {
+      this.quietFx.clear();
+      this.usedTags.clear();
+      this.mirror = 0;
+      this.sunk = this.inCup = false;
+      this.strokes = 0;
+      this.placeBall(new CANNON.Vec3(...from));
+      this.aimYaw = yaw;
+      this.shoot(power);
+    });
+  }
+
+  /** Einen Takt des Probeschlags rechnen. out = im Aus oder auf eine Mine gerollt */
+  probeStep(t: number): 'rolling' | 'rest' | 'sunk' | 'out' {
+    return this.quiet(() => {
+      this.step(t);
+      if (this.inCup) return 'sunk';
+      if (this.strokes > 1 || this.usedTags.size) return 'out';
+      return this.moving ? 'rolling' : 'rest';
+    });
+  }
+
+  get probeBall(): Vec3 {
+    const p = this.ball.position;
+    return [p.x, p.y, p.z];
+  }
+
+  /** Ball nach dem Prüfen wieder aus dem Weg räumen */
+  probeEnd() {
+    this.shot = this.bestShot = null;
+    this.moving = false;
+    this.sunk = true;
+    this.ball.position.set(0, -50, 0);
+    this.ball.velocity.setZero();
+  }
+
   /** Kamera auf einen Punkt richten (Editor) */
   focus(p: Vec3, dist?: number, yaw?: number) {
     this.buildTarget.set(...p);
     if (dist !== undefined) this.camDist = dist;
     if (yaw !== undefined) this.yaw = yaw;
+  }
+
+  /** Gelände neben der Bahn (Deko setzen) */
+  get ground(): THREE.Object3D | null {
+    return this.terrain;
+  }
+
+  groundHeight(x: number, z: number): number {
+    return this.scenery?.built.heightAt(x, z) ?? GROUND_Y;
+  }
+
+  /** Abstand eines Punkts zum Rand der Bahn in Metern (negativ = auf der Bahn) */
+  clearance(x: number, z: number): number {
+    return this.scenery?.built.clearance(x, z) ?? 0;
   }
 
   get focusPoint(): Vec3 {
@@ -814,8 +899,40 @@ export class Game {
     this.ball.position.set(0, -50, 0);
   }
 
+  /** Siegerehrung über dem letzten Loch zeigen; endet mit der nächsten Bahn */
+  showPodium(players: PodiumPlayer[]) {
+    this.removePodium();
+    this.stopReplay();
+    // über allem, was in der Nähe steht
+    const ray = new THREE.Raycaster();
+    const down = new THREE.Vector3(0, -1, 0);
+    let top = this.cup.y;
+    for (const [x, z] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2], [0, 4.5], [2, 4.5], [-2, 4.5]]) {
+      ray.set(new THREE.Vector3(this.cup.x + x, 60, this.cup.z + z), down);
+      const hit = ray.intersectObject(this.holeGroup)[0];
+      if (hit) top = Math.max(top, hit.point.y);
+    }
+    this.podium = new Podium(players, this.look.theme.ground[0], new THREE.Vector3(this.cup.x, top + 4.5, this.cup.z));
+    this.scene.add(this.podium.group);
+    this.placeSun(this.podium.group.position);
+    this.ballMesh.visible = false;
+    this.setTopView(false);
+    for (const o of [this.aimArrow.mesh, this.ghostArrow.mesh, this.ghostClub.group]) o.visible = false;
+    this.club.hide();
+    this.landing.hide();
+    for (const g of this.ghosts.values()) g.mesh.visible = false;
+  }
+
+  private removePodium() {
+    if (!this.podium) return;
+    this.podium.dispose();
+    this.podium = null;
+    this.tags.hide();
+  }
+
   loadHole(def: HoleDef) {
     this.hidden.clear();
+    this.removePodium();
     this.menuMode = false;
     this.buildPhase = false;
     this.clockOffset = 0;
@@ -824,7 +941,7 @@ export class Game {
     // Gleiche Strecke wie eben (Chaos-Modus): aufgestellte Gegenstände stehen lassen
     if (this.hole !== def) this.clearItems();
     // Neue Landschaft = neues Design: aufgestellte Gegenstände darin neu bauen (unten, sobald die Strecke steht)
-    const rebuild = setDesign((this.edit ? EDITOR_SCENERY : this.look).theme.id) ? [...this.placed.values()].map((p) => p.item) : [];
+    const rebuild = setDesign((this.edit ? this.editLook : this.look).theme.id) ? [...this.placed.values()].map((p) => p.item) : [];
     if (rebuild.length) this.clearItems();
     this.hole = def;
     for (const b of this.holeBodies) this.world.removeBody(b);
@@ -935,8 +1052,13 @@ export class Game {
     this.look = look;
   }
 
+  /** Landschaft, in der gerade gespielt wird */
+  get themeId() {
+    return this.look.theme.id;
+  }
+
   private showScenery(def: HoleDef, built: BuiltHole) {
-    const look = this.edit ? EDITOR_SCENERY : this.look;
+    const look = this.edit ? this.editLook : this.look;
     const key = `${look.theme.id}|${look.seed}|${!!look.light}`;
     // Bau-Phase und Runde danach nutzen dieselbe Landschaft: nicht neu bauen
     const old = this.scenery;
@@ -1100,6 +1222,19 @@ export class Game {
       this.ev.onHit?.(id, [+(k * n.x).toFixed(3), 0, +(k * n.z).toFixed(3)]);
       this.ev.onStat?.('bumpGiven');
       sfx.play('bonk', Math.min(1, -vrel / 5));
+    }
+  }
+
+  /** Schweife der Mitspieler */
+  private ghostTrails(dt: number) {
+    this.ghostTrailAt += dt;
+    if (this.ghostTrailAt < 0.03) return;
+    this.ghostTrailAt = 0;
+    const now = performance.now();
+    for (const [id, g] of this.ghosts) {
+      if (!g.mesh.visible || g.waiting || now - g.lastAt > 250) continue;
+      const { trail } = this.styleOf(id);
+      if (g.vel.length() > trailSpeed(trail)) emitTrail(this.fx, trail, g.mesh.position, new THREE.Color(g.color));
     }
   }
 
@@ -1321,19 +1456,20 @@ export class Game {
       this.camDist = Math.max(1.5, Math.min(max, this.camDist * (1 + e.deltaY * 0.001)));
     });
     window.addEventListener('keydown', (e) => {
-      this.keys.add(e.key.toLowerCase());
+      const key = keyOf(e);
+      this.keys.add(key);
       this.idle = 0;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-      if (e.key.toLowerCase() === 'f' && !this.build && !this.edit && !this.paused) this.dropBanana();
-      if (e.key === ' ' && this.freecam) e.preventDefault();
-      if (e.key.toLowerCase() === 'c' && !this.paused && !(e.target instanceof HTMLInputElement)) this.toggleFreecam();
+      if (key === 'f' && !this.build && !this.edit && !this.paused) this.dropBanana();
+      if (key === ' ' && this.freecam) e.preventDefault();
+      if (key === 'c' && !this.paused && !(e.target instanceof HTMLInputElement)) this.toggleFreecam();
       // Gegenstand drehen
-      if (this.build && ['q', 'e', 'r'].includes(e.key.toLowerCase())) {
-        this.build.yaw += (e.key.toLowerCase() === 'q' ? 1 : -1) * (Math.PI / 8);
+      if (this.build && ['q', 'e', 'r'].includes(key)) {
+        this.build.yaw += (key === 'q' ? 1 : -1) * (Math.PI / 8);
         this.refreshPreview();
       }
     });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    window.addEventListener('keyup', (e) => this.keys.delete(keyOf(e)));
     window.addEventListener('blur', () => this.keys.clear());
   }
 
@@ -1453,6 +1589,7 @@ export class Game {
     if (sunk) score += 15 + sh.from * 4 + (sh.stroke === 1 ? 40 : 0);
     if (sh.oob) score *= 0.4;
     const rec: ShotRecord = { path: sh.path, dt: sh.dt, sunk, walls: sh.walls, air: +sh.air.toFixed(2), length: +sh.length.toFixed(1), from: +sh.from.toFixed(1), stroke: sh.stroke, score: +score.toFixed(1) };
+    this.ev.onShotEnd?.(rec);
     this.ev.onStat?.('distance', rec.length);
     this.ev.onStat?.('longest', rec.length);
     if (rec.air > 0) this.ev.onStat?.('air', rec.air);
@@ -1469,7 +1606,7 @@ export class Game {
   }
 
   /** Schlag als Wiederholung abspielen; Kamera fährt hinter dem Ball her */
-  playReplay(shot: ShotRecord, color: string, skin: string | undefined, onDone: () => void) {
+  playReplay(shot: ShotRecord, color: string, skin: string | undefined, onDone: () => void, style: BallStyle = {}) {
     this.stopReplay();
     if (!this.hole || shot.path.length < 6) return onDone();
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 24, 16), ballMaterial(color, skin));
@@ -1485,7 +1622,7 @@ export class Game {
     const dir = new THREE.Vector3(dx, 0, dz);
     if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
     dir.normalize();
-    this.replay = { mesh, path: shot.path, dt: shot.dt, t: -0.6, sunk: shot.sunk, speed, dir, color: new THREE.Color(color), cupDone: false, saved: { yaw: this.yaw, pitch: this.pitch, camDist: this.camDist, spectate: this.spectateId }, onDone };
+    this.replay = { mesh, path: shot.path, dt: shot.dt, t: -0.6, sunk: shot.sunk, speed, dir, color: new THREE.Color(color), style, cupDone: false, saved: { yaw: this.yaw, pitch: this.pitch, camDist: this.camDist, spectate: this.spectateId }, onDone };
     this.spectateId = null;
     this.yaw = Math.atan2(-dir.x, -dir.z);
     this.pitch = 0.42;
@@ -1529,7 +1666,10 @@ export class Game {
       r.mesh.rotateOnWorldAxis(axis, horiz / BALL_R);
       const d = new THREE.Vector3(move.x, 0, move.z).normalize();
       r.dir.lerp(d, Math.min(1, dt * 2.5)).normalize();
-      if (horiz / dt > 5) this.fx.trail(r.mesh.position.clone(), r.color);
+      if (horiz / dt > trailSpeed(r.style.trail) && (this.trailAt += dt) > 0.02) {
+        this.trailAt = 0;
+        emitTrail(this.fx, r.style.trail, r.mesh.position, r.color);
+      }
     }
     // Kamera schwenkt langsam hinter den Ball
     const want = Math.atan2(-r.dir.x, -r.dir.z);
@@ -1543,7 +1683,7 @@ export class Game {
         if (!r.cupDone) {
           r.cupDone = true;
           sfx.play('cup');
-          this.fx.confetti(new THREE.Vector3(this.cup.x, this.cup.y + 0.1, this.cup.z));
+          playCupEffect(this.fx, r.style.cup, new THREE.Vector3(this.cup.x, this.cup.y + 0.1, this.cup.z));
         }
       }
       if (r.t > end + 1.6) this.stopReplay();
@@ -1598,6 +1738,19 @@ export class Game {
       return;
     }
 
+    if (this.podium) {
+      const t = now();
+      this.podium.update(dt, this.camera, this.fx);
+      this.fx.update(dt);
+      for (const a of this.holeAnims) a(t);
+      updateMovers(this.movers, t);
+      const el = this.renderer.domElement;
+      this.tags.update(this.podium.tags, this.camera, el.clientWidth, el.clientHeight, Infinity);
+      this.updateBackdrop(t);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
     if (this.edit) {
       const t = now();
       this.fx.update(dt);
@@ -1641,6 +1794,7 @@ export class Game {
     }
 
     for (const g of this.ghosts.values()) g.mesh.position.lerp(g.target, Math.min(1, dt * 12));
+    if (!this.replay) this.ghostTrails(dt);
     // Nebelbank: dichter Nebel, Himmel verschwindet
     const fogOn = this.fogShots > 0 && !this.build && !this.sunk;
     if (fogOn !== this.fogApplied) {
@@ -2030,9 +2184,10 @@ export class Game {
     // Leuchtspur bei hohem Tempo
     const spd = v.length();
     this.trailAt += dt;
-    if (spd > 5 && this.trailAt > 0.025) {
+    const { trail } = this.styleOf(null);
+    if (spd > trailSpeed(trail) && this.trailAt > 0.025) {
       this.trailAt = 0;
-      this.fx.trail(this.ballMesh.position.clone(), new THREE.Color(this.ballColor));
+      emitTrail(this.fx, trail, this.ballMesh.position, new THREE.Color(this.ballColor));
     }
 
     // Ins Aus gefallen → zurück zur letzten Ruheposition (+1 Strafschlag)
@@ -2066,7 +2221,7 @@ export class Game {
       this.endShot(true);
       this.ev.onSunk(this.strokes, true);
       sfx.play('cup');
-      this.fx.confetti(new THREE.Vector3(this.cup.x, this.cup.y + 0.1, this.cup.z));
+      playCupEffect(this.fx, this.styleOf(null).cup, new THREE.Vector3(this.cup.x, this.cup.y + 0.1, this.cup.z));
       return;
     }
     // Fahnenstange: schnelle oder fliegende Bälle prallen ab, langsame Putts fallen daneben ins Loch
@@ -2131,8 +2286,8 @@ export class Game {
         caught();
         // wie ein Booster vom Ventilator weg, wirkt auch in der Luft: kann Bälle von der Strecke pusten
         const along = v.x * z.dir.x + v.z * z.dir.z;
-        if (along < 8.8) {
-          const a = (z.strength ?? 16) * dt;
+        if (along < 8.8 * z.gain) {
+          const a = (z.strength ?? 16) * z.gain * dt;
           v.x += z.dir.x * a;
           v.z += z.dir.z * a;
           if (!isPinned) kick();
@@ -2173,7 +2328,7 @@ export class Game {
           this.rocketTimer = 2.2;
           this.fx.explode(z.center.clone(), 1);
           sfx.play('boom');
-          setTimeout(() => sfx.play('rocket'), 120);
+          if (!sfx.silent) setTimeout(() => sfx.play('rocket'), 120);
           this.ev.onFun?.('Ab in die Stratosphäre!');
           this.ev.onStat?.('mine');
           this.ev.onItemUsed?.(z.tag);
@@ -2188,15 +2343,15 @@ export class Game {
         if (this.airTime > 0.12) {
           // Landung auf dem Band: kräftig weggeschoben
           const side = { x: v.x - along * z.dir.x, z: v.z - along * z.dir.z };
-          const push = Math.max(along, 6);
+          const push = Math.max(along, 6 * z.gain);
           v.x = z.dir.x * push + side.x * 0.5;
           v.z = z.dir.z * push + side.z * 0.5;
           sfx.play('whoosh', 0.7);
           kick();
-        } else if (along < 4) {
+        } else if (along < 4 * z.gain) {
           // drüberrollen: sehr schwacher Booster
-          v.x += z.dir.x * 2.5 * dt;
-          v.z += z.dir.z * 2.5 * dt;
+          v.x += z.dir.x * 2.5 * z.gain * dt;
+          v.z += z.dir.z * 2.5 * z.gain * dt;
           kick();
         }
         continue;
@@ -2228,7 +2383,7 @@ export class Game {
       if (z.effect === 'launchpad') {
         // schräg nach oben in Pfeilrichtung schießen
         const h = Math.hypot(z.dir.x, z.dir.z) || 1;
-        v.set((z.dir.x / h) * 6, z.strength ?? 6.5, (z.dir.z / h) * 6);
+        v.set((z.dir.x / h) * 6 * z.gain, (z.strength ?? 6.5) * z.gain, (z.dir.z / h) * 6 * z.gain);
         sfx.play('whoosh');
         sfx.play('boing', 0.5);
         kick();
@@ -2236,10 +2391,11 @@ export class Game {
       if (z.effect === 'boost') {
         const along = v.x * z.dir.x + v.y * z.dir.y + v.z * z.dir.z;
         if (entered) sfx.play('zap');
-        if (along < 13) {
-          v.x += z.dir.x * 28 * dt;
-          v.y += z.dir.y * 28 * dt;
-          v.z += z.dir.z * 28 * dt;
+        if (along < 13 * z.gain) {
+          const a = 28 * z.gain * dt;
+          v.x += z.dir.x * a;
+          v.y += z.dir.y * a;
+          v.z += z.dir.z * a;
           kick();
         }
       }

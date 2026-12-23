@@ -31,6 +31,9 @@ export interface PlayerInfo {
   joinedAt: number;
   /** Ball-Design, siehe src/skins.ts */
   skin?: string;
+  /** Schweif und Einloch-Effekt, siehe src/ball-effects.ts */
+  trail?: string;
+  cup?: string;
   /** Id des Accounts, fehlt bei Gästen */
   account?: string;
   /** Nur beim Host gesetzt: Einstellungen der Lobby */
