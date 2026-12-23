@@ -483,7 +483,7 @@ export const BUILDINGS = {
     // Portal aus Quadern
     const block = (x: number, y: number, w: number, h: number, i: number, d = 0.7) => part(box(w * 0.97, h * 0.96, d, x, y, z), lit(tone(A, i), 0.9), tone(B, i));
     for (const s of [-1, 1]) for (let i = 0; i < 6; i++) k.add(block(s * 1.4 + (i % 2 ? 0.05 : -0.05), i * 0.42 - 0.1, 0.85, 0.42, i * 3 + s, 0.8 + (i % 2) * 0.1));
-    k.add([-1.4, -0.7, 0, 0.7, 1.4].map((x, i) => block(x, 2.42 + (2 - Math.abs(i - 2)) * 0.08, 0.72, 0.52, i, 0.95)), part(box(3.9, 0.2, 1.1, 0, 3.05, z), 0x4a4248, B), [-1.4, 1.4].map((x) => join(part(cone(0.36, 0.7, x, 3.25, z, 4), A, B), part(box(0.5, 0.55, 0.1, x, 1.2, z + 0.48), 0x5a4f55), part(box(0.1, 0.4, 0.06, x, 1.27, z + 0.54), 0xd9983a), part(box(0.3, 0.1, 0.06, x, 1.5, z + 0.54), 0xd9983a))));
+    k.add([-1.4, -0.7, 0, 0.7, 1.4].map((x, i) => block(x, 2.42 + (2 - Math.abs(i - 2)) * 0.08, 0.72, 0.52, i, 0.95)), part(box(3.9, 0.2, 1.1, 0, 3.05, z), 0x4a4248, B), [-1.4, 1.4].map((x) => join(part(cone(0.36, 0.7, x, 3.25, z, 4), A, B), part(box(0.5, 0.55, 0.1, x, 1.2, z + 0.48), 0x5a4f55), part(box(0.1, 0.4, 0.06, x, 1.27, z + 0.54), 0xd9983a), part(box(0.32, 0.16, 0.08, x, 1.56, z + 0.54), 0xd9983a))));
     // Glut im Inneren
     k.add(part(box(2, 2.4, 0.2, 0, 0, z - 0.4), 0x1a0f10), part(box(1.3, 0.75, 0.7, 0, 0, z - 0.05), 0x4a3a3a, 0x6b5550), part(box(1.5, 0.12, 0.8, 0, 0.75, z - 0.05), 0x5d5055));
     k.light(part(box(0.95, 0.5, 0.06, 0, 0.12, z + 0.29), 0xff5a1c, 0xffb040), [-0.35, 0, 0.32].map((x, i) => part(cone(0.17, 0.5 + (i % 2) * 0.25, x, 0.86, z - 0.05, 6), 0xff7a22, 0xffe08a)), [-0.4, -0.15, 0.1, 0.35].map((x) => part(blob(0.12, x, 0.9, z + 0.1, 0, 0.2, 0.7), 0xff4a14, 0xffa040)));
