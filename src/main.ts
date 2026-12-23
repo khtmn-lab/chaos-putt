@@ -17,7 +17,7 @@ import { courseToDef, type CustomCourse } from './editor/format';
 import { countPlay, ensureCourse, loadLocal, publish, registerLocal, saveLocal } from './editor/store';
 import { CLASSIC } from './course/classic';
 import { applyItem, ITEMS, randomOffer } from './course/items';
-import { cleanColor, isRoomCode } from './validate';
+import { cleanColor, isRoomCode, PRACTICE_HOLE } from './validate';
 import type { ItemType, PlacedItem } from './course/types';
 import { Game, MAX_STROKES, REPLAY_MAX, type ShotRecord, type StatKey } from './game';
 import { campaignScenery, pickScenery } from './scenery';
@@ -39,6 +39,16 @@ import { BallView } from './ball-view';
 import { isOwn } from './own-ball';
 import { DEFAULT_SKIN, getSkin, SKINS, skinPreview, type SkinId } from './skins';
 import { isUnlocked, medalFor, medalIcon, medalLimit, UNLOCKS, unlockHint } from './medals';
+import { Links, PULSE_EVERY, signalIcon, type Quality } from './online/links';
+import './online/online.css';
+import { FriendsOnline } from './online/friends';
+import { notify } from './online/notice';
+import { Practice } from './online/practice';
+import { Roster } from './online/roster';
+import { myId, rememberKick, savedAt, savedRoom, saveRoom, wasKicked, type SavedRoom } from './online/session';
+import { RoomSync, type Snapshot } from './online/snapshot';
+import { BUILD, watchVersion } from './online/version';
+import { limitHoles, limitText, LobbyForm } from './online/lobby-form';
 import {
   getDirectory,
   onlineAvailable,
@@ -60,7 +70,6 @@ type Screen = (typeof SCREENS)[number];
 
 // ---------- Zustand ----------
 
-const myId = crypto.randomUUID();
 let myColor = cleanColor(localStorage.getItem('cp-color'), COLORS[Math.floor(Math.random() * COLORS.length)]);
 /** Gewähltes Design, solange es (noch) freigeschaltet ist */
 function storedSkin(): SkinId {
@@ -86,6 +95,8 @@ const totalOf = (id: string) => (scores.get(id) ?? []).reduce((a, b) => a + (b ?
 /** Aktueller Modus/Kurs */
 let course: CourseDef = getCourse(DEFAULT_COURSE);
 let COURSE = course.holes;
+/** Einstellungen, mit denen die laufende Online-Runde gestartet wurde */
+let roundMeta: LobbyMeta | null = null;
 function setCourse(id: string | undefined, override?: CourseDef, rounds?: number) {
   course = override ?? getCourse(id);
   // Party-Modus: dieselbe Bahn mehrmals hintereinander, zum Schluss die große Finalrunde
@@ -93,6 +104,7 @@ function setCourse(id: string | undefined, override?: CourseDef, rounds?: number
     COURSE = Array.from({ length: roundsOf(course, rounds) }, () => course.holes[0]);
     COURSE[COURSE.length - 1] = { ...course.holes[0], final: true };
   } else COURSE = course.holes;
+  if (room) COURSE = limitHoles(COURSE, roundMeta);
 }
 /** Rundenzahl eines Party-Kurses: gewählt, wo man wählen darf */
 const roundsOf = (c: CourseDef, chosen?: number) => (c.party?.choose && chosen) || (c.party?.rounds ?? 0);
@@ -100,6 +112,8 @@ const roundsOf = (c: CourseDef, chosen?: number) => (c.party?.choose && chosen) 
 // ---------- Party-Modus (Gegenstände platzieren) ----------
 const BUILD_TIME = 40;
 let phase: 'play' | 'build' = 'play';
+/** Loch der laufenden Runde ist aufgebaut */
+let gameReady = false;
 let items: PlacedItem[] = [];
 let buildRound = 0;
 let buildStartedAt = 0;
@@ -129,6 +143,35 @@ let advancing = false;
 /** Aktuelle Schlagzahl der Mitspieler (für den Zuschauermodus) */
 const liveStrokes = new Map<string, number>();
 let spectating: string | null = null;
+/** Letzte gemeldete Bälle der Mitspieler im laufenden Loch */
+const ballsBy = new Map<string, { p: [number, number, number]; strokes: number }>();
+/** Läuft eine Runde, bei der ich nicht mitspiele? */
+const isWatching = () => inGame && !participants.includes(myId);
+
+// ---------- Verbindung ----------
+const links = new Links();
+const roster = new Roster(() => room && updatePlayers(room.players));
+/** Gespeicherter Stand von vor dem Neuladen, bis der Wiedereinstieg geklappt hat */
+let comeback: SavedRoom | undefined;
+const sync = new RoomSync({
+  room: () => room,
+  snapshot,
+  restore: (s) => void restore(s),
+  hello: () => {
+    const game = inGame ? { seed: gameSeed, scores: scores.get(myId) } : comeback?.game && { seed: comeback.game.seed, scores: comeback.game.scores[myId] };
+    return { id: myId, seed: game?.seed, scores: Array.from(game?.scores ?? [], (v) => v ?? null) };
+  },
+  merge: (m) => {
+    if (inGame && m.seed === gameSeed && participants.includes(m.id)) m.scores?.forEach((v, i) => v != null && i < COURSE.length && setScore(m.id, i, v));
+  },
+  alone: () => {
+    const g = comeback?.game;
+    const away = (Date.now() - savedAt()) / 1000;
+    if (!inGame && g && g.participants.includes(myId) && away < 600) void restore({ ...g, elapsed: g.elapsed + away });
+    else comeback = undefined;
+  },
+  none: () => (comeback = undefined),
+});
 
 // ---------- Ehrungen und Wiederholungen ----------
 /** Zähler für die Ehrungen: eigene laufend, die der anderen kommen am Spielende */
@@ -175,12 +218,12 @@ const game = new Game($('stage'), myColor, {
     $('power-fill').style.width = `${p * 100}%`;
     document.body.classList.toggle('charging', p > 0);
   },
-  // nur wenn schon jemand fertig ist und zuschauen kann
+  // nur wenn jemand zuschaut oder schon fertig ist
   onAim: (yaw, power) => {
-    if (room && activePlayers().some((p) => p.id !== myId && scores.get(p.id)?.[holeIndex] != null)) room.sendAim({ id: myId, hole: holeIndex, yaw, power });
+    if (inGame && room && players.some((p) => p.id !== myId && (!participants.includes(p.id) || scores.get(p.id)?.[holeIndex] != null))) room.sendAim({ id: myId, hole: holeIndex, yaw, power });
   },
-  onBallMove: (p) => room?.sendBall({ id: myId, hole: holeIndex, p, strokes: myStrokes }),
-  onSunk: (n, inCup) => holeDone(n, inCup ? 'cup' : 'max'),
+  onBallMove: (p) => (practice.active ? practice.moved(p) : room?.sendBall({ id: myId, hole: holeIndex, p, strokes: myStrokes })),
+  onSunk: (n, inCup) => (practice.active ? practice.holed() : holeDone(n, inCup ? 'cup' : 'max')),
   onItemUsed: (id) => {
     room?.sendUsed(id, myId);
     feedUsed(id, myId);
@@ -234,6 +277,8 @@ function removeItem(id: string) {
   if (items.length !== before) game.setItems(items);
 }
 
+const practice = new Practice(() => game, (s) => room?.sendBall({ id: myId, ...s }));
+
 game.styleOf = (id) => (id ? (players.find((p) => p.id === id) ?? {}) : myStyle);
 const settings = new Settings(game, tips);
 // Klick-Geräusch für alle Knöpfe
@@ -259,13 +304,14 @@ const editor = new Editor(game, $('editor'), {
   toast: (msg) => toast(msg, true),
 });
 
+const lobbyForm = new LobbyForm();
 const courseBrowser = new CourseBrowser($('courses'), {
   back: () => show('home'),
   edit: (c) => openEditor(c),
   solo: (id) => playCustomSolo(id),
   lobby: (id) => {
     show('create');
-    $<HTMLInputElement>('lobby-name').value = `${myName()}s Lobby`;
+    lobbyForm.create(`${myName()}s Lobby`);
     selectMode('mode', 'mode-custom', id, true);
   },
   author: () => myName(),
@@ -377,6 +423,9 @@ function show(screen: Screen) {
   if (screen !== 'end') endCeremony();
   setPaused(false);
   if (screen !== 'hud') {
+    practice.stop();
+    document.body.classList.remove('practicing');
+    $('practice-bar').hidden = true;
     $('build').hidden = true;
     document.body.classList.remove('building');
   }
@@ -397,7 +446,7 @@ document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
     const target = el.dataset.go as Screen;
     if (!['home', 'ball', 'account', 'manage', 'records', 'stats'].includes(target) && !requireName(() => el.click())) return;
     if (target === 'home' || target === 'ball') afterName = null;
-    if (target === 'create') $<HTMLInputElement>('lobby-name').value = `${myName()}s Lobby`;
+    if (target === 'create') lobbyForm.create(`${myName()}s Lobby`);
     show(target);
     if (target === 'courses') courseBrowser.show();
     if (target === 'campaign') showCampaigns();
@@ -447,7 +496,7 @@ $('ball-done').onclick = () => {
 };
 
 function me(lobby?: LobbyMeta): PlayerInfo {
-  return { id: myId, name: myName(), color: myColor, skin: mySkin, ...myStyle, account: getAccount()?.id, joinedAt: Date.now(), lobby };
+  return { id: myId, name: myName(), color: myColor, skin: mySkin, ...myStyle, account: getAccount()?.id, joinedAt: Date.now(), build: BUILD || undefined, lobby };
 }
 
 // ---------- Profil ----------
@@ -612,8 +661,8 @@ function renderListings(list: LobbyListing[]) {
       <span class="count">${l.players}/${l.maxPlayers}</span>`;
     const btn = document.createElement('button');
     btn.className = 'btn btn-primary';
-    btn.textContent = full ? 'Voll' : l.inGame ? 'Läuft' : 'Beitreten';
-    btn.disabled = full || l.inGame;
+    btn.textContent = full ? 'Voll' : l.inGame ? 'Zuschauen' : 'Beitreten';
+    btn.disabled = full;
     btn.onclick = () => joinRoom(l.code);
     li.appendChild(btn);
     ul.appendChild(li);
@@ -727,8 +776,17 @@ $('create-confirm').onclick = async () => {
     mode,
     isPublic: getVisibility() === 'public',
     maxPlayers: Number(getMaxPlayers()),
+    ...lobbyForm.limits,
     rounds: getCourse(mode).party?.choose ? getRounds() : undefined,
   };
+  if (lobbyForm.editing) {
+    // Inzwischen kann die Runde gestartet oder die Verbindung weg sein
+    if (!room || inGame) return;
+    if (room.isHost) await room.claimMeta({ ...room.meta, ...meta, maxPlayers: Math.max(meta.maxPlayers, players.length) });
+    show('lobby');
+    onRoomChanged();
+    return;
+  }
   joinRoom(randomRoomCode(), meta);
 };
 
@@ -744,23 +802,49 @@ $('code-join').onclick = () => {
   joinRoom(code);
 };
 
+const KICKED = 'Du wurdest aus der Lobby entfernt.';
+
 async function joinRoom(code: string, meta?: LobbyMeta) {
   if (!requireName(() => joinRoom(code, meta))) return;
-  $('code-error').textContent = '';
-  const r = new Room(code, me(meta), {
-    onPlayers: (list) => {
-      const gone = players.filter((p) => !list.some((l) => l.id === p.id));
-      for (const g of gone) game.removeGhost(g.id);
-      players = list;
-      onRoomChanged();
+  $('code-error').textContent = wasKicked(code) ? KICKED : '';
+  if (wasKicked(code)) {
+    show('code');
+    return;
+  }
+  comeback = savedRoom(code);
+  const self = me(meta);
+  if (comeback) self.joinedAt = comeback.joinedAt;
+  const r = new Room(code, self, {
+    onPlayers: updatePlayers,
+    onLink: () => {
+      if (room !== r) return;
+      // Verbindung war kurz weg: Verpasstes nachholen und Eigenes nachreichen
+      sync.ask();
+      if (inGame) r.sendTrap({ id: myId, caught: traps.of(myId) });
     },
-    onStart: (ids, seed) => startGame(ids, seed),
+    onHello: (m) => sync.onHello(m),
+    onState: (m) => sync.onState(m),
+    onPulse: (id, ping) => links.pulse(id, ping),
+    onBye: (id) => roster.drop(id),
+    onKicked: () => {
+      rememberKick(code);
+      if (room !== r) return;
+      leaveRoom();
+      showMenuScene();
+      show('home');
+      toast(KICKED, true);
+    },
+    onStart: (ids, seed, meta) => {
+      roundMeta = meta ?? r.meta ?? null;
+      sync.stop();
+      void startGame(ids, seed);
+    },
     onHole: (i, list) => {
-      if (!inGame || !participants.includes(myId) || i >= COURSE.length) return;
+      if (!inGame || i >= COURSE.length || (phase === 'play' && i <= holeIndex)) return;
       if (list) items = list;
       beginHole(i);
     },
-    onBuild: (r) => inGame && course.party && r < COURSE.length && participants.includes(myId) && beginBuild(r),
+    onBuild: (r) => inGame && course.party && r < COURSE.length && r > holeIndex && !(phase === 'build' && r === buildRound) && beginBuild(r),
     onPlace: (owner, item) => {
       if (!inGame) return;
       // höchstens ein Gegenstand pro Spieler und Runde, Bananenschalen kommen auch später dazu
@@ -779,19 +863,29 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
       removeItem(id);
     },
     onHit: (target, dv) => {
-      if (inGame && target === myId) game.receiveHit(dv);
+      if ((inGame || practice.active) && target === myId) game.receiveHit(dv);
     },
     onFinish: () => {
-      if (!inGame || !participants.includes(myId)) return;
+      if (!inGame) return;
       fillMissing(holeIndex);
       finish();
     },
     onBall: (s) => {
       const p = players.find((x) => x.id === s.id);
       if (!p) return;
+      if (s.hole === PRACTICE_HOLE) {
+        if (!inGame) practice.ball(p, s);
+        return;
+      }
+      if (!inGame) {
+        // Startsignal verpasst
+        if (room === r && !sync.waiting && !$('lobby').classList.contains('hidden')) sync.ask();
+        return;
+      }
       liveStrokes.set(s.id, s.strokes);
+      if (s.hole === holeIndex) ballsBy.set(s.id, { p: s.p, strokes: s.strokes });
       const done = scores.get(s.id)?.[s.hole] != null;
-      game.setGhost(s.id, p.color, inGame && s.hole === holeIndex && !done ? s.p : null, p.skin, p.name);
+      game.setGhost(s.id, p.color, s.hole === holeIndex && !done ? s.p : null, p.skin, p.name, s.t && s.t / 1000);
       if (spectating === s.id) renderSpectate();
     },
     onAim: (a) => {
@@ -828,7 +922,9 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
   try {
     await r.join();
   } catch (e) {
+    r.leave();
     $('code-error').textContent = (e as Error).message;
+    show('code');
     return;
   }
   room = r;
@@ -838,15 +934,23 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
   // Kurz warten, bis die Spielerliste da ist, dann prüfen, ob es die Lobby gibt und Platz ist
   await new Promise((res) => setTimeout(res, 700));
   if (room !== r) return;
+  if (r.kicked) {
+    leaveRoom();
+    $('code-error').textContent = KICKED;
+    show('code');
+    return;
+  }
+  // Nach dem Neuladen allein: die eigene Lobby wieder aufmachen
+  if (!r.meta && players.length <= 1 && comeback?.lobby) await r.claimMeta(comeback.lobby);
   const lobbyMeta = r.meta;
-  if (!meta && (!lobbyMeta || players.length <= 1)) {
+  if (!lobbyMeta || (!meta && !comeback && players.length <= 1)) {
     leaveRoom();
     $('code-error').textContent = 'Lobby nicht gefunden.';
     show('code');
     return;
   }
   const myIndex = players.findIndex((p) => p.id === myId);
-  if (lobbyMeta && myIndex >= lobbyMeta.maxPlayers) {
+  if (!comeback && myIndex >= lobbyMeta.maxPlayers) {
     leaveRoom();
     $('code-error').textContent = 'Lobby ist voll.';
     show('code');
@@ -856,11 +960,29 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
   history.replaceState(null, '', `?room=${code}`);
   show('lobby');
   onRoomChanged();
+  sync.ask();
+  friendsOnline.roomChanged();
+}
+
+/** list = wer laut Server da ist; wer mitten in der Runde wegbricht, bleibt noch kurz dabei */
+function updatePlayers(list: PlayerInfo[]) {
+  const next = roster.update(list, (id) => inGame && id !== myId && participants.includes(id));
+  for (const g of players) if (!next.some((p) => p.id === g.id)) game.removeGhost(g.id);
+  players = next;
+  onRoomChanged();
 }
 
 function leaveRoom() {
-  room?.leave();
+  if (room) {
+    room.leave();
+    saveRoom(undefined);
+  }
   room = null;
+  roundMeta = null;
+  comeback = undefined;
+  sync.stop();
+  roster.clear();
+  links.clear();
   players = [];
   inGame = false;
   getDirectory()?.publish(null);
@@ -877,7 +999,7 @@ $('leave').onclick = () => {
 function onRoomChanged() {
   if (!room) return;
   // Host weg? Dann übernimmt der nächste die Einstellungen.
-  if (room.isHost && !room.me.lobby && room.meta) room.claimMeta(room.meta);
+  if (room.metaStale) void room.claimMeta(room.meta!);
   publishListing();
   renderLobby();
   renderBoard();
@@ -888,7 +1010,7 @@ function publishListing() {
   if (!dir || !room) return;
   const meta = room.meta;
   if (room.isHost && meta?.isPublic) {
-    dir.publish({ ...meta, code: room.code, host: myName(), players: players.length, inGame });
+    dir.publish({ ...meta, kicked: undefined, code: room.code, host: myName(), players: players.length, inGame });
   } else {
     dir.publish(null);
   }
@@ -906,17 +1028,29 @@ function renderLobby() {
   $('lobby-count').textContent = `${players.length}/${max}`;
 
   const slots: string[] = [];
-  for (let i = 0; i < max; i++) {
+  const newest = Math.max(...players.map((p) => p.build ?? 0));
+  for (let i = 0; i < Math.max(max, players.length); i++) {
     const p = players[i];
     if (!p) {
       slots.push('<li class="empty-slot" aria-label="Freier Platz"></li>');
       continue;
     }
     slots.push(
-      `<li class="${p.id === myId ? 'me' : ''}"><span class="dot" style="background:${p.color}"></span><span class="name">${escapeHtml(p.name)}</span>${i === 0 ? '<span class="tag">Host</span>' : ''}</li>`,
+      `<li class="${p.id === myId ? 'me' : ''}"><span class="dot" style="background:${p.color}"></span><span class="name">${escapeHtml(p.name)}</span>${signalIcon(linkOf(p.id))}${p.build && p.build < newest ? '<span class="tag old">Alte Version</span>' : ''}${
+        i === 0 ? '<span class="tag">Host</span>' : p.ready ? '<span class="ready">Bereit</span>' : ''
+      }${room.isHost && p.id !== myId ? `<button class="kick${kickAsk === p.id ? ' sure' : ''}" data-kick="${escapeHtml(p.id)}" aria-label="${escapeHtml(p.name)} entfernen">${kickAsk === p.id ? 'Entfernen?' : '×'}</button>` : ''}</li>`,
     );
   }
   $('lobby-players').innerHTML = slots.join('');
+  $('lobby-edit').hidden = !room.isHost;
+  const guests = players.slice(1);
+  const ready = guests.filter((p) => p.ready).length;
+  for (const id of ['ready', 'practice-ready']) {
+    $(id).hidden = room.isHost;
+    $(id).setAttribute('aria-pressed', String(!!room.me.ready));
+  }
+  $('practice-start').hidden = !room.isHost;
+  $('practice-count').textContent = guests.length ? `${ready}/${guests.length} bereit` : '1 Spieler';
 
   if (meta?.mode && isCustomId(meta.mode) && !hasCourse(meta.mode)) {
     $('course-summary').textContent = 'Strecke wird geladen …';
@@ -934,8 +1068,97 @@ function renderLobby() {
 
   const start = $<HTMLButtonElement>('start');
   start.hidden = !room.isHost;
-  $('lobby-hint').textContent = room.isHost ? '' : `Warte auf ${players[0]?.name ?? 'den Host'} …`;
+  friendsOnline.render();
+  $('lobby-hint').textContent = !room.isHost ? `Warte auf ${players[0]?.name ?? 'den Host'} …` : guests.length ? `${ready}/${guests.length} bereit` : '';
+  const limits = limitText(meta);
+  if (limits) $('course-summary').append(document.createElement('br'), limits);
 }
+
+/** Spieler, bei dem der Host schon einmal auf × gedrückt hat */
+let kickAsk: string | null = null;
+$('lobby-players').addEventListener('click', (e) => {
+  const id = (e.target as HTMLElement).closest<HTMLElement>('[data-kick]')?.dataset.kick;
+  const p = players.find((x) => x.id === id);
+  if (!p || !room?.isHost) return;
+  if (kickAsk !== p.id) {
+    kickAsk = p.id;
+    renderLobby();
+    return;
+  }
+  kickAsk = null;
+  const meta = room.meta!;
+  void room.claimMeta({ ...meta, kicked: [...(meta.kicked ?? []), p.id, ...(p.account ? [p.account] : [])].slice(-64) });
+  updatePlayers(room.players.filter((x) => x.id !== p.id));
+});
+
+$('lobby-edit').onclick = () => {
+  if (!room?.isHost || !room.meta) return;
+  show('create');
+  lobbyForm.edit(room.meta);
+};
+
+for (const id of ['ready', 'practice-ready']) {
+  $(id).onclick = () => {
+    void room?.updateMe({ ready: !room.me.ready });
+    renderLobby();
+  };
+}
+
+// ---------- Übungsgrün ----------
+
+$('practice').onclick = () => {
+  if (!room || inGame) return;
+  show('hud');
+  document.body.classList.add('practicing');
+  $('practice-bar').hidden = false;
+  for (const id of ['spectate', 'wait-info', 'replay', 'progress']) $(id).hidden = true;
+  $('hole-info').textContent = 'Übungsgrün';
+  setSpectate(null);
+  practice.start(room.code);
+  renderLobby();
+};
+$('practice-back').onclick = () => {
+  showMenuScene();
+  show('lobby');
+  renderLobby();
+};
+$('practice-start').onclick = () => $('start').click();
+
+// ---------- Verbindungsanzeige ----------
+
+/** Wie gut ist die Verbindung dieses Mitspielers? */
+function linkOf(id: string): Quality {
+  if (id === myId) return room?.connected && navigator.onLine ? 'ok' : 'lost';
+  return roster.isAway(id) ? 'lost' : links.quality(id);
+}
+
+let linksShown = '';
+setInterval(() => {
+  const self = !!room && linkOf(myId) === 'lost';
+  const bad = !room ? [] : self ? [] : players.filter((p) => p.id !== myId && linkOf(p.id) !== 'ok');
+  const html = self
+    ? `<span>${signalIcon('lost')}Verbinde neu …</span>`
+    : inGame
+      ? bad.map((p) => `<span>${signalIcon(linkOf(p.id))}${escapeHtml(p.name)}</span>`).join('')
+      : '';
+  const key = `${html}|${bad.map((p) => p.id + linkOf(p.id))}`;
+  if (key === linksShown) return;
+  linksShown = key;
+  $('links').innerHTML = html;
+  if (room && !inGame) renderLobby();
+}, 500);
+setInterval(() => room?.sendPulse(), PULSE_EVERY);
+
+const friendsOnline = new FriendsOnline({
+  room: () => room && { code: room.code, isPublic: !!room.meta?.isPublic, playing: inGame, accounts: players.map((p) => p.account) },
+  join: (code) => {
+    if (room) leaveRoom();
+    void joinRoom(code);
+  },
+  toast: (msg) => toast(msg, true),
+});
+
+watchVersion(() => notify({ key: 'version', text: 'Neue Version', action: 'Neu laden', run: () => location.reload() }));
 
 $('copy-link').onclick = async () => {
   await navigator.clipboard.writeText(location.href);
@@ -945,18 +1168,10 @@ $('copy-link').onclick = async () => {
 $('start').onclick = () => {
   const ids = players.map((p) => p.id);
   const seed = newSeed();
+  roundMeta = room?.meta ?? null;
   room?.start(ids, seed);
   startGame(ids, seed);
 };
-
-// Einladungslink geöffnet?
-const params = new URLSearchParams(location.search);
-const linkCode = params.get('room')?.toUpperCase();
-if (isRoomCode(linkCode) && onlineAvailable) {
-  codeInput.value = linkCode;
-  // ohne Namen öffnet sich erst „Mein Ball“, danach geht es direkt in die Lobby
-  joinRoom(linkCode);
-}
 
 // ---------- Spiel ----------
 
@@ -977,7 +1192,7 @@ $('solo-start').onclick = () => {
   startGame([myId]);
 };
 
-const isMulti = () => !!room && participants.length > 1;
+const isMulti = () => !!room && (participants.length > 1 || !participants.includes(myId));
 /** Allein hält die Pause das Spiel wirklich an */
 const isFrozen = () => paused && inGame && !isMulti();
 /** Wie setTimeout, wartet aber das Ende einer Pause ab */
@@ -993,17 +1208,16 @@ function newSeed() {
   return crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
 }
 
-/** run = schon gespielte Löcher einer fortgesetzten Kampagne */
-async function startGame(ids: string[], seed = newSeed(), override?: CourseDef, run: number[] = []) {
+/** run = schon gespielte Löcher einer fortgesetzten Kampagne, from = in eine laufende Online-Runde einsteigen */
+async function startGame(ids: string[], seed = newSeed(), override?: CourseDef, run: number[] = [], from?: Snapshot) {
+  practice.stop();
+  document.body.classList.remove('practicing');
+  $('practice-bar').hidden = true;
   gameSeed = seed;
   participants = ids.length ? ids : [myId];
-  if (!participants.includes(myId)) {
-    // Während einer laufenden Runde beigetreten: zuschauen geht noch nicht, also in der Lobby warten
-    $('lobby-hint').textContent = 'Runde läuft. Du bist bei der nächsten dabei.';
-    return;
-  }
   if (!override) testing = null;
-  const mode = room ? room.meta?.mode : soloMode;
+  const inRoom = room;
+  const mode = room ? roundMeta?.mode : soloMode;
   if (!override && isCustomId(mode) && !hasCourse(mode)) {
     try {
       await ensureCourse(mode);
@@ -1011,15 +1225,19 @@ async function startGame(ids: string[], seed = newSeed(), override?: CourseDef, 
       toast(`Strecke konnte nicht geladen werden: ${(e as Error).message}`, true);
       return;
     }
+    if (room !== inRoom) return;
   }
-  if (!override && mode && mode.startsWith('custom:') && (!room || room.isHost)) countPlay(mode);
-  setCourse(mode, override, room ? room.meta?.rounds : soloRounds);
+  if (!override && !from && mode && mode.startsWith('custom:') && (!room || room.isHost)) countPlay(mode);
+  gameReady = false;
+  setCourse(mode, override, room ? roundMeta?.rounds : soloRounds);
   void loadRecords();
   if (room) playedWith(activePlayers().map((p) => p.account));
   inGame = true;
+  if (room?.me.ready) void room.updateMe({ ready: false });
   publishListing();
   show('hud');
   scores.clear();
+  gaveUp.clear();
   traps.clear();
   rerolled = false;
   feed.clear();
@@ -1032,7 +1250,140 @@ async function startGame(ids: string[], seed = newSeed(), override?: CourseDef, 
   lifetime.startRound();
   game.setBallColor(myColor, mySkin);
   if (run.length) scores.set(myId, [...run]);
-  beginHole(run.length);
+  if (from) enterRound(from, comeback?.game?.seed === seed ? (comeback.game.scores[myId] ?? []) : []);
+  else beginHole(run.length);
+}
+
+// ---------- Wiedereinstieg und Zuschauen ----------
+
+const secondsSince = (t: number) => Math.max(0, (performance.now() - t) / 1000);
+
+/** Stand der laufenden (oder zuletzt beendeten) Online-Runde */
+function snapshot(): Snapshot | null {
+  if (!room || !roundMeta || !participants.length) return null;
+  const building = phase === 'build';
+  const balls = Object.fromEntries(ballsBy);
+  if (inGame && !building && !myDone) balls[myId] = game.rest;
+  return {
+    meta: roundMeta,
+    seed: gameSeed,
+    participants,
+    phase: inGame ? phase : 'end',
+    hole: building ? buildRound : holeIndex,
+    elapsed: secondsSince(building ? buildStartedAt : holeStartedAt),
+    items,
+    placed: building ? [...placedBy] : [],
+    scores: Object.fromEntries([...scores].map(([id, list]) => [id, Array.from(list, (v) => v ?? null)])),
+    caught: traps.all(),
+    balls,
+    boxes: game.boxes,
+  };
+}
+
+/** Stand eines Mitspielers übernehmen: nach einer Unterbrechung, nach dem Neuladen oder als Zuschauer */
+async function restore(s: Snapshot) {
+  if (!room) return;
+  const same = inGame && gameSeed === s.seed;
+  if (s.phase === 'end') {
+    // Runde ging ohne mich zu Ende
+    if (same) {
+      takeScores(s, scores.get(myId) ?? []);
+      finish();
+    }
+  } else if (same) enterRound(s, scores.get(myId) ?? []);
+  else {
+    roundMeta = s.meta;
+    await startGame(s.participants, s.seed, undefined, [], s);
+  }
+  comeback = undefined;
+}
+
+/** Eigene Ergebnisse gehen vor, auch wenn die anderen inzwischen die Höchstzahl eingetragen haben */
+function takeScores(s: Snapshot, mine: (number | null)[]) {
+  for (const [id, list] of Object.entries(s.scores)) scores.set(id, list.map((v, i) => (id === myId ? (mine[i] ?? v) : v)) as number[]);
+  if (!s.scores[myId] && mine.length) scores.set(myId, mine as number[]);
+  scores.get(myId)?.forEach((v, i) => v != null && v >= (roundMeta?.strokes ?? 99) && gaveUp.add(i));
+  for (const [id, caught] of Object.entries(s.caught)) if (id !== myId || !Object.keys(traps.of(myId)).length) traps.set(id, caught);
+}
+
+function enterRound(s: Snapshot, mine: (number | null)[]) {
+  if (s.hole >= COURSE.length) return;
+  // Bin ich schon an derselben Stelle, bleiben Ball und Kamera, wie sie sind
+  const here = phase === s.phase && gameReady && (phase === 'build' ? buildRound : holeIndex) === s.hole;
+  takeScores(s, mine);
+  const placed = items.find((i) => i.owner === myId && i.type !== 'banana' && !s.items.some((x) => x.id === i.id));
+  if (s.phase === 'build') {
+    if (!here) {
+      holeIndex = Math.max(0, s.hole - 1);
+      beginBuild(s.hole);
+      myPlaced = isWatching() || s.placed.includes(myId);
+      if (myPlaced) game.startBuild(null);
+    }
+    items = s.items;
+    placedBy.clear();
+    for (const id of s.placed) placedBy.add(id);
+    // Während der Unterbrechung gebaut
+    if (here && myPlaced && !isWatching() && !placedBy.has(myId)) {
+      room?.sendPlace(myId, placed ?? null);
+      if (placed) items = applyItem(items, placed);
+      placedBy.add(myId);
+    }
+    buildStartedAt = performance.now() - s.elapsed * 1000;
+    game.setItems(items);
+    renderBuild();
+    return;
+  }
+  if (!here) {
+    holeIndex = s.hole;
+    items = s.items;
+    beginHole(s.hole);
+  }
+  holeStartedAt = performance.now() - s.elapsed * 1000;
+  items = s.items;
+  game.setItems(items);
+  game.setBoxes(s.boxes);
+  for (const [id, b] of Object.entries(s.balls)) {
+    const p = players.find((x) => x.id === id);
+    if (id === myId || !p || scores.get(id)?.[s.hole] != null) continue;
+    liveStrokes.set(id, b.strokes);
+    ballsBy.set(id, b);
+    game.setGhost(id, p.color, b.p, p.skin, p.name);
+  }
+  if (!myDone && scores.get(myId)?.[s.hole] != null) {
+    myDone = true;
+    myDoneAt = -Infinity;
+    game.forceFinish();
+  } else if (!here && !myDone) {
+    // Eigener Ball: dort weiter, wo er vor dem Neuladen lag
+    const b = comeback?.ball;
+    const known = b?.seed === s.seed && b.hole === s.hole ? b : undefined;
+    const strokes = Math.max(known?.strokes ?? 0, s.balls[myId]?.strokes ?? 0);
+    if (strokes) game.resume(known?.p ?? COURSE[s.hole].start, Math.min(strokes, holeMax() - 1));
+  }
+  renderBoard();
+  updateWaiting();
+}
+
+/** Zum Wiederfinden nach dem Neuladen */
+function remember() {
+  if (!room || sync.waiting || comeback) return;
+  const playing = inGame && participants.includes(myId);
+  saveRoom({
+    code: room.code,
+    joinedAt: room.me.joinedAt,
+    lobby: room.meta,
+    game: playing ? (snapshot() ?? undefined) : undefined,
+    ball: playing && phase === 'play' && !myDone ? { seed: gameSeed, hole: holeIndex, ...game.rest } : undefined,
+  });
+}
+setInterval(remember, 2000);
+window.addEventListener('pagehide', remember);
+
+/** Löcher, in denen ich nicht eingelocht habe */
+const gaveUp = new Set<number>();
+/** Eigene Ergebnisse für Medaillen und Rekorde: ein niedriges Schlaglimit der Lobby macht Aufgeben nicht billiger */
+function myRecord(): number[] {
+  return (scores.get(myId) ?? []).map((v, i) => (gaveUp.has(i) ? Math.max(v, course.holes[i]?.maxStrokes ?? MAX_STROKES) : v));
 }
 
 /** Wer ein Loch nicht beendet hat (Zeit abgelaufen, Verbindung weg), bekommt die Maximalzahl */
@@ -1042,10 +1393,11 @@ function fillMissing(hole: number) {
     if (scores.get(id)?.[hole] != null) continue;
     if (id === myId) {
       myDone = true;
+      gaveUp.add(hole);
       room?.sendScore({ id, hole, strokes: COURSE[hole]?.maxStrokes ?? MAX_STROKES });
     }
     setScore(id, hole, COURSE[hole]?.maxStrokes ?? MAX_STROKES);
-    if (id === myId && isCampaignId(course.id)) saveCampaignHole(course.id, hole, scores.get(myId)!, !room);
+    if (id === myId && isCampaignId(course.id)) saveCampaignHole(course.id, hole, myRecord(), !room);
   }
 }
 
@@ -1072,8 +1424,9 @@ function beginBuild(round: number) {
   phase = 'build';
   buildRound = round;
   buildStartedAt = performance.now();
-  myPlaced = false;
+  myPlaced = isWatching();
   placedBy.clear();
+  ballsBy.clear();
   advancing = false;
   setSpectate(null);
   $('wait-info').hidden = true;
@@ -1133,8 +1486,14 @@ function pickItem(type: ItemType) {
     placeItem(item);
     if (type === 'bomb') toast('Bumm!', true);
     renderBuild();
-    if (!isMulti()) later(() => inGame && phase === 'build' && beginHole(buildRound), 900);
+    if (!isMulti()) later(() => inGame && phase === 'build' && startRound(), 900);
   });
+}
+
+/** Alle haben gebaut */
+function startRound() {
+  room?.nextHole(buildRound, items);
+  beginHole(buildRound);
 }
 
 function placeItem(item: PlacedItem) {
@@ -1149,7 +1508,7 @@ function renderBuild() {
   if (phase !== 'build') return;
   const active = activePlayers();
   const done = active.filter((p) => placedBy.has(p.id)).length;
-  $('build-title').textContent = !myPlaced ? 'Gegenstand wählen' : isMulti() ? `Warte auf die anderen (${done}/${active.length}) …` : 'Steht!';
+  $('build-title').textContent = isWatching() ? `Die anderen bauen (${done}/${active.length}) …` : !myPlaced ? 'Gegenstand wählen' : isMulti() ? `Warte auf die anderen (${done}/${active.length}) …` : 'Steht!';
   $('build-offers').hidden = myPlaced;
   $('reroll').hidden = myPlaced || rerolled;
 }
@@ -1167,11 +1526,13 @@ function beginHole(i: number) {
   document.body.classList.remove('building');
   $('build').hidden = true;
   holeIndex = i;
-  myDone = false;
+  myDone = isWatching();
+  myDoneAt = -Infinity;
   myStrokes = 0;
   advancing = false;
   holeStartedAt = performance.now();
   liveStrokes.clear();
+  ballsBy.clear();
   setSpectate(null);
   const h = COURSE[i];
   // Fest aufgestellte Gegenstände der Bahn; im Party-Modus bleibt liegen, was die Spieler gebaut haben
@@ -1181,12 +1542,15 @@ function beginHole(i: number) {
   if (isMulti()) game.lineUp(activePlayers().filter((p) => p.id !== myId));
   game.setItems(items);
   game.setPowerups(gameSeed + i * 7919);
+  gameReady = true;
+  if (isWatching()) game.forceFinish();
   $('hole-info').textContent = `${course.party ? 'Runde' : 'Loch'} ${i + 1}/${COURSE.length} · Par ${h.par}`;
   $('stroke-info').textContent = strokesText(0);
-  $('stroke-info').hidden = false;
-  $('timer').hidden = !isMulti();
+  $('stroke-info').hidden = isWatching();
+  $('timer').hidden = !isMulti() || participants.length < 2;
   $('wait-info').hidden = true;
   renderBoard();
+  updateWaiting();
 }
 
 function holeDone(strokes: number, how: 'cup' | 'max' | 'time' = 'cup') {
@@ -1194,9 +1558,10 @@ function holeDone(strokes: number, how: 'cup' | 'max' | 'time' = 'cup') {
   myDone = true;
   myDoneAt = performance.now();
   const par = COURSE[holeIndex].par;
+  if (how !== 'cup') gaveUp.add(holeIndex);
   setScore(myId, holeIndex, strokes);
-  if (isCampaignId(course.id)) saveCampaignHole(course.id, holeIndex, scores.get(myId)!, !room);
-  else if (!testing && isRanked(course.id)) saveBest(course.id, holeIndex, strokes);
+  if (isCampaignId(course.id)) saveCampaignHole(course.id, holeIndex, myRecord(), !room);
+  else if (!testing && isRanked(course.id)) saveBest(course.id, holeIndex, myRecord()[holeIndex]);
   if (!testing) lifetime.hole(strokes, par, how === 'cup', game.themeId);
   const oldRecord = friendRecords[holeIndex];
   const isRecord = how === 'cup' && oldRecord != null && strokes < oldRecord;
@@ -1213,7 +1578,10 @@ function holeDone(strokes: number, how: 'cup' | 'max' | 'time' = 'cup') {
     const next = () => {
       if (!inGame || holeIndex !== hole) return;
       if (holeIndex + 1 < COURSE.length) advance(holeIndex + 1);
-      else finish();
+      else {
+        room?.finish();
+        finish();
+      }
     };
     later(() => {
       if (!inGame || holeIndex !== hole) return;
@@ -1241,10 +1609,13 @@ function updateWaiting() {
   const left = stillPlaying();
   const info = $('wait-info');
   info.hidden = left.length === 0;
-  info.textContent = left.length === 1 ? `Warte auf ${left[0].name} …` : `Warte auf ${left.length} Spieler …`;
+  info.textContent = isWatching() ? 'Du schaust zu' : left.length === 1 ? `Warte auf ${left[0].name} …` : `Warte auf ${left.length} Spieler …`;
   if (spectating && !left.some((p) => p.id === spectating)) setSpectate(left[0]?.id ?? null);
   else if (!spectating && left.length) setSpectate(left[0].id);
 }
+
+/** Schaltet dieser Browser die Runde weiter? Nicht, solange der eigene Stand veraltet sein kann */
+const leads = () => !!room?.isHost && room.connected && !sync.waiting;
 
 // Timer und Host-Logik (Weiterschalten, wenn alle fertig sind)
 setInterval(() => {
@@ -1265,7 +1636,13 @@ setInterval(() => {
     holeDone(holeMax(), 'time');
   }
 
-  if (room?.isHost && !advancing) {
+  if (leads() && !activePlayers().length) {
+    // Alle Mitspieler sind gegangen, nur Zuschauer übrig
+    room!.finish();
+    finish();
+    return;
+  }
+  if (leads() && !advancing) {
     const allDone = activePlayers().every((p) => scores.get(p.id)?.[holeIndex] != null);
     // Sicherheitsnetz, falls jemand hängt: kurz nach Ablauf der Zeit trotzdem weiter
     if (allDone || elapsed > holeTime() + 8) {
@@ -1309,16 +1686,15 @@ function buildTick() {
     placedBy.add(myId);
     toast('Zeit um', true);
     renderBuild();
-    if (!isMulti()) beginHole(buildRound);
+    if (!isMulti()) startRound();
   }
-  if (isMulti() && room?.isHost && !advancing) {
+  if (isMulti() && leads() && !advancing) {
     const all = activePlayers().every((p) => placedBy.has(p.id));
     if (all || elapsed > BUILD_TIME + 4) {
       advancing = true;
       setTimeout(() => {
         if (!inGame || !room || phase !== 'build') return;
-        room.nextHole(buildRound, items);
-        beginHole(buildRound);
+        startRound();
       }, 1200);
     }
   }
@@ -1350,7 +1726,7 @@ setInterval(() => {
   const situation = game.situation;
   // eigener Ball ist fertig: keine Tipps zum Schlagen mehr
   const state = myDone && situation !== 'freecam' ? (spectating && !paused ? 'watch' : null) : situation;
-  tips.update(!inGame ? null : building ? 'build' : state);
+  tips.update(!inGame && !practice.active ? null : building ? 'build' : state);
 }, 150);
 $('stage').addEventListener('pointermove', (e) => {
   const looking = e.pointerType === 'touch' ? game.situation !== 'charge' : !!(e.buttons & 2);
@@ -1400,22 +1776,26 @@ function finish() {
     backToEditor();
     return;
   }
+  const played = participants.includes(myId);
   inGame = false;
   phase = 'play';
   game.startBuild(null);
   setSpectate(null);
+  if (room) updatePlayers(room.players);
   publishListing();
   const mine = scores.get(myId) ?? [];
+  if (room && played) saveRound(room.code, myName(), mine, traps.bonus(myId));
   const totals = participants.map(totalOf);
-  lifetime.round({ strokes: mine, pars: COURSE.map((h) => h.par), players: participants.length, won: totalOf(myId) <= Math.min(...totals), party: !!course.party });
-  if (room) saveRound(room.code, myName(), mine, traps.bonus(myId));
+  if (played) lifetime.round({ strokes: mine, pars: COURSE.map((h) => h.par), players: participants.length, won: totalOf(myId) <= Math.min(...totals), party: !!course.party });
   show('end');
   startCeremony(game, activePlayers(), totalOf);
   renderBoard();
   renderRewards(mine);
-  statsBy.set(myId, myStats);
-  room?.sendStats(myId, myStats);
-  room?.sendTrap({ id: myId, caught: traps.of(myId) });
+  if (played) {
+    statsBy.set(myId, myStats);
+    room?.sendStats(myId, myStats);
+    room?.sendTrap({ id: myId, caught: traps.of(myId) });
+  }
   renderAwards();
   $('again').hidden = !!room && !room.isHost;
 }
@@ -1509,6 +1889,7 @@ function renderAwards() {
 $('again').onclick = () => {
   const ids = room ? players.map((p) => p.id) : [myId];
   const seed = newSeed();
+  roundMeta = room?.meta ?? null;
   room?.start(ids, seed);
   startGame(ids, seed);
 };
@@ -1549,7 +1930,7 @@ function renderBoard() {
   const anyTrap = players.some((p) => traps.bonus(p.id) > 0);
   const head = `<tr><th></th>${COURSE.map((_, i) => `<th>${i + 1}</th>`).join('')}${anyTrap ? '<th>Fallen</th>' : ''}<th>Gesamt</th></tr>`;
   const par = `<tr class="par"><td>Par</td>${COURSE.map((h) => `<td>${h.par}</td>`).join('')}${anyTrap ? '<td></td>' : ''}<td>${COURSE.reduce((a, h) => a + h.par, 0)}</td></tr>`;
-  const rows = (inGame && participants.length ? players.filter((p) => participants.includes(p.id)) : players)
+  const rows = (participants.length ? players.filter((p) => participants.includes(p.id)) : players)
     .map((p) => {
       const s = scores.get(p.id) ?? [];
       return { p, s, total: totalOf(p.id), trap: traps.bonus(p.id), done: s.filter((x) => x != null).length };
@@ -1598,7 +1979,7 @@ function setPaused(p: boolean) {
   $('leave-game').textContent = testing ? 'Zum Editor' : room ? 'Lobby verlassen' : 'Hauptmenü';
 }
 
-$('menu-btn').onclick = () => setPaused(true);
+$('menu-btn').onclick = () => (practice.active ? $('practice-back').click() : setPaused(true));
 $('resume').onclick = () => setPaused(false);
 // Einstellungen legen sich über Startseite oder Pausenmenü und führen dorthin zurück
 for (const [button, below] of [['open-settings', 'home'], ['pause-settings', 'pause']]) {
@@ -1626,6 +2007,10 @@ window.addEventListener('keydown', (e) => {
     settings.close();
     return;
   }
+  if (e.key === 'Escape' && practice.active) {
+    if (!game.cancelCharge()) $('practice-back').click();
+    return;
+  }
   if (e.key === 'Escape' && inGame && !$('hud').classList.contains('hidden')) {
     if (testing && !paused && !game.cancelCharge()) {
       backToEditor();
@@ -1642,6 +2027,15 @@ window.addEventListener('keydown', (e) => {
     $('board').classList.toggle('hidden');
   }
 });
+
+// Einladungslink geöffnet? Erst hier am Ende, weil joinRoom sofort eine Seite zeigen kann
+const params = new URLSearchParams(location.search);
+const linkCode = params.get('room')?.toUpperCase();
+if (isRoomCode(linkCode) && onlineAvailable) {
+  codeInput.value = linkCode;
+  // ohne Namen öffnet sich erst „Mein Ball“, danach geht es direkt in die Lobby
+  joinRoom(linkCode);
+}
 
 // Link auf eine geteilte Strecke (?course=<id>)
 const linkCourse = params.get('course');
@@ -1668,6 +2062,7 @@ if (params.has('debug')) Object.assign(window, { cp: {
       replay: showReplay,
       stat: addStat,
       finish,
+      online: () => ({ players, scores: Object.fromEntries(scores), host: room?.isHost, connected: room?.connected, meta: room?.meta, waiting: sync.waiting, inGame, practice: practice.active, liveStrokes: Object.fromEntries(liveStrokes) }),
       state: () => ({ holeIndex, myDone, spectating, participants, phase, items: items.length }),
       place: (type: ItemType, pos: [number, number, number]) => {
         pickItem(type);

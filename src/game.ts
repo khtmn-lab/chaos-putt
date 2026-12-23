@@ -19,6 +19,7 @@ import { longRoute, type Route } from './course/route';
 import { NameTags } from './nametags';
 import { itemThumb } from './item-thumbs';
 import { SlowMo } from './slowmo';
+import { GhostMotion } from './online/motion';
 import { colorTexture, ownerRing, spinBall, TubeRide } from './gadgets';
 import { ambience } from './ambience';
 import { Crossfade } from './crossfade';
@@ -140,7 +141,6 @@ interface Ghost {
   target: THREE.Vector3;
   vel: THREE.Vector3;
   hitAt: number;
-  lastAt: number;
   /** Zusammenstoßen erst, wenn sich die Bälle einmal getrennt haben (kein Glitch beim gemeinsamen Start) */
   armed: boolean;
   /** Wartet noch am Start (steht nur zur Ansicht neben dem Abschlag) */
@@ -149,6 +149,8 @@ interface Ghost {
   look: string;
   color: string;
   name: string;
+  /** Gepufferte Bewegung, siehe src/online/motion.ts */
+  motion: GhostMotion;
   /** Letzte Meldung, wohin der Mitspieler zielt */
   aim: { yaw: number; power: number; at: number } | null;
 }
@@ -885,6 +887,25 @@ export class Game {
     this.aimArrow.hide();
   }
 
+  /** Eigener Ball für den Wiedereinstieg: letzte Ruheposition und Schläge */
+  get rest(): { p: Vec3; strokes: number } {
+    const r = this.lastRest;
+    return { p: [+r.x.toFixed(3), +r.y.toFixed(3), +r.z.toFixed(3)], strokes: this.strokes };
+  }
+
+  /** Im laufenden Loch von hier weiterspielen (nach loadHole), auf Wunsch mit Blick zum Loch */
+  resume(p: Vec3, strokes: number, faceCup = false) {
+    this.strokes = strokes;
+    this.sunk = false;
+    this.inCup = false;
+    this.sinkAnim = 0;
+    this.shot = null;
+    this.ballMesh.visible = true;
+    this.placeBall(new CANNON.Vec3(...p));
+    if (faceCup) this.yaw = this.aimYaw = Math.atan2(p[0] - this.cup.x, p[2] - this.cup.z);
+    this.ev.onStroke(strokes);
+  }
+
   /** Kamera folgt dem Ball eines Mitspielers (null = eigener Ball) */
   spectate(id: string | null) {
     this.spectateId = id;
@@ -1181,13 +1202,14 @@ export class Game {
 
   // ---------- Mitspieler ----------
 
-  setGhost(id: string, color: string, pos: [number, number, number] | null, skin?: string, name?: string) {
+  /** sentAt = Uhr des Absenders in Sekunden */
+  setGhost(id: string, color: string, pos: [number, number, number] | null, skin?: string, name?: string, sentAt?: number) {
     let g = this.ghosts.get(id);
     if (!g) {
       const mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 20, 14), ballMaterial(color, skin, 0.9));
       mesh.castShadow = true;
       this.scene.add(mesh);
-      g = { mesh, target: new THREE.Vector3(), vel: new THREE.Vector3(), lastAt: 0, hitAt: 0, armed: false, waiting: false, look: `${color}|${skin}`, color, name: '', aim: null };
+      g = { mesh, target: new THREE.Vector3(), vel: new THREE.Vector3(), hitAt: 0, armed: false, waiting: false, look: `${color}|${skin}`, color, name: '', aim: null, motion: new GhostMotion() };
       this.ghosts.set(id, g);
     } else if (pos && g.look !== `${color}|${skin}`) {
       g.look = `${color}|${skin}`;
@@ -1202,22 +1224,13 @@ export class Game {
     }
     // liegt noch auf dem Startpunkt: weiter neben dem Abschlag zeigen
     if (g.waiting && this.hole && Math.hypot(pos[0] - this.hole.start[0], pos[2] - this.hole.start[2]) < 0.15) return;
-    const now = performance.now();
     if (!g.mesh.visible || g.waiting) {
       g.waiting = false;
       g.mesh.position.set(...pos);
       g.vel.set(0, 0, 0);
+      g.motion.reset(pos);
       g.armed = false;
-    } else if (g.target.distanceTo(new THREE.Vector3(...pos)) > 4) {
-      // zurückgesetzt nach dem Aus: springen statt quer über die Bahn gleiten
-      g.mesh.position.set(...pos);
-      g.vel.set(0, 0, 0);
-    } else if (g.lastAt) {
-      // Geschwindigkeit aus den letzten beiden Positionen schätzen (für echte Stöße)
-      const dt = Math.max(0.03, (now - g.lastAt) / 1000);
-      g.vel.set(pos[0] - g.target.x, pos[1] - g.target.y, pos[2] - g.target.z).divideScalar(dt).clampLength(0, 15);
-    }
-    g.lastAt = now;
+    } else g.motion.push(pos, now(), sentAt);
     g.mesh.visible = true;
     g.target.set(...pos);
   }
@@ -1256,7 +1269,6 @@ export class Game {
         if (d > BALL_R * 2 + 0.05) g.armed = true;
         continue;
       }
-      if (now - g.lastAt > 250) g.vel.set(0, 0, 0);
       if (d >= BALL_R * 2 || d < 1e-4 || now - g.hitAt < 250) continue;
       const n = new THREE.Vector3(dx, 0, dz);
       if (n.lengthSq() < 1e-8) continue;
@@ -1287,9 +1299,8 @@ export class Game {
     this.ghostTrailAt += dt;
     if (this.ghostTrailAt < 0.03) return;
     this.ghostTrailAt = 0;
-    const now = performance.now();
     for (const [id, g] of this.ghosts) {
-      if (!g.mesh.visible || g.waiting || now - g.lastAt > 250) continue;
+      if (!g.mesh.visible || g.waiting) continue;
       const { trail } = this.styleOf(id);
       if (g.vel.length() > trailSpeed(trail)) emitTrail(this.fx, trail, g.mesh.position, new THREE.Color(g.color));
     }
@@ -1855,7 +1866,7 @@ export class Game {
       this.ballMesh.position.lerp(new THREE.Vector3(this.cup.x, this.cup.y - CUP_DEPTH + BALL_R, this.cup.z), this.sinkAnim);
     }
 
-    for (const g of this.ghosts.values()) g.mesh.position.lerp(g.target, Math.min(1, dt * 12));
+    for (const g of this.ghosts.values()) g.motion.apply(g.mesh.position, g.vel, now());
     if (!this.replay) this.ghostTrails(dt);
     // Nebelbank: dichter Nebel, Himmel verschwindet
     const fogOn = this.fogShots > 0 && !this.build && !this.sunk;
@@ -2120,6 +2131,22 @@ export class Game {
     if (!pk || pk.gen !== +m[2] || !pk.model.visible) return;
     pk.model.visible = false;
     pk.respawnAt = this.time() + RESPAWN;
+  }
+
+  /** Wie oft jede Kiste schon neu erschienen ist und in wie vielen Sekunden sie wiederkommt (0 = steht da) */
+  get boxes(): [number, number][] {
+    return this.pickups.map((pk) => [pk.gen, pk.model.visible ? 0 : Math.max(0.1, pk.respawnAt - this.time())]);
+  }
+
+  /** Stand der Kisten von einem Mitspieler übernehmen (nach setPowerups) */
+  setBoxes(boxes: [number, number][]) {
+    this.pickups.forEach((pk, i) => {
+      if (!boxes[i]) return;
+      const [gen, wait] = boxes[i];
+      pk.gen = gen;
+      pk.model.visible = !wait;
+      pk.respawnAt = this.time() + wait;
+    });
   }
 
   private collectPickups() {

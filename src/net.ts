@@ -1,6 +1,7 @@
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import type { PlacedItem } from './course/types';
 import type { ShotRecord } from './game';
+import type { HelloMsg, StateMsg } from './online/snapshot';
 import type { TrapMsg } from './traps';
 import * as check from './validate';
 
@@ -12,9 +13,18 @@ export const supabase: SupabaseClient | null =
     ? createClient(url, key, {
         // Es gibt keine Anmelde-Links. Sonst könnte ein fremder Link (#access_token=...) jemanden heimlich in einen anderen Account einloggen.
         auth: { detectSessionInUrl: false },
+        // Eine tote Verbindung (WLAN weg) fällt nach höchstens zwei Abständen auf, danach verbindet die Bibliothek neu
+        realtime: { heartbeatIntervalMs: 5000 },
       })
     : null;
 export const onlineAvailable = supabase !== null;
+
+/** Antwortzeit des Servers in ms */
+let ping = 0;
+supabase?.realtime.onHeartbeat((status, latency) => {
+  if (status === 'ok' && latency !== undefined) ping = latency;
+});
+export const serverPing = () => ping;
 
 export interface LobbyMeta {
   name: string;
@@ -22,6 +32,14 @@ export interface LobbyMeta {
   mode: string;
   isPublic: boolean;
   maxPlayers: number;
+  /** Zeitlimit pro Loch in Sekunden, fehlt = wie im Kurs */
+  time?: number;
+  /** Höchstzahl der Schläge, fehlt = wie im Kurs */
+  strokes?: number;
+  /** Zählt mit jeder Änderung hoch, die höchste gilt */
+  rev?: number;
+  /** Kennungen (Spieler und Account) entfernter Mitspieler */
+  kicked?: string[];
   /** Rundenzahl im Chaos-Modus */
   rounds?: number;
 }
@@ -38,6 +56,12 @@ export interface PlayerInfo {
   cup?: string;
   /** Id des Accounts, fehlt bei Gästen */
   account?: string;
+  /** Wann diese Angaben gesendet wurden */
+  at?: number;
+  /** Bereit für die nächste Runde */
+  ready?: boolean;
+  /** Fassung des Spiels, siehe src/online/version.ts */
+  build?: number;
   /** Nur beim Host gesetzt: Einstellungen der Lobby */
   lobby?: LobbyMeta;
 }
@@ -55,6 +79,8 @@ export interface BallState {
   hole: number;
   p: [number, number, number];
   strokes: number;
+  /** Uhr des Absenders in ms, für gleichmäßiges Abspielen */
+  t?: number;
 }
 
 /** Zielen eines Spielers, damit Zuschauer mitfiebern können. power -1 = gerade geschlagen */
@@ -82,7 +108,7 @@ export interface ScoreMsg {
 
 type Handlers = {
   onPlayers: (players: PlayerInfo[]) => void;
-  onStart: (participants: string[], seed?: number) => void;
+  onStart: (participants: string[], seed?: number, meta?: LobbyMeta) => void;
   onHole: (index: number, items?: PlacedItem[]) => void;
   onBuild: (round: number) => void;
   onPlace: (owner: string, item: PlacedItem | null) => void;
@@ -101,6 +127,15 @@ type Handlers = {
   onStats?: (id: string, stats: Stats) => void;
   /** Ein Spieler wurde vom Gegenstand eines anderen von der Bahn geworfen */
   onTrap?: (m: TrapMsg) => void;
+  /** Verbindung steht (auch nach einer Unterbrechung wieder) */
+  onLink?: () => void;
+  onHello?: (m: HelloMsg) => void;
+  onState?: (m: StateMsg) => void;
+  onPulse?: (id: string, ping: number) => void;
+  /** Jemand ist absichtlich gegangen */
+  onBye?: (id: string) => void;
+  /** Der Host hat mich entfernt */
+  onKicked?: () => void;
 };
 
 /** So viele Einträge werden höchstens beachtet, falls jemand einen Kanal flutet */
@@ -110,7 +145,14 @@ const MAX_LISTINGS = 50;
 /** Ein Raum = ein Supabase-Realtime-Kanal mit Presence (wer ist da) und Broadcast (Bälle, Punkte). */
 export class Room {
   private channel: RealtimeChannel;
+  /** Wer laut Server gerade da ist, der erste ist Host */
   players: PlayerInfo[] = [];
+  /** false während einer Unterbrechung */
+  connected = false;
+  /** Vom Host entfernt */
+  kicked = false;
+  /** Neueste bekannte Einstellungen, auch wenn der Host gerade weg ist */
+  private lobby?: LobbyMeta;
 
   constructor(
     public code: string,
@@ -126,17 +168,27 @@ export class Room {
         const state = this.channel.presenceState<PlayerInfo>();
         const list: PlayerInfo[] = [];
         for (const [key, metas] of Object.entries(state)) {
-          const p = check.playerInfo(metas[0], key);
+          // Nach einer Unterbrechung steht kurz noch der alte Eintrag daneben
+          const p = metas.map((m) => check.playerInfo(m, key)).reduce((a, b) => (!a || (b && b.at! >= a.at!) ? b : a), null);
           if (p) list.push(p);
         }
         list.sort((a, b) => a.joinedAt - b.joinedAt);
+        for (const p of list) this.learn(p.lobby);
+        const kicked = this.lobby?.kicked ?? [];
+        const isKicked = (p: PlayerInfo) => kicked.includes(p.id) || (!!p.account && kicked.includes(p.account));
+        if (isKicked(this.me)) {
+          this.kicked = true;
+          this.h.onKicked?.();
+          return;
+        }
+        for (let i = list.length - 1; i >= 0; i--) if (isKicked(list[i])) list.splice(i, 1);
         const mine = list.find((p) => p.id === me.id);
         list.length = Math.min(list.length, MAX_PRESENT);
         if (mine && !list.includes(mine)) list.push(mine);
         this.players = list;
         this.h.onPlayers(list);
       })
-      .on('broadcast', { event: 'start' }, this.on(check.startMsg, (m) => this.h.onStart(m.participants, m.seed)))
+      .on('broadcast', { event: 'start' }, this.on(check.startMsg, (m) => this.h.onStart(m.participants, m.seed, m.meta)))
       .on('broadcast', { event: 'hole' }, this.on(check.holeMsg, (m) => this.h.onHole(m.index, m.items)))
       .on('broadcast', { event: 'build' }, this.on(check.buildMsg, (round) => this.h.onBuild(round)))
       .on('broadcast', { event: 'place' }, this.on(check.placeMsg, (m) => this.isOther(m.owner) && this.h.onPlace(m.owner, m.item)))
@@ -149,7 +201,15 @@ export class Room {
       .on('broadcast', { event: 'shot' }, this.on(check.shotMsg, (m) => this.isOther(m.id) && this.h.onShot?.(m)))
       .on('broadcast', { event: 'replay' }, this.on(check.replayMsg, (m) => this.h.onReplay?.(m.hole, m.id)))
       .on('broadcast', { event: 'stats' }, this.on(check.statsMsg, (m) => this.isOther(m.id) && this.h.onStats?.(m.id, m.stats)))
-      .on('broadcast', { event: 'trap' }, this.on(check.trapMsg, (m) => this.isOther(m.id) && this.h.onTrap?.(m)));
+      .on('broadcast', { event: 'trap' }, this.on(check.trapMsg, (m) => this.isOther(m.id) && this.h.onTrap?.(m)))
+      .on('broadcast', { event: 'hello' }, this.on(check.helloMsg, (m) => this.isOther(m.id) && this.h.onHello?.(m)))
+      .on('broadcast', { event: 'state' }, this.on(check.stateMsg, (m) => this.h.onState?.(m)))
+      .on('broadcast', { event: 'pulse' }, this.on(check.pulseMsg, (m) => this.isOther(m.id) && this.h.onPulse?.(m.id, m.ping)))
+      .on('broadcast', { event: 'bye' }, this.on(check.byeMsg, (id) => this.isOther(id) && this.h.onBye?.(id)));
+  }
+
+  private learn(meta: LobbyMeta | undefined) {
+    if (meta && (!this.lobby || (meta.rev ?? 0) > (this.lobby.rev ?? 0))) this.lobby = meta;
   }
 
   /** Nachricht erst prüfen, dann weitergeben; ungültige fallen weg */
@@ -165,98 +225,132 @@ export class Room {
     return id !== this.me.id && this.players.some((p) => p.id === id);
   }
 
+  /** Meldet sich nach jeder Unterbrechung von selbst wieder an */
   join(): Promise<void> {
+    this.learn(this.me.lobby);
     return new Promise((resolve, reject) => {
       this.channel.subscribe(async (status) => {
-        if (status === 'SUBSCRIBED') {
-          await this.channel.track(this.me);
+        this.connected = status === 'SUBSCRIBED';
+        if (this.connected) {
+          await this.track();
+          this.h.onLink?.();
           resolve();
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          reject(new Error(`Verbindung fehlgeschlagen (${status})`));
+          reject(new Error('Keine Verbindung'));
         }
       });
     });
+  }
+
+  private async track() {
+    // Ohne Verbindung nicht nötig: beim Wiederverbinden wird immer neu angemeldet
+    if (this.connected) await this.channel.track({ ...this.me, at: Date.now() });
   }
 
   get isHost(): boolean {
     return this.players.length > 0 && this.players[0].id === this.me.id;
   }
 
-  /** Lobby-Einstellungen, wie sie der aktuelle Host veröffentlicht hat */
+  /** Lobby-Einstellungen in der neuesten bekannten Fassung */
   get meta(): LobbyMeta | undefined {
-    return this.players.find((p) => p.lobby)?.lobby ?? this.me.lobby;
+    return this.lobby;
   }
 
-  /** Als neuer Host die Einstellungen übernehmen und veröffentlichen */
+  /** Muss der Host die Einstellungen (neu) veröffentlichen? */
+  get metaStale(): boolean {
+    return this.isHost && !!this.lobby && this.me.lobby?.rev !== this.lobby.rev;
+  }
+
+  /** Als Host die Einstellungen übernehmen oder ändern und veröffentlichen */
   async claimMeta(meta: LobbyMeta) {
-    this.me = { ...this.me, lobby: meta };
-    await this.channel.track(this.me);
+    this.lobby = { ...meta, rev: (this.lobby?.rev ?? 0) + 1 };
+    this.me = { ...this.me, lobby: this.lobby };
+    await this.track();
+  }
+
+  /** Während einer Unterbrechung geht nichts raus; danach gleicht src/online/snapshot.ts alles ab */
+  private send(event: string, payload: object) {
+    if (this.connected) void this.channel.send({ type: 'broadcast', event, payload });
   }
 
   start(participants: string[], seed: number) {
-    this.channel.send({ type: 'broadcast', event: 'start', payload: { participants, seed } });
+    this.send('start', { participants, seed, meta: this.meta });
   }
 
   nextHole(index: number, items?: PlacedItem[]) {
-    this.channel.send({ type: 'broadcast', event: 'hole', payload: { index, items } });
+    this.send('hole', { index, items });
   }
 
   startBuild(round: number) {
-    this.channel.send({ type: 'broadcast', event: 'build', payload: { round } });
+    this.send('build', { round });
   }
 
   sendUsed(id: string, by: string) {
-    this.channel.send({ type: 'broadcast', event: 'used', payload: { id, by } });
+    this.send('used', { id, by });
   }
 
   sendHit(target: string, dv: [number, number, number]) {
-    this.channel.send({ type: 'broadcast', event: 'hit', payload: { target, dv } });
+    this.send('hit', { target, dv });
   }
 
   sendPlace(owner: string, item: PlacedItem | null) {
-    this.channel.send({ type: 'broadcast', event: 'place', payload: { owner, item } });
+    this.send('place', { owner, item });
   }
 
   finish() {
-    this.channel.send({ type: 'broadcast', event: 'finish', payload: {} });
+    this.send('finish', {});
   }
 
   sendBall(s: BallState) {
-    this.channel.send({ type: 'broadcast', event: 'ball', payload: s });
+    this.send('ball', { ...s, t: Date.now() });
   }
 
   sendAim(a: AimMsg) {
-    this.channel.send({ type: 'broadcast', event: 'aim', payload: a });
+    this.send('aim', a);
   }
 
   sendScore(s: ScoreMsg) {
-    this.channel.send({ type: 'broadcast', event: 'score', payload: s });
+    this.send('score', s);
   }
 
   sendShot(s: ShotMsg) {
-    this.channel.send({ type: 'broadcast', event: 'shot', payload: s });
+    this.send('shot', s);
   }
 
   sendReplay(hole: number, id: string) {
-    this.channel.send({ type: 'broadcast', event: 'replay', payload: { hole, id } });
+    this.send('replay', { hole, id });
   }
 
   sendTrap(m: TrapMsg) {
-    this.channel.send({ type: 'broadcast', event: 'trap', payload: m });
+    this.send('trap', m);
   }
 
   sendStats(id: string, stats: Stats) {
-    this.channel.send({ type: 'broadcast', event: 'stats', payload: { id, stats } });
+    this.send('stats', { id, stats });
+  }
+
+  sendHello(m: HelloMsg) {
+    this.send('hello', m);
+  }
+
+  sendState(m: StateMsg) {
+    this.send('state', m);
+  }
+
+  sendPulse() {
+    this.send('pulse', { id: this.me.id, ping: Math.round(ping) });
   }
 
   /** Eigene Daten (z.B. neues Ball-Design) in der Lobby aktualisieren */
   async updateMe(patch: Partial<PlayerInfo>) {
     this.me = { ...this.me, ...patch };
-    await this.channel.track(this.me);
+    await this.track();
   }
 
   leave() {
-    this.channel.unsubscribe();
+    this.send('bye', { id: this.me.id });
+    this.connected = false;
+    void this.channel.unsubscribe();
   }
 }
 
@@ -288,7 +382,10 @@ export class Directory {
     });
     this.ready = new Promise((resolve) => {
       this.channel.subscribe((status) => {
-        if (status === 'SUBSCRIBED') resolve();
+        if (status !== 'SUBSCRIBED') return;
+        resolve();
+        // Nach einer Unterbrechung den eigenen Eintrag wieder aushängen
+        if (this.current) void this.channel.track(this.current);
       });
     });
   }

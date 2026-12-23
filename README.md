@@ -89,7 +89,9 @@ Jeder Push auf `main` wird automatisch per GitHub Actions auf GitHub Pages verö
 
 Das Supabase-Projekt `chaos-putt` ist eingerichtet, URL und Publishable Key stehen in `.env.production` / `.env.development` (die sind öffentlich gedacht, der Schutz läuft über Row Level Security). Die Tabelle kommt aus `supabase/migrations/`.
 
-Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast für Ballpositionen und Punkte), dafür braucht es keine Tabellen.
+Multiplayer läuft über Supabase Realtime (Presence für die Lobby, Broadcast für Ballpositionen und Punkte), dafür braucht es keine Tabellen. „Freunde online“ und Einladungen kommen aus der Migration `20261223180000_friends_online.sql`; solange sie fehlt, blendet das Spiel die Liste aus.
+
+Wer die Verbindung verliert oder neu lädt, bekommt den Stand der Runde von einem Mitspieler (`src/online/snapshot.ts`) und bleibt so lange 20 Sekunden in der Runde. Neue Zustände einer Runde müssen darum in `Snapshot` ergänzt werden.
 
 ## Backups
 
@@ -141,6 +143,7 @@ Vor jeder Wiederherstellung wird der aktuelle Stand gesichert, gelöscht wird da
 - `src/aiming.ts` – Zielpfeil, sichtbarer Schläger, Landepunkt; `src/marks.ts` – Rollspuren und Schmutz am Ball; `src/camera.ts` – Kamera weicht Hindernissen aus, Blick von oben.
 - `src/nametags.ts` – Namen über den Bällen; `src/progress.ts` – Fortschrittsleiste (Weg zum Loch aus `course/route.ts`); `src/slowmo.ts` – wann und wie die Zeitlupe am Loch läuft.
 - `src/net.ts` – Räume über Supabase Realtime, öffentliche Lobby-Liste, Runden speichern.
+- `src/online/` – Wiederverbinden, Zuschauen, Verbindungsanzeige, Übungsgrün, Freunde online, Hinweis auf neue Version.
 - `src/main.ts` – Menüs, Lobby, Ablauf, Timer, Punkte.
 
 ## Bahnen bauen
