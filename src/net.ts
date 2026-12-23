@@ -1,5 +1,6 @@
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
-import type { PlacedItem } from './course/types';
+import type { ItemType, PlacedItem } from './course/types';
+import type { Hold } from './holds';
 import type { ShotRecord } from './game';
 import type { HelloMsg, StateMsg } from './online/snapshot';
 import type { TrapMsg } from './traps';
@@ -42,6 +43,10 @@ export interface LobbyMeta {
   kicked?: string[];
   /** Rundenzahl im Chaos-Modus */
   rounds?: number;
+  /** Bauzeit im Chaos-Modus in Sekunden, fehlt = normal */
+  build?: number;
+  /** Gegenstände, die der Host abgewählt hat */
+  off?: ItemType[];
   /** Bälle stoßen nicht zusammen */
   noBump?: boolean;
   /** Wem die Leitung übergeben wurde. Fehlt er oder ist er weg, leitet, wer am längsten da ist */
@@ -121,8 +126,11 @@ type Handlers = {
   onHole: (index: number, items?: PlacedItem[], tied?: string[]) => void;
   onBuild: (round: number) => void;
   onPlace: (owner: string, item: PlacedItem | null) => void;
+  /** Wo ein Mitspieler seinen Gegenstand gerade hinhält, null = nichts in der Hand */
+  onHold?: (owner: string, hold: Hold | null) => void;
   /** Einmal-Gegenstand (Mine) wurde ausgelöst und verschwindet */
   onUsed?: (m: { id: string; by?: string }) => void;
+  onWorn?: (id: string) => void;
   /** Ein anderer Spieler hat meinen Ball angestoßen */
   onHit?: (target: string, dv: [number, number, number]) => void;
   onFinish: () => void;
@@ -206,6 +214,8 @@ export class Room {
       .on('broadcast', { event: 'hole' }, this.on(check.holeMsg, (m) => this.h.onHole(m.index, m.items, m.tied)))
       .on('broadcast', { event: 'build' }, this.on(check.buildMsg, (round) => this.h.onBuild(round)))
       .on('broadcast', { event: 'place' }, this.on(check.placeMsg, (m) => this.isOther(m.owner) && this.h.onPlace(m.owner, m.item)))
+      .on('broadcast', { event: 'hold' }, this.on(check.holdMsg, (m) => this.isOther(m.owner) && this.h.onHold?.(m.owner, m.hold)))
+      .on('broadcast', { event: 'worn' }, this.on(check.wornMsg, (id) => this.h.onWorn?.(id)))
       .on('broadcast', { event: 'used' }, this.on(check.usedMsg, (m) => this.h.onUsed?.(m)))
       .on('broadcast', { event: 'hit' }, this.on(check.hitMsg, (m) => this.h.onHit?.(m.target, m.dv)))
       .on('broadcast', { event: 'finish' }, () => this.h.onFinish())
@@ -300,6 +310,11 @@ export class Room {
     this.send('build', { round });
   }
 
+  /** Mein Ball hat einen Gegenstand getroffen */
+  sendWorn(id: string) {
+    this.send('worn', { id });
+  }
+
   sendUsed(id: string, by: string) {
     this.send('used', { id, by });
   }
@@ -310,6 +325,10 @@ export class Room {
 
   sendPlace(owner: string, item: PlacedItem | null) {
     this.send('place', { owner, item });
+  }
+
+  sendHold(owner: string, hold: Hold | null) {
+    this.send('hold', { owner, hold });
   }
 
   finish() {

@@ -17,6 +17,7 @@ const INFO: Record<EffectKind, { name: string; anti?: boolean; icon: string }> =
   magnet: { name: 'Magnetloch', icon: '<path d="M6.5 3v9a5.5 5.5 0 0 0 11 0V3" style="stroke-width:4.6"/><path d="M4 7.2h5M15 7.2h5" style="stroke:#fff;stroke-width:1.5"/>' },
   turbo: { name: 'Rückenwind', icon: '<path d="M2.5 9h11a3 3 0 1 0-3-3M2.5 13h16a3 3 0 1 1-3 3M2.5 17h7a2.3 2.3 0 1 1-2.3 2.3"/>' },
   angel: { name: 'Schutzengel', icon: '<ellipse cx="12" cy="4.2" rx="4.2" ry="1.7"/><circle class="f" cx="12" cy="13" r="3.6"/><path class="f" d="M7.6 11.5C5.5 8.8 3.4 8.4 1.8 8.9c.2 4 2.2 6.6 6 6.6zM16.4 11.5c2.1-2.7 4.2-3.1 5.8-2.6-.2 4-2.2 6.6-6 6.6z"/>' },
+  shield: { name: 'Schild', icon: '<path class="f" d="M12 2.2 20 5v6.2c0 5-3.4 8.6-8 10.6-4.6-2-8-5.6-8-10.6V5z"/><path d="m8.4 11.6 2.6 2.6 4.8-5" style="stroke:#fff;stroke-width:2.2"/>' },
   brake: { name: 'Handbremse', icon: '<circle cx="12" cy="12" r="6.6"/><path d="M12 8.6v4M12 15.4v.1M4.4 5.4a10.2 10.2 0 0 0 0 13.2M19.6 5.4a10.2 10.2 0 0 1 0 13.2"/>' },
   cat: { name: 'Katzi', anti: true, icon: '<path class="f" d="M4 3.5 8.5 6.8a10 10 0 0 1 7 0L20 3.5v9.5c0 4.5-3.5 7.5-8 7.5s-8-3-8-7.5z"/><path d="M9 11.5v1.5M15 11.5v1.5M10.5 16.3l1.5-1 1.5 1" style="stroke:#fff;stroke-width:1.7"/>' },
   shaky: { name: 'Zitterhand', anti: true, icon: '<path d="M12 21V9M8.5 11.5 12 8l3.5 3.5"/><path d="M5.5 6c-2 2 2 4 0 6s2 4 0 6M18.5 6c2 2-2 4 0 6s-2 4 0 6"/>' },

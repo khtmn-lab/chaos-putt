@@ -17,12 +17,14 @@ export class ProgressBar {
   private rail: HTMLElement;
   private info: HTMLElement;
   private fill: HTMLElement;
+  private box: HTMLElement;
   private rows = new Map<string, { dot: HTMLElement; label: HTMLElement }>();
 
   constructor(private root: HTMLElement) {
-    root.innerHTML = '<div class="pg-info"></div><div class="pg-rail"><div class="pg-fill"></div><div class="pg-flag"></div></div>';
+    root.innerHTML = '<div class="pg-info"></div><div class="pg-rail"><div class="pg-fill"></div><div class="pg-box" hidden>?</div><div class="pg-flag"></div></div>';
     this.info = root.querySelector('.pg-info')!;
     this.rail = root.querySelector('.pg-rail')!;
+    this.box = root.querySelector('.pg-box')!;
     this.fill = root.querySelector('.pg-fill')!;
   }
 
@@ -30,10 +32,13 @@ export class ProgressBar {
     this.root.hidden = true;
   }
 
-  update(runners: Runner[], length: number) {
+  /** box = Meter bis zum Loch ab der nächsten Überraschungskiste, null = keine mehr vor mir */
+  update(runners: Runner[], length: number, box: number | null = null) {
     this.root.hidden = false;
     const h = this.rail.clientHeight;
     const at = (r: Runner) => Math.max(0, Math.min(1, 1 - r.left / length)) * h;
+    this.box.hidden = box === null;
+    if (box !== null) this.box.style.bottom = `${Math.max(0, Math.min(1, 1 - box / length)) * h}px`;
     const sorted = [...runners].sort((a, b) => b.left - a.left);
     const ys = spread(sorted.map(at), ROW, 0, h);
     const best = Math.min(...runners.map((r) => r.left));

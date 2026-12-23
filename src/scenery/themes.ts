@@ -252,14 +252,15 @@ export interface SceneryPick {
  * Landschaft für Bahn/Runde Nr. index einer Partie: gemischte Reihenfolge ohne Wiederholung,
  * erst nach allen Landschaften geht es von vorn los. Gleicher seed = gleiche Landschaft bei allen Spielern.
  */
-export function pickScenery(seed: number, index: number): SceneryPick {
+export function pickScenery(seed: number, index: number, avoid: string[] = []): SceneryPick {
   const rand = mulberry(hash(seed, 4711));
   const order = [...THEMES];
   for (let i = order.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
     [order[i], order[j]] = [order[j], order[i]];
   }
-  return { theme: order[index % order.length], seed: hash(seed, index) };
+  const fits = order.filter((t) => !avoid.includes(t.id));
+  return { theme: fits[index % fits.length], seed: hash(seed, index) };
 }
 
 /** Feste Landschaft für Loch Nr. index einer Kampagne: sieht jedes Mal gleich aus */

@@ -58,7 +58,7 @@ export class TubeRide {
 /** Radius des Farbrings, der zeigt, wer den Gegenstand gebaut hat */
 const RING_R: Partial<Record<ItemType, number>> = {
   block: 1.3, bumper: 0.72, spinner: 0.6, kicker: 1.5, booster: 1.6, trampoline: 1.08, magnet: 0.65, wrecker: 1, launchpad: 1.3,
-  fan: 2.9, movingwall: 1, mine: 0.6, beer: 1.3, conveyor: 1.95, turntable: 1.5, flipper: 0.48, pipe: 1.5, fogger: 0.72, fakebox: 0.36, banana: 0.4,
+  fan: 2.9, movingwall: 1, mine: 0.6, beer: 1.3, conveyor: 1.95, turntable: 1.5, flipper: 0.48, pipe: 1.5, fogger: 0.72, fakebox: 0.36, banana: 0.4, hammer: 0.78,
 };
 
 export function ownerRing(item: PlacedItem, color: string): THREE.Object3D {
