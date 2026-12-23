@@ -155,7 +155,7 @@ export class Editor {
     this.game.editLook = editorScenery(this.c.theme);
     this.game.editLoad(holeToDef(this.hole, this.hi, this.c.powerups));
     this.snapItems();
-    this.decoY = this.hole.deco.map((d) => this.groundY(d.x, d.z));
+    this.decoY = this.hole.deco.map((d) => this.game.groundHeight(d.x, d.z));
     this.drawHelpers();
     if (this.placing) this.startPlacing(this.placing);
   }
@@ -178,13 +178,6 @@ export class Editor {
       moved = true;
     }
     if (moved) this.game.editLoad(holeToDef(this.hole, this.hi, this.c.powerups));
-  }
-
-  private groundY(x: number, z: number): number {
-    const ground = this.game.ground;
-    if (!ground) return -1.5;
-    const ray = new THREE.Raycaster(new THREE.Vector3(x, 60, z), new THREE.Vector3(0, -1, 0));
-    return ray.intersectObject(ground, false)[0]?.point.y ?? -1.5;
   }
 
   /** Auf das Raster (oder Viertelmeter) runden */

@@ -7,11 +7,14 @@ export interface DecoInfo {
   name: string;
   prop?: PropKind;
   landmark?: LandmarkKind;
+  /** Hoch genug, dass die Kamera ausweichen muss */
+  tree?: boolean;
   /** Platzbedarf bei Größe 1, so weit bleibt es vom Rand der Bahn weg */
   r: number;
 }
 
 const p = (name: string, kind: PropKind, r: number): DecoInfo => ({ name, prop: kind, r });
+const tree = (name: string, kind: PropKind, r = 0.8): DecoInfo => ({ ...p(name, kind, r), tree: true });
 const l = (name: string, kind: LandmarkKind): DecoInfo => ({
   name,
   landmark: kind,
@@ -22,15 +25,15 @@ const l = (name: string, kind: LandmarkKind): DecoInfo => ({
 
 /** Die Kürzel stehen in gespeicherten Strecken: nicht umbenennen */
 export const DECO: Record<string, DecoInfo> = {
-  oak: p('Laubbaum', 'oak', 0.8),
-  pine: p('Tanne', 'pine', 0.8),
-  birch: p('Birke', 'birch', 0.8),
-  cherry: p('Kirschbaum', 'cherry', 0.8),
-  autumnOak: p('Herbstbaum', 'autumnOak', 0.8),
-  snowPine: p('Schneetanne', 'snowPine', 0.8),
-  palm: p('Palme', 'palm', 0.8),
-  cactus: p('Kaktus', 'cactus', 0.6),
-  bamboo: p('Bambus', 'bamboo', 0.7),
+  oak: tree('Laubbaum', 'oak'),
+  pine: tree('Tanne', 'pine'),
+  birch: tree('Birke', 'birch'),
+  cherry: tree('Kirschbaum', 'cherry'),
+  autumnOak: tree('Herbstbaum', 'autumnOak'),
+  snowPine: tree('Schneetanne', 'snowPine'),
+  palm: tree('Palme', 'palm'),
+  cactus: tree('Kaktus', 'cactus', 0.6),
+  bamboo: tree('Bambus', 'bamboo', 0.7),
   bush: p('Busch', 'bush', 0.6),
   flowers: p('Blumen', 'flowers', 0.3),
   rock: p('Fels', 'rock', 0.7),
