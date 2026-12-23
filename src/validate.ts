@@ -60,6 +60,8 @@ export function playerInfo(v: unknown, key: string): PlayerInfo | null {
     name: cleanText(p.name, 16, 'Spieler'),
     color: cleanColor(p.color),
     skin: isId(p.skin) ? p.skin : undefined,
+    trail: isId(p.trail) ? p.trail : undefined,
+    cup: isId(p.cup) ? p.cup : undefined,
     account: typeof p.account === 'string' && UUID.test(p.account) ? p.account : undefined,
     joinedAt: p.joinedAt,
     lobby: lobbyMeta(p.lobby),

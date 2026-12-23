@@ -3,13 +3,14 @@
 import * as THREE from 'three';
 import { GROUND_Y, type BuiltHole } from '../course/build';
 import type { HoleDef } from '../course/types';
+import { DECO, decoFits } from './deco';
 import { hash, mulberry } from './geo';
-import { landmark } from './landmarks';
+import { landmark, type LandmarkKind } from './landmarks';
 import { prop, type PropKind } from './plants';
 import type { SceneryPick, Theme } from './themes';
 
 export { Backdrop } from './backdrop';
-export { campaignScenery, EDITOR_SCENERY, pickScenery, THEMES, type SceneryPick } from './themes';
+export { campaignScenery, EDITOR_SCENERY, editorScenery, pickScenery, THEMES, type SceneryPick } from './themes';
 
 /** Baum oder großes Einzelstück, dem die Kamera ausweicht */
 export interface Obstacle {
@@ -148,6 +149,8 @@ const TILE = 64;
 export interface Scenery {
   group: THREE.Group;
   terrain: THREE.Mesh;
+  /** Abstand eines Punkts zum Rand der Bahn (negativ = auf der Bahn) */
+  clearance: (x: number, z: number) => number;
   /** Bäume und große Einzelstücke nah an der Bahn */
   obstacles: Obstacle[];
   /** Höhe des Geländes */
@@ -238,9 +241,8 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   const obstacles: Obstacle[] = [];
   const isTree = new Set<PropKind>(theme.trees.map(([k]) => k));
 
-  const put = (kind: PropKind, x: number, z: number, d: number, scale: number, r: () => number, yaw = r() * Math.PI * 2, y = heightAt(x, z, d) - 0.05) => {
+  const put = (kind: PropKind, x: number, z: number, d: number, scale: number, r: () => number, yaw = r() * Math.PI * 2, y = heightAt(x, z, d) - 0.05, far = d > 32 || !!light) => {
     const model = prop(kind);
-    const far = d > 32 || !!light;
     const list = (far && model.far) || model.variants;
     const v = Math.floor(r() * list.length);
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(up, yaw), new THREE.Vector3(scale, scale * (0.9 + r() * 0.2), scale));
@@ -279,28 +281,51 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     return null;
   };
 
+  const showLandmark = (kind: LandmarkKind, x: number, y: number, z: number, yaw: number, size = 1) => {
+    const lm = landmark(kind);
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    g.rotation.y = yaw;
+    g.scale.setScalar(size);
+    const body = new THREE.Mesh(lm.body, MAT.single);
+    body.castShadow = body.receiveShadow = true;
+    g.add(body);
+    if (!lm.body.boundingBox) lm.body.computeBoundingBox();
+    obstacles.push({ x, z, r: lm.r * 0.8 * size, top: y + lm.body.boundingBox!.max.y * size });
+    if (lm.glow) g.add(new THREE.Mesh(lm.glow, MAT.glowSingle));
+    if (lm.spin) {
+      const rotor = new THREE.Mesh(lm.spin.geo, MAT.single);
+      rotor.position.set(...lm.spin.at);
+      g.add(rotor);
+      spins.push({ o: rotor, speed: lm.spin.speed * Math.PI * 2 });
+    }
+    group.add(g);
+  };
+
+  // Von Hand gesetzte Deko (Strecken-Editor) zuerst, alles andere weicht ihr aus
+  for (const s of def.deco ?? []) {
+    const info = DECO[s.kind];
+    const d = clearance(s.x, s.z);
+    if (!info || !decoFits(info, s.size, d)) continue;
+    taken.push({ x: s.x, z: s.z, r: info.r * s.size });
+    if (info.tree) isTree.add(info.prop!);
+    const y = heightAt(s.x, s.z, d) - 0.05;
+    if (info.landmark) showLandmark(info.landmark, s.x, y, s.z, s.yaw, s.size);
+    else if (info.prop) {
+      // erste Zufallszahl wählt die Variante, die übrigen sind neutral
+      const n = prop(info.prop).variants.length;
+      let first = true;
+      put(info.prop, s.x, s.z, d, s.size, () => (first ? ((first = false), ((s.v % n) + 0.5) / n) : 0.5), s.yaw, y, false);
+    }
+  }
+
   if (!light) {
-    const placeLandmark = (kind: Parameters<typeof landmark>[0], minD: number, maxD: number, y?: number) => {
+    const placeLandmark = (kind: LandmarkKind, minD: number, maxD: number, y?: number) => {
       const lm = landmark(kind);
       const s = findSpot(minD, maxD, lm.r);
       if (!s) return;
       taken.push({ ...s, r: lm.r + 0.8 });
-      const g = new THREE.Group();
-      g.position.set(s.x, y ?? heightAt(s.x, s.z, s.d) - 0.05, s.z);
-      g.rotation.y = s.yaw + (rand() - 0.5) * 0.5;
-      const body = new THREE.Mesh(lm.body, MAT.single);
-      body.castShadow = body.receiveShadow = true;
-      g.add(body);
-      if (!lm.body.boundingBox) lm.body.computeBoundingBox();
-      obstacles.push({ x: s.x, z: s.z, r: lm.r * 0.8, top: g.position.y + lm.body.boundingBox!.max.y });
-      if (lm.glow) g.add(new THREE.Mesh(lm.glow, MAT.glowSingle));
-      if (lm.spin) {
-        const rotor = new THREE.Mesh(lm.spin.geo, MAT.single);
-        rotor.position.set(...lm.spin.at);
-        g.add(rotor);
-        spins.push({ o: rotor, speed: lm.spin.speed * Math.PI * 2 });
-      }
-      group.add(g);
+      showLandmark(kind, s.x, y ?? heightAt(s.x, s.z, s.d) - 0.05, s.z, s.yaw + (rand() - 0.5) * 0.5);
     };
     // Große Einzelstücke: lange Strecken bekommen mehr davon
     const length = size.x + size.y;
@@ -471,6 +496,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   return {
     group,
     terrain,
+    clearance,
     obstacles,
     heightAt: (x, z) => heightAt(x, z, clearance(x, z)),
     update: (t) => {

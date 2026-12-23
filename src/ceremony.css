@@ -1,0 +1,5 @@
+/* Siegerehrung: solange nur Podest und Knopf zeigen, die Ergebnisse blenden danach ein */
+#ceremony-skip { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); z-index: 4; display: none; background: var(--panel); }
+body.ceremony #ceremony-skip { display: block; }
+body.ceremony #end { display: none; }
+body.ceremony #shade { opacity: 0; }

@@ -91,6 +91,8 @@ export interface ZonePiece {
   color: number;
   /** Stärke des Effekts (m/s² bzw. m/s beim Trampolin) */
   strength?: number;
+  /** Regler aus dem Strecken-Editor, wirkt auf Schub und Höchsttempo (1 = normal) */
+  gain?: number;
   /** Höhenbereich über der Fläche, in dem die Zone wirkt (Standard -0.1 bis 0.5) */
   height?: [number, number];
   /** Kennung, z.B. die Id des Gegenstands (Mine wird nach dem Auslösen entfernt) */
@@ -157,6 +159,19 @@ export interface HoleDef {
   items?: PlacedItem[];
   /** Fest eingebaute Gegenstände eigener Strecken: erst beim Aufbau erzeugt, damit sie das Design der Landschaft haben */
   fixtures?: () => Piece[];
+  /** Von Hand gesetzte Deko neben der Bahn */
+  deco?: DecoSpot[];
+}
+
+/** Deko aus dem Strecken-Editor, steht immer auf dem Gelände (Auswahl in scenery/deco.ts) */
+export interface DecoSpot {
+  kind: string;
+  x: number;
+  z: number;
+  yaw: number;
+  size: number;
+  /** Welche Form- oder Farbvariante */
+  v: number;
 }
 
 export interface CourseDef {
@@ -166,7 +181,7 @@ export interface CourseDef {
   holes: HoleDef[];
   /** Party-Modus: dieselbe Bahn wird mehrmals gespielt, vor jeder weiteren Runde platziert jeder einen Gegenstand */
   party?: { rounds: number; /** Rundenzahl beim Erstellen wählbar */ choose?: boolean };
-  /** Kampagne: alle Löcher spielen fest in dieser Landschaft (id aus scenery/themes.ts) */
+  /** Kampagne oder eigene Strecke: alle Löcher spielen fest in dieser Landschaft (id aus scenery/themes.ts) */
   theme?: string;
   /** Selbst gebaut (Strecken-Editor) */
   custom?: boolean;

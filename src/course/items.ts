@@ -55,6 +55,20 @@ export const TERRAIN_ITEMS: Partial<Record<ItemType, SurfaceId>> = { ice: 'ice',
 export const ANYWHERE_ITEMS: ItemType[] = ['fan'];
 export const isTerrain = (t: ItemType) => t in TERRAIN_ITEMS;
 
+/** Was sich im Strecken-Editor an einem Hindernis regeln lässt (Faktor `power`, 1 = normal) */
+export const TUNABLE: Partial<Record<ItemType, 'Tempo' | 'Stärke'>> = {
+  spinner: 'Tempo',
+  movingwall: 'Tempo',
+  wrecker: 'Tempo',
+  booster: 'Stärke',
+  fan: 'Stärke',
+  magnet: 'Stärke',
+  trampoline: 'Stärke',
+  launchpad: 'Stärke',
+  conveyor: 'Stärke',
+};
+export const POWER_RANGE = { min: 0.5, max: 1.5, step: 0.1 };
+
 export const BOMB_RADIUS = 3.5;
 
 /** Mindestabstände, damit Start und Loch frei bleiben */
@@ -86,8 +100,9 @@ function phaseOf(pos: Vec3) {
   return (x - Math.floor(x)) * Math.PI * 2;
 }
 
-/** Wandelt einen platzierten Gegenstand in normale Bahn-Bauteile um (Physik + Modell) */
-export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'yaw'> & { id?: string }): Piece[] {
+/** Wandelt einen platzierten Gegenstand in normale Bahn-Bauteile um (Physik + Modell). power = Regler aus dem Editor */
+export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'yaw'> & { id?: string; power?: number }): Piece[] {
+  const power = item.power ?? 1;
   const q = itemQuat(item.normal, item.yaw);
   const quat: Quat = [q.x, q.y, q.z, q.w];
   const base = new THREE.Vector3(...item.pos);
@@ -120,7 +135,7 @@ export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'y
           offset: [0, 0, 0],
           amp: 0,
           // Drehrichtung aus der Ausrichtung ableiten, damit sie auf allen Geräten gleich ist
-          freq: 0.26 * (Math.floor(Math.abs(item.yaw) * 100) % 2 ? 1 : -1),
+          freq: 0.26 * power * (Math.floor(Math.abs(item.yaw) * 100) % 2 ? 1 : -1),
           phase,
           visual: spinnerArm(3),
         },
@@ -142,18 +157,18 @@ export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'y
       // Untergründe baut game.ts über den ganzen Streckenabschnitt
       return [];
     case 'booster':
-      return [{ type: 'zone', effect: 'boost', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [1.6, 2.6], color: 0xffb703, visual: null }, deco(boosterModel())];
+      return [{ type: 'zone', effect: 'boost', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [1.6, 2.6], color: 0xffb703, gain: power, visual: null }, deco(boosterModel())];
     case 'bomb':
       return [];
     case 'trampoline':
       return [
-        { type: 'zone', effect: 'launch', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [1.7, 1.7], color: 0, strength: 6.5, visual: null },
+        { type: 'zone', effect: 'launch', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [1.7, 1.7], color: 0, strength: 6.5 * power, visual: null },
         deco(trampolineModel()),
       ];
     case 'magnet': {
       const R = 3.4;
       return [
-        { type: 'zone', effect: 'magnet', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [R * 2, R * 2], color: 0, strength: 6, height: [-0.1, 1], visual: null },
+        { type: 'zone', effect: 'magnet', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [R * 2, R * 2], color: 0, strength: 6 * power, height: [-0.1, 1], visual: null },
         { type: 'bumper', pos: at(-0.05), radius: 0.36, height: 0.9, surface: 'wall', visual: null },
         deco(magnetModel(R)),
       ];
@@ -174,7 +189,7 @@ export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'y
           size: [R, R, R],
           offset: [0, -arm, 0],
           amp: 0.35,
-          freq: 0.18,
+          freq: 0.18 * power,
           phase,
           surface: 'bumper',
           visual: wreckerBall(R, arm),
@@ -183,7 +198,7 @@ export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'y
     }
     case 'launchpad':
       return [
-        { type: 'zone', effect: 'launchpad', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [1.5, 1.5], color: 0, strength: 6.5, visual: null },
+        { type: 'zone', effect: 'launchpad', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [1.5, 1.5], color: 0, strength: 6.5, gain: power, visual: null },
         deco(launchpadModel()),
       ];
     case 'fan': {
@@ -205,14 +220,14 @@ export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'y
         // Gehäuse: unten ist Platz, der Ball rollt darunter durch
         { type: 'box', role: 'wall', pos: fat(hub + 0.25, 0.35), size: [ring * 2, ring * 2 - 0.5, 0.7], quat: fquat, visual: null },
         // Wind wirkt auch weit oberhalb/unterhalb (Ventilator neben einer höheren oder tieferen Strecke)
-        { type: 'zone', effect: 'wind', pos: fat(0, -reach / 2), normal: [0, 1, 0], yaw: item.yaw, size: [width, reach], color: 0, strength: 12.8, height: [-3.5, 6], visual: null },
+        { type: 'zone', effect: 'wind', pos: fat(0, -reach / 2), normal: [0, 1, 0], yaw: item.yaw, size: [width, reach], color: 0, strength: 12.8, gain: power, height: [-3.5, 6], visual: null },
         { type: 'deco', visual: model },
       ];
     }
     case 'movingwall': {
       const amp = 1.7, w = 1.6, h = 0.5, d = 0.3;
       // manche schneller, manche langsamer (aus der Position abgeleitet, auf allen Geräten gleich)
-      const freq = 0.15 + (phase / (Math.PI * 2)) * 0.4;
+      const freq = (0.15 + (phase / (Math.PI * 2)) * 0.4) * power;
       return [
         deco(movingWallRails(amp * 2 + w)),
         { type: 'mover', motion: 'slide', pos: at(h / 2 + 0.08), quat, size: [w, h, d], offset: [0, 0, 0], amp, freq, phase, visual: movingWallBlock(w, h, d) },
@@ -235,7 +250,7 @@ export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'y
     case 'conveyor': {
       const w = 1.8, l = 3.2;
       return [
-        { type: 'zone', effect: 'conveyor', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [w, l], color: 0, height: [-0.1, 0.5], visual: null },
+        { type: 'zone', effect: 'conveyor', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [w, l], color: 0, gain: power, height: [-0.1, 0.5], visual: null },
         deco(conveyorModel(w, l)),
       ];
     }
