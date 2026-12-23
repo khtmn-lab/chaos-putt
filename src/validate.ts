@@ -73,6 +73,7 @@ export function playerInfo(v: unknown, key: string): PlayerInfo | null {
     skin: isId(p.skin) ? p.skin : undefined,
     trail: isId(p.trail) ? p.trail : undefined,
     cup: isId(p.cup) ? p.cup : undefined,
+    tone: isId(p.tone) ? p.tone : undefined,
     account: typeof p.account === 'string' && UUID.test(p.account) ? p.account : undefined,
     joinedAt: p.joinedAt,
     at: isNum(p.at, 0, 1e14) ? p.at : 0,

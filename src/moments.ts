@@ -1,7 +1,7 @@
 // Töne zum Ergebnis am Loch: eine Melodie je nach Schlagzahl und das Publikum (Applaus, Jubel, Raunen).
 import { env, tone, type Synth } from './synth';
 
-export type MomentSound = 'ace' | 'eagle' | 'birdie' | 'par' | 'bogey' | 'double' | 'applause' | 'cheer' | 'ooh';
+export type MomentSound = 'ace' | 'eagle' | 'birdie' | 'par' | 'bogey' | 'double' | 'applause' | 'cheer' | 'ooh' | 'bronze' | 'silver' | 'gold';
 
 /** Melodie zum Ergebnis eines eingelochten Balls */
 export function resultSound(strokes: number, par: number): MomentSound {
@@ -100,6 +100,17 @@ export const MOMENTS: Record<MomentSound, Synth> = {
   bogey: tune([[0, 76, 0.14], [0.15, 74, 0.14], [0.3, 69, 0.36]], 0.16),
   // schlechter: tapsig nach unten
   double: tune([[0, 67, 0.17], [0.2, 66, 0.17], [0.4, 65, 0.17], [0.6, 60, 0.5]], 0.16),
+  // Medaillen: gleiche Fanfare, jede Stufe länger und voller
+  bronze: tune([[0, 67, 0.14], [0.16, 72, 0.14], [0.32, 76, 0.55], [0.32, 67, 0.55]], 0.18),
+  silver: tune([[0, 67, 0.12], [0.14, 72, 0.12], [0.28, 76, 0.12], [0.42, 79, 0.3], [0.74, 77, 0.12], [0.88, 79, 0.75], [0.88, 76, 0.75], [0.88, 72, 0.75]], 0.17),
+  gold: tune(
+    [
+      [0, 67, 0.1], [0.12, 67, 0.1], [0.24, 72, 0.22], [0.24, 64, 0.22], [0.5, 76, 0.22], [0.5, 67, 0.22], [0.76, 79, 0.4], [0.76, 72, 0.4],
+      [1.2, 77, 0.12], [1.34, 79, 0.12], [1.48, 81, 0.22], [1.48, 77, 0.22], [1.74, 83, 0.22], [1.74, 79, 0.22],
+      [2, 84, 1.3], [2, 79, 1.3], [2, 76, 1.3], [2, 72, 1.3], [2.12, 88, 0.5], [2.24, 91, 0.5], [2.36, 96, 0.9],
+    ],
+    0.15,
+  ),
   applause: applause(170, 2.2, 0.32),
   cheer: (c, o, t, s) => {
     bigApplause(c, o, t, s);
