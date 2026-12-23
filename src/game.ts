@@ -18,7 +18,7 @@ import type { ItemType, PlacedItem, Vec3 } from './course/types';
 import { SURFACES, type Surface } from './course/surfaces';
 import { longRoute, type Route } from './course/route';
 import { NameTags } from './nametags';
-import { itemThumb } from './item-thumbs';
+import { itemModel, itemThumb } from './item-thumbs';
 import { Preload, type Ready } from './preload';
 import { SlowMo } from './slowmo';
 import { GhostMotion } from './online/motion';
@@ -934,6 +934,10 @@ export class Game {
   }
 
   /** 3D-Bild eines Gegenstands im Design der aktuellen Landschaft */
+  itemModel(type: ItemType) {
+    return itemModel(this.surfaceMats, type);
+  }
+
   thumb(type: ItemType): string {
     return itemThumb(this.renderer, this.surfaceMats, type);
   }

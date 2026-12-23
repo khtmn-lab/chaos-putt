@@ -45,8 +45,21 @@ import { hideMemory, showMemory } from './memory-picture';
 import { Feed, Standings } from './party';
 import { TrapScore } from './traps';
 import { TRAILS } from './ball-effects';
-import { BallPage, storedOwn, storedStyle } from './ball-page';
+import { BallPage, storedStyle } from './ball-page';
 import { BallView } from './ball-view';
+import { BackButton } from './back';
+import { dotBg } from './dots';
+import { HomeBall } from './home-ball';
+import { Lexicon } from './lexicon';
+import { withLoading } from './loading';
+import { NameTags } from './nametags';
+import { announceNews, renderNews } from './whats-new';
+import { FriendPage } from './profile/friend-page';
+import { PlatePage, storedPlate, titleName } from './profile/nameplate';
+import { activeOwn, addOwn, MAX_OWN, ownBalls, selectOwn, storedOwn } from './profile/own-list';
+import { myRank, rankBadge, RankView } from './profile/rank-ui';
+import { ALL_BALLS, localSave } from './profile/standing';
+import { TrophyRoom } from './profile/trophies';
 import { isOwn } from './own-ball';
 import { DEFAULT_SKIN, getSkin, SKINS, skinPreview, type SkinId } from './skins';
 import { WorldMap } from './worldmap';
@@ -80,7 +93,7 @@ import {
 const COLORS = ['#ff4d6d', '#4dabff', '#ffd23f', '#5ee07a', '#c77dff', '#ff8c42', '#ffffff', '#3de0d0'];
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const SCREENS = ['home', 'play', 'campaign', 'album', 'drill', 'profile', 'friends', 'ball', 'account', 'manage', 'records', 'stats', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor'] as const;
+const SCREENS = ['home', 'play', 'campaign', 'album', 'drill', 'profile', 'friends', 'ball', 'account', 'manage', 'records', 'stats', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor', 'friend', 'plate', 'trophies', 'lexicon', 'updates'] as const;
 let paused = false;
 type Screen = (typeof SCREENS)[number];
 
@@ -320,6 +333,7 @@ function removeItem(id: string) {
 
 const practice = new Practice(() => game, (s) => room?.sendBall({ id: myId, ...s }));
 
+NameTags.plate = (id) => players.find((p) => p.id === id) ?? {};
 game.styleOf = (id) => (id ? (players.find((p) => p.id === id) ?? {}) : myStyle);
 const settings = new Settings(game, tips);
 // Klick-Geräusch für alle Knöpfe
@@ -588,13 +602,40 @@ function show(screen: Screen) {
   if (screen === 'browse') watchDirectory();
   if (screen === 'home') renderContinue();
   if (screen === 'ball') ballPage.render();
+  if (screen === 'plate') platePage.render();
+  if (screen === 'profile') rankView.render();
+  if (screen === 'updates') renderNews();
   ballView.show(screen === 'ball');
+  homeBall.show(screen === 'home');
+  if (screen === 'lexicon') lexicon.show();
+  else lexicon.close();
+  if (screen !== 'trophies') trophyRoom.close();
+  backButton.visit(screen);
+}
+
+/** Zurück im Browser: dasselbe wie der Pfeil der Seite, im Spiel öffnet es die Pause */
+const backButton = new BackButton({
+  layers: () => Number(settings.isOpen) + Number(paused),
+  back: (screen) => {
+    if (settings.isOpen) settings.close();
+    else if (paused) setPaused(false);
+    else if (screen === 'hud') $('menu-btn').click();
+    else if (screen === 'end') $('to-menu').click();
+    else $(screen).querySelector<HTMLElement>('.back')?.click();
+  },
+});
+
+/** Eigenes Pokalzimmer oder das eines Freundes */
+function showTrophies(friend: boolean) {
+  const open = SKINS.filter((x) => UNLOCKS[x.id] && isUnlocked(x.id)).map((x) => x.id);
+  const mine = { save: localSave(), color: myColor, skin: mySkin, balls: [...(localStorage.getItem('cp-own') ? ownBalls() : []), ...open] };
+  trophyRoom.show((friend && friendPage.room) || mine);
 }
 
 document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
   el.addEventListener('click', () => {
     const target = el.dataset.go as Screen;
-    if (!['home', 'profile', 'friends', 'ball', 'account', 'manage', 'records', 'stats'].includes(target) && !requireName(() => el.click())) return;
+    if (!['home', 'profile', 'friends', 'ball', 'account', 'manage', 'records', 'stats', 'friend', 'plate', 'trophies', 'lexicon', 'updates'].includes(target) && !requireName(() => el.click())) return;
     if (target === 'home' || target === 'profile' || target === 'ball') afterName = null;
     if (target === 'create') lobbyForm.create(`${myName()}s Lobby`);
     show(target);
@@ -605,7 +646,8 @@ document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
     if (target === 'play') $('first-steps').hidden = !!localBest('einstieg').length || (loadStats().n.holes ?? 0) > 9;
     // Von mehreren Seiten erreichbar: Zurück führt dorthin, wo man herkam
     const from = el.classList.contains('back') ? null : el.closest('.screen');
-    if (from && ['ball', 'records', 'account', 'stats'].includes(target)) setBack(target, from.id);
+    if (from && ['ball', 'records', 'account', 'stats', 'trophies'].includes(target)) setBack(target, from.id);
+    if (target === 'trophies') showTrophies('friend' in el.dataset);
     if (target === 'records') recordsPage.show();
     if (target === 'stats') statsPage.show(from?.id === 'ball' ? 'achievements' : undefined);
     if (target === 'friends') friendsOnline.show();
@@ -657,7 +699,7 @@ $('ball-done').onclick = () => {
 };
 
 function me(lobby?: LobbyMeta): PlayerInfo {
-  return { id: myId, name: myName(), color: myColor, skin: mySkin, ...myStyle, account: getAccount()?.id, joinedAt: Date.now(), build: BUILD || undefined, lobby };
+  return { id: myId, name: myName(), color: myColor, skin: mySkin, ...myStyle, ...storedPlate(), rank: myRank(), account: getAccount()?.id, joinedAt: Date.now(), build: BUILD || undefined, lobby };
 }
 
 // ---------- Profil ----------
@@ -697,14 +739,30 @@ function renderSkins() {
     b.onclick = () => (open ? chooseSkin(skin.id) : toast(unlockHint(skin.id), true));
     box.appendChild(b);
   }
-  const own = document.createElement('button');
-  own.className = `skin${isOwn(mySkin) ? ' active' : ''}`;
-  own.innerHTML = `<span class="skin-ball"><img alt="" src="${skinPreview(storedOwn(), myColor)}"></span><small>Eigener</small>`;
-  own.onclick = () => chooseSkin(storedOwn());
-  box.appendChild(own);
+  const owns = ownBalls();
+  owns.forEach((id, i) => {
+    const own = document.createElement('button');
+    own.className = `skin${isOwn(mySkin) && i === activeOwn() ? ' active' : ''}`;
+    own.innerHTML = `<span class="skin-ball"><img alt="" src="${skinPreview(id, myColor)}"></span><small>${owns.length > 1 ? `Eigener ${i + 1}` : 'Eigener'}</small>`;
+    own.onclick = () => chooseSkin(selectOwn(i));
+    box.appendChild(own);
+  });
+  if (owns.length < MAX_OWN) {
+    const add = document.createElement('button');
+    add.className = 'skin';
+    add.innerHTML = '<span class="skin-new" aria-hidden="true">+</span><small>Neuer</small>';
+    add.onclick = () => chooseSkin(addOwn(COLORS.find((c) => c !== myColor && c !== '#ffffff')!));
+    box.appendChild(add);
+  }
   ballPage.render();
 }
 const ballView = new BallView($('ball-view'));
+const homeBall = new HomeBall($('home'), () => ({ color: myColor, skin: mySkin }), () => lifetime.addNow('pokes'));
+const lexicon = new Lexicon({ thumb: (type) => game.thumb(type), model: (type) => game.itemModel(type) });
+const trophyRoom = new TrophyRoom($('trophy-view'));
+const friendPage = new FriendPage();
+const rankView = new RankView();
+const platePage = new PlatePage(myName, (p) => void room?.updateMe(p));
 const ballPage = new BallPage({
   color: () => myColor,
   skin: () => mySkin,
@@ -751,6 +809,7 @@ function renderChip() {
   const src = skinPreview(getSkin(mySkin).id, myColor);
   document.querySelectorAll<HTMLImageElement>('.my-ball').forEach((img) => (img.src = src));
   ballView.set(myColor, mySkin);
+  homeBall.paint();
   $('chip-name').textContent = nameInput.value.trim() || 'Account';
   $('profile-name').textContent = myName();
 }
@@ -1130,7 +1189,7 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
     return;
   }
 
-  history.replaceState(null, '', `?room=${code}`);
+  backButton.setUrl(`?room=${code}`);
   show('lobby');
   onRoomChanged();
   sync.ask();
@@ -1166,7 +1225,7 @@ function leaveRoom() {
   players = [];
   inGame = false;
   getDirectory()?.publish(null);
-  history.replaceState(null, '', location.pathname);
+  backButton.setUrl(location.pathname);
 }
 
 $('leave').onclick = () => {
@@ -1219,7 +1278,7 @@ function renderLobby() {
       continue;
     }
     slots.push(
-      `<li class="${p.id === myId ? 'me' : ''}"><span class="dot" style="background:${p.color}"></span><span class="name">${escapeHtml(p.name)}</span>${signalIcon(linkOf(p.id))}${p.build && p.build < newest ? '<span class="tag old">Alte Version</span>' : ''}${
+      `<li class="${p.id === myId ? 'me' : ''}"><span class="dot" style="background:${dotBg(p.color)}"></span><span class="name">${escapeHtml(p.name)}${titleName(p.title) ? `<small>${titleName(p.title)}</small>` : ''}</span>${p.rank === undefined ? '' : rankBadge(p.rank)}${signalIcon(linkOf(p.id))}${p.build && p.build < newest ? '<span class="tag old">Alte Version</span>' : ''}${
         i === 0 ? '<span class="tag">Host</span>' : p.ready ? '<span class="ready">Bereit</span>' : ''
       }${room.isHost && p.id !== myId ? `<button class="make-host" data-host="${escapeHtml(p.id)}" title="Zum Host machen" aria-label="${escapeHtml(p.name)} zum Host machen">${CROWN}</button><button class="kick${kickAsk === p.id ? ' sure' : ''}" data-kick="${escapeHtml(p.id)}" aria-label="${escapeHtml(p.name)} entfernen">${kickAsk === p.id ? 'Entfernen?' : '×'}</button>` : ''}</li>`,
     );
@@ -1349,6 +1408,10 @@ const friendsOnline = new FriendsOnline({
     if (room) leaveRoom();
     void joinRoom(code);
   },
+  profile: (f) => {
+    show('friend');
+    void friendPage.show(f);
+  },
   toast: (msg) => toast(msg, true),
 });
 
@@ -1462,8 +1525,22 @@ async function startGame(ids: string[], seed = newSeed(), override?: CourseDef, 
   lifetime.startRound();
   game.setBallColor(myColor, mySkin);
   if (run.length) scores.set(myId, [...run]);
+  rankView.begin();
   if (from) enterRound(from, comeback?.game?.seed === seed ? (comeback.game.scores[myId] ?? []) : []);
-  else beginHole(run.length);
+  else if (testing) beginHole(run.length);
+  else {
+    const first = run.length;
+    holeIndex = first;
+    phase = 'play';
+    myDone = false;
+    holeStartedAt = performance.now();
+    const round = ++attempt;
+    const h = COURSE[first];
+    void withLoading(sceneryFor(first).theme.id, h.name, h.par, () => {
+      // Inzwischen kann die Runde verlassen oder vom Host weitergeschaltet sein
+      if (inGame && attempt === round) beginHole(first);
+    });
+  }
 }
 
 // ---------- Wiedereinstieg und Zuschauen ----------
@@ -1813,6 +1890,7 @@ function beginHole(i: number) {
       sfx.play('sparkle');
       toast(`Golfball gefunden: ${foundBalls(from.course).length}/${getCourse(from.course).holes.length}`, true);
       if (foundBalls(from.course).length === getCourse(from.course).holes.length) announce('Geheimes Loch offen', getCourse(normalId(from.course)).name);
+      if (localSave().found === ALL_BALLS) announce('Neuer Schweif', 'Goldspur');
     }, BALL_PLACES[from.course.replace('campaign:', '')]?.[from.hole]);
   }
   if (isMulti()) game.lineUp(activePlayers().filter((p) => p.id !== myId && isPlaying(p.id)));
@@ -1845,7 +1923,7 @@ function holeDone(strokes: number, how: 'cup' | 'max' | 'time' = 'cup') {
     else saveCampaignHole(from.course, from.hole, myRecord(), !room);
   } else if (ranked) saveBest(from.course, from.hole, myRecord()[holeIndex]);
   else if (!testing && !extra && hasCourseRecords(course)) saveCourseBest(course, holeIndex, myRecord()[holeIndex]);
-  if (!testing) lifetime.hole(strokes, par, how === 'cup', game.themeId, ranked ? holeKey(from.course, from.hole) : undefined);
+  if (!testing) lifetime.hole(strokes, par, how === 'cup', game.themeId, holeMax(), ranked ? holeKey(from.course, from.hole) : undefined);
   const isRecord = how === 'cup' && !testing && !extra && beatsRecord(from.course, from.hole, strokes);
   showHoleInfo();
   room?.sendScore({ id: myId, hole: holeIndex, strokes });
@@ -2041,7 +2119,7 @@ function renderSpectate() {
   const p = players.find((x) => x.id === spectating);
   bar.hidden = !p;
   if (!p) return;
-  $('spectate-name').innerHTML = `<span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}`;
+  $('spectate-name').innerHTML = `<span class="dot" style="background:${dotBg(p.color)}"></span>${escapeHtml(p.name)}`;
   $('spectate-strokes').textContent = strokesText(liveStrokes.get(p.id) ?? 0);
   $('spec-top').setAttribute('aria-pressed', String(game.isTopView));
 }
@@ -2081,13 +2159,17 @@ function finish() {
   const mine = playoff.regular(scores.get(myId) ?? []);
   if (room && played) saveRound(room.code, myName(), mine, traps.bonus(myId));
   const totals = participants.map(rankOf);
-  if (played) lifetime.round({ strokes: mine, pars: playoff.regular(COURSE).map((h) => h.par), players: participants.length, won: rankOf(myId) <= Math.min(...totals), party: !!course.party });
+  const rivals = participants.filter((id) => id !== myId).map(totalOf);
+  // Vorsprung ohne Stechen: bei Gleichstand 0
+  if (played) lifetime.round({ strokes: mine, pars: COURSE.map((h) => h.par), players: participants.length, won: rankOf(myId) <= Math.min(...totals), party: !!course.party, lead: Math.min(...rivals) - totalOf(myId) });
   show('end');
   if (course.party) void showMemory(game, course.name, built, (id) => items.some((i) => i.id === id), activePlayers());
   startCeremony(game, activePlayers(), rankOf);
   renderBoard();
   renderRewards(mine);
+  rankView.end(played);
   if (played) {
+    void room?.updateMe({ rank: myRank() });
     statsBy.set(myId, myStats);
     room?.sendStats(myId, myStats);
     room?.sendTrap({ id: myId, caught: traps.of(myId) });
@@ -2129,7 +2211,7 @@ function showReplay(id: string, onDone?: () => void): boolean {
   endReplay();
   setSpectate(null);
   $('wait-info').hidden = true;
-  $('replay-name').innerHTML = `<span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}`;
+  $('replay-name').innerHTML = `<span class="dot" style="background:${dotBg(p.color)}"></span>${escapeHtml(p.name)}`;
   $('replay-detail').textContent = describeShot(shot);
   $('replay').hidden = false;
   document.body.classList.add('replaying');
@@ -2178,7 +2260,7 @@ function renderAwards() {
     .map(
       (a, i) => `<div class="award${a.champion ? ' champion' : ''}" style="animation-delay:${i * 0.12}s">
         <span class="award-title">${escapeHtml(a.title)}</span>
-        <span class="award-names">${a.winners.map((w) => `<span><span class="dot" style="background:${w.color}"></span>${escapeHtml(w.name)}</span>`).join('')}</span>
+        <span class="award-names">${a.winners.map((w) => `<span><span class="dot" style="background:${dotBg(w.color)}"></span>${escapeHtml(w.name)}</span>`).join('')}</span>
         <span class="award-detail">${escapeHtml(a.detail)}</span>
       </div>`,
     )
@@ -2237,7 +2319,7 @@ function renderBoard() {
     .sort((a, b) => b.done - a.done || a.rank - b.rank)
     .map(
       ({ p, s, total, trap }) =>
-        `<tr${p.id === myId ? ' class="me"' : ''}><td><span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}</td>${COURSE.map(
+        `<tr${p.id === myId ? ' class="me"' : ''}><td><span class="dot" style="background:${dotBg(p.color)}"></span>${escapeHtml(p.name)}</td>${COURSE.map(
           (h, i) => `<td>${s[i] != null ? scoreCell(s[i], h.par) : i === holeIndex && inGame && isPlaying(p.id) ? '·' : ''}</td>`,
         ).join('')}${anyTrap ? `<td>${trap ? `−${trap}` : ''}</td>` : ''}<td><b>${total}</b></td></tr>`,
     )
@@ -2274,6 +2356,7 @@ function setPaused(p: boolean) {
   if (p) game.cancelCharge();
   $('pause').classList.toggle('hidden', !p);
   settings.hide();
+  backButton.update();
   $('pause-title').textContent = COURSE[holeIndex]?.name ?? 'Pause';
   $('restart-hole').hidden = !canRestart();
   $('leave-game').textContent = testing ? 'Zum Editor' : drill ? 'Anderes Loch' : room ? 'Lobby verlassen' : 'Hauptmenü';
@@ -2285,9 +2368,18 @@ $('resume').onclick = () => setPaused(false);
 for (const [button, below] of [['open-settings', 'home'], ['pause-settings', 'pause']]) {
   $(button).onclick = () => {
     $(below).classList.add('hidden');
-    settings.open(() => $(below).classList.remove('hidden'));
+    settings.open(() => {
+      $(below).classList.remove('hidden');
+      backButton.update();
+    });
+    backButton.update();
   };
 }
+$('open-news').onclick = () => {
+  if (inGame) return;
+  settings.close();
+  show('updates');
+};
 $('leave-game').onclick = () => {
   endReplay();
   if (testing) {
@@ -2332,6 +2424,8 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+announceNews(!!nameInput.value.trim(), () => show('updates'));
+
 // Einladungslink geöffnet? Erst hier am Ende, weil joinRoom sofort eine Seite zeigen kann
 const params = new URLSearchParams(location.search);
 const linkCode = params.get('room')?.toUpperCase();
@@ -2347,12 +2441,12 @@ const linkCourse = params.get('course');
 const linkBuild = params.get('build');
 if (!isRoomCode(linkCode) || !onlineAvailable) {
   if (linkBuild && /^[a-z0-9]{12}$/.test(linkBuild) && onlineAvailable) {
-    history.replaceState(null, '', location.pathname);
+    backButton.setUrl(location.pathname);
     joinBuild(linkBuild);
   } else if (linkCourse && /^[0-9a-f-]{36}$/i.test(linkCourse)) {
     show('courses');
     courseBrowser.show(linkCourse);
-    history.replaceState(null, '', location.pathname);
+    backButton.setUrl(location.pathname);
   } else show('home');
 }
 

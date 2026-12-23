@@ -40,10 +40,10 @@ body.practicing #stroke-info, body.practicing #timer, body.practicing #wait-info
 /* ---------- Freunde online ---------- */
 .online-friends { display: flex; flex-direction: column; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .online-friends li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 5px 5px 5px 14px; border-radius: 12px; background: rgba(0, 0, 0, 0.22); font-weight: 800; }
-.online-friends li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.online-friends .friend-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .online-friends small { color: var(--muted); font-weight: 700; }
 .online-friends li.on::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); flex: none; }
-.online-friends li.off > span:first-child { color: var(--muted); }
+.online-friends li.off .friend-name { color: var(--muted); }
 .online-friends .kick { margin: 0; }
 @media (max-width: 480px) { #friend-list li:has(.btn) small { display: none; } }
 #friend-list:empty { display: none; }

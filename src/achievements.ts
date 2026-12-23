@@ -12,6 +12,8 @@ export interface Achievement {
   text: string;
   goal: number;
   value: (s: StatsSave) => number;
+  /** Steht bis zum Erreichen nur als Fragezeichen in der Liste */
+  secret?: boolean;
 }
 
 const n = (...keys: string[]) => (s: StatsSave) => keys.reduce((a, k) => a + (s.n[k] ?? 0), 0);
@@ -51,6 +53,12 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'medal', name: 'Edelmetall', text: 'Eine Medaille', goal: 1, value: medals(1) },
   { id: 'gold', name: 'Goldrausch', text: '3 Goldmedaillen', goal: 3, value: medals(3) },
   { id: 'tour', name: 'Auf Tour', text: 'Alle Kampagnen beendet', goal: CAMPAIGNS.length, value: () => CAMPAIGNS.filter((c) => campaignProgress(c.id).total).length },
+  { id: 'lastchance', name: 'Letzte Chance', text: 'Mit dem letzten erlaubten Schlag eingelocht', goal: 1, value: n('lastChance'), secret: true },
+  { id: 'nightowl', name: 'Nachteule', text: 'Nach Mitternacht gespielt', goal: 1, value: n('nightHoles'), secret: true },
+  { id: 'twice', name: 'Doppelblitz', text: '2 Holes in One hintereinander', goal: 2, value: max('aceStreak'), secret: true },
+  { id: 'clockwork', name: 'Uhrwerk', text: 'Eine Runde lang immer gleich viele Schläge', goal: 1, value: n('evenRounds'), secret: true },
+  { id: 'close', name: 'Haarscharf', text: 'Mit einem Schlag Vorsprung gewonnen', goal: 1, value: n('closeWins'), secret: true },
+  { id: 'poke', name: 'Stupser', text: 'Den Ball auf der Startseite 25-mal angestupst', goal: 25, value: n('pokes'), secret: true },
 ];
 
 /** Neu Erreichtes eintragen und zurückgeben. Einmal Erreichtes bleibt, auch wenn sich Ziele ändern. */

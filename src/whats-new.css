@@ -1,0 +1,6 @@
+#news-list { display: flex; flex-direction: column; gap: 12px; }
+.news-entry ul { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; font-weight: 700; }
+.news-entry li::marker { color: var(--accent-2); }
+body.playing #open-news { display: none; }
+/* Der Hinweis soll auf anderen Seiten keine Knöpfe verdecken */
+body:has(#home.hidden) .notice[data-key='news'] { display: none; }

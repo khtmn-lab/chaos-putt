@@ -63,6 +63,11 @@ export interface PlayerInfo {
   /** Schweif und Einloch-Effekt, siehe src/ball-effects.ts */
   trail?: string;
   cup?: string;
+  /** Titel und Rahmen des Namensschilds, siehe src/profile/nameplate.ts */
+  title?: string;
+  tag?: string;
+  /** Spielerrang 0 bis 9 */
+  rank?: number;
   /** Schläger, siehe src/clubs.ts */
   club?: string;
   /** Einloch-Ton, siehe src/cup-sounds.ts */

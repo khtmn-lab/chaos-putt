@@ -1,3 +1,4 @@
+import { dotBg } from './dots';
 import { spread } from './spread';
 
 export interface Runner {
@@ -46,7 +47,7 @@ export class ProgressBar {
     const lead = runners.some((r) => r.left > best + 0.5);
     sorted.forEach((r, i) => {
       const row = this.row(r.id);
-      row.dot.style.background = r.color;
+      row.dot.style.background = dotBg(r.color);
       row.dot.style.bottom = `${at(r)}px`;
       row.dot.classList.toggle('me', r.me);
       row.label.style.bottom = `${ys[i]}px`;
