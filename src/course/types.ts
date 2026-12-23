@@ -160,6 +160,8 @@ export interface HoleDef {
   items?: PlacedItem[];
   /** Fest eingebaute Gegenstände eigener Strecken: erst beim Aufbau erzeugt, damit sie das Design der Landschaft haben */
   fixtures?: () => Piece[];
+  /** Hafenbecken: Umriss [x, z] einer Wasserfläche, über der die Bahn auf Stegen liegt */
+  basin?: [number, number][];
   /** Von Hand gesetzte Deko neben der Bahn */
   deco?: DecoSpot[];
 }
@@ -184,6 +186,8 @@ export interface CourseDef {
   party?: { rounds: number; /** Rundenzahl beim Erstellen wählbar */ choose?: boolean };
   /** Kampagne oder eigene Strecke: alle Löcher spielen fest in dieser Landschaft (id aus scenery/themes.ts) */
   theme?: string;
+  /** Landschaften, die zu dieser Strecke nicht passen (ids aus scenery/themes.ts) */
+  avoid?: string[];
   /** Selbst gebaut (Strecken-Editor) */
   custom?: boolean;
 }

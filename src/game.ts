@@ -3198,9 +3198,7 @@ export class Game {
 
   /** Ganze Bahn von oben */
   private updateTopView(dt: number) {
-    const points = [this.cup, new THREE.Vector3(...this.hole!.start), ...this.tracks.flatMap((t) => t.samples.map((s) => s.center))];
-    for (const o of this.placeable) points.push(...boxCorners(o));
-    const o = overview(points, this.camera.fov, this.camera.aspect);
+    const o = overview(this.outline(), this.camera.fov, this.camera.aspect);
     const at = o.center.clone();
     at.y += o.height;
     this.camera.position.lerp(at, Math.min(1, dt * 6));
@@ -3209,6 +3207,54 @@ export class Game {
     this.camera.up.set(0, 1, 0);
     this.setFogFar(o.height * 4);
     this.placeSun(o.center);
+  }
+
+  /** Alles, was von oben zu sehen sein muss: Bahn, Loch und Bodenplatten */
+  private outline(): THREE.Vector3[] {
+    const points = [this.cup, new THREE.Vector3(...this.hole!.start), ...this.tracks.flatMap((t) => t.samples.map((s) => s.center))];
+    for (const o of this.placeable) points.push(...boxCorners(o));
+    return points;
+  }
+
+  /** Foto der ganzen Bahn von oben, ohne Bälle und Himmel */
+  aerial(width: number, height: number): { picture: HTMLCanvasElement; camera: THREE.PerspectiveCamera } {
+    const camera = new THREE.PerspectiveCamera(28, width / height, 10, 2000);
+    const o = overview(this.outline(), camera.fov, camera.aspect);
+    camera.position.copy(o.center).y += o.height;
+    camera.up.copy(o.up);
+    camera.lookAt(o.center);
+    camera.updateMatrixWorld();
+    const hide = [this.backdrop.sky, this.backdrop.weather, this.fx.group, this.pickupGroup, this.ballMesh, this.aimArrow.mesh, this.club.group, this.landing.mesh, this.dots, ...[...this.ghosts.values()].map((x) => x.mesh)].filter((x) => x.visible);
+    for (const x of hide) x.visible = false;
+    const fog = this.scene.fog as THREE.Fog;
+    const old = { near: fog.near, far: fog.far, ratio: this.renderer.getPixelRatio() };
+    fog.near = o.height * 4;
+    fog.far = o.height * 8;
+    // Schatten für die ganze Bahn statt nur um den Ball
+    const shadow = this.sun.shadow.camera;
+    const half = o.height * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+    const far = shadow.far;
+    this.placeSun(o.center);
+    this.sun.position.addScaledVector(SUN_DIR.clone().normalize(), half);
+    Object.assign(shadow, { left: -half, right: half, top: half, bottom: -half, far: half * 3 });
+    shadow.updateProjectionMatrix();
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(width, height, false);
+    this.renderer.render(this.scene, camera);
+    const picture = document.createElement('canvas');
+    picture.width = width;
+    picture.height = height;
+    picture.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0, width, height);
+    // alles wieder wie vorher
+    this.renderer.setPixelRatio(old.ratio);
+    this.resize();
+    const s = SHADOW_HALF;
+    Object.assign(shadow, { left: -s, right: s, top: s, bottom: -s, far });
+    shadow.updateProjectionMatrix();
+    fog.near = old.near;
+    fog.far = old.far;
+    for (const x of hide) x.visible = true;
+    return { picture, camera };
   }
 
   /** Licht folgt dem Ziel, aber nur in ganzen Schattenpixeln */

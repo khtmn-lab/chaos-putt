@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GROUND_Y, type BuiltHole } from '../course/build';
 import type { HoleDef } from '../course/types';
 import { buildAnimals, type Live, type World } from './animals';
+import { Basin, BASIN_Y } from './basin';
 import { DECO, decoFits } from './deco';
 import { hash, mulberry } from './geo';
 import { groundDetail } from './ground';
@@ -128,6 +129,26 @@ function lava(m: THREE.Material) {
   m.customProgramCacheKey = () => 'lava';
 }
 
+/** Hafenwasser: helle, langsam wandernde Wellenlinien */
+function ripples(m: THREE.Material) {
+  m.onBeforeCompile = (s) => {
+    s.uniforms.wind = wind;
+    s.vertexShader = `varying vec2 vGround;\n${s.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position.xz;');
+    s.fragmentShader = `uniform float wind;\nvarying vec2 vGround;\n${s.fragmentShader}`.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      {
+        vec2 q = vGround * vec2(0.55, 0.9);
+        for (int i = 0; i < 3; i++) q += 0.55 * sin(q.yx * 1.4 + vec2(wind * 0.35, -wind * 0.28) + float(i) * 1.9);
+        float net = 1.0 - min(abs(sin(q.x)), abs(sin(q.y)));
+        diffuseColor.rgb *= 0.86 + 0.2 * sin(vGround.x * 0.11 + wind * 0.1) * sin(vGround.y * 0.13);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.93, 0.95), 0.5 * smoothstep(0.9, 1.0, net));
+      }`,
+    );
+  };
+  m.customProgramCacheKey = () => 'ripples';
+}
+
 /** Schild am Abschlag: neben der Bahn, ein Stück vor dem Ball und gut im Bild */
 function signSpot(def: HoleDef, world: World): Scenery['sign'] {
   const [sx, , sz] = def.start;
@@ -194,7 +215,13 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     }
     return best;
   };
-  const heightAt = (x: number, z: number, d: number) => GROUND_Y + relief(theme.shape, x, z, d);
+  // Hafenbecken zählt für die Hügel wie ein Stück Bahn, damit rundherum alles flach bleibt
+  const basin = def.basin ? new Basin(def.basin) : null;
+  const heightAt = (x: number, z: number, d: number) => {
+    if (!basin) return GROUND_Y + relief(theme.shape, x, z, d);
+    const shore = basin.distance(x, z);
+    return GROUND_Y + relief(theme.shape, x, z, Math.min(d, Math.max(0, shore))) - 2 * smooth(-shore, 0.2, 2.5);
+  };
 
   // ---------- Gelände ----------
   const extent = Math.max(size.x, size.y) / 2 + 125;
@@ -233,6 +260,20 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     owned.push(m);
     return m;
   };
+  if (basin) {
+    const g = basin.water();
+    const m = theme.pond?.glow ? lavaMat(theme.pond.water) : waterMat(0x2f8fa8, 0.92);
+    if (m instanceof THREE.MeshPhongMaterial) {
+      m.specular.setHex(0x3a4a55);
+      ripples(m);
+    }
+    const water = new THREE.Mesh(g, m);
+    water.receiveShadow = true;
+    const quay = new THREE.Mesh(basin.quay(0xa9a59a), MAT.single);
+    quay.castShadow = quay.receiveShadow = true;
+    owned.push(g, quay.geometry);
+    group.add(water, quay);
+  }
   const isIsland = theme.shape === 'island';
   let sea: THREE.Mesh | null = null;
   if (isIsland) {
@@ -246,7 +287,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   // ---------- Verteilen ----------
   /** Belegte Plätze (große Einzelstücke, Teiche, Deko am Rand) */
   const taken: Spot[] = keep.map(([x, z]) => ({ x, z, r: 0.5 }));
-  const isFree = (x: number, z: number, r: number) => taken.every((t) => Math.hypot(t.x - x, t.z - z) > t.r + r);
+  const isFree = (x: number, z: number, r: number) => (!basin || basin.distance(x, z) > r + 0.8) && taken.every((t) => Math.hypot(t.x - x, t.z - z) > t.r + r);
   const tiles = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.Material; shadow: boolean; m: THREE.Matrix4[]; tint: number[] }>();
   const up = new THREE.Vector3(0, 1, 0);
   const obstacles: Obstacle[] = [];
@@ -577,10 +618,11 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     terrain,
     clearance,
     obstacles,
-    heightAt: (x, z) => heightAt(x, z, clearance(x, z)),
+    heightAt: (x, z) => Math.max(heightAt(x, z, clearance(x, z)), basin && basin.distance(x, z) < 0 ? BASIN_Y : -Infinity),
     people,
     sign,
     liquidAt: (x, z) => {
+      if (basin && basin.distance(x, z) < 0) return { kind: theme.pond?.glow ? 'lava' : 'water', y: BASIN_Y };
       const p = ponds.find((o) => Math.hypot(o.x - x, o.z - z) < o.r);
       if (p) return { kind: theme.pond?.glow ? 'lava' : 'water', y: p.y };
       return isIsland && heightAt(x, z, clearance(x, z)) < GROUND_Y + SEA ? { kind: 'water', y: GROUND_Y + SEA } : null;

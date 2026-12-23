@@ -240,6 +240,8 @@ function perPlayer<T>(v: unknown, parse: (x: unknown) => T | null, max = 32): Re
   return Object.fromEntries(out);
 }
 
+const placedItems = (v: unknown): PlacedItem[] => (Array.isArray(v) ? v.slice(0, MAX_ITEMS).map(placedItem).filter((i): i is PlacedItem => !!i) : []);
+
 export function snapshot(v: unknown): Snapshot | null {
   const s = obj(v);
   const meta = lobbyMeta(s.meta);
@@ -252,7 +254,8 @@ export function snapshot(v: unknown): Snapshot | null {
     phase: s.phase,
     hole: s.hole,
     elapsed: s.elapsed,
-    items: Array.isArray(s.items) ? s.items.slice(0, MAX_ITEMS).map(placedItem).filter((i): i is PlacedItem => !!i) : [],
+    items: placedItems(s.items),
+    gone: placedItems(s.gone),
     placed: ids(s.placed, 32),
     scores: perPlayer(s.scores, strokeList),
     caught: perPlayer(s.caught, caughtBy),

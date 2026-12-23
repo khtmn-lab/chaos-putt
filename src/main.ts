@@ -35,6 +35,7 @@ import { keyOf } from './keys';
 import { Settings } from './settings';
 import { Tips } from './tips';
 import { HoldSender } from './holds';
+import { hideMemory, showMemory } from './memory-picture';
 import { Feed, Standings } from './party';
 import { TrapScore } from './traps';
 import { TRAILS } from './ball-effects';
@@ -119,6 +120,8 @@ let phase: 'play' | 'build' = 'play';
 /** Loch der laufenden Runde ist aufgebaut */
 let gameReady = false;
 let items: PlacedItem[] = [];
+/** Alles, was in dieser Runde gebaut wurde, auch was nicht mehr steht */
+let built: PlacedItem[] = [];
 let buildRound = 0;
 let buildStartedAt = 0;
 let myPlaced = false;
@@ -944,7 +947,11 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
     },
     onHole: (i, list) => {
       if (!inGame || i >= COURSE.length || (phase === 'play' && i <= holeIndex)) return;
-      if (list) items = list;
+      if (list) {
+        items = list;
+        // falls eine Nachricht vom Bauen verloren ging
+        built.push(...list.filter((i) => i.type !== 'banana' && !built.some((b) => b.id === i.id)));
+      }
       beginHole(i);
     },
     onBuild: (r) => inGame && course.party && r < COURSE.length && r > holeIndex && !(phase === 'build' && r === buildRound) && beginBuild(r),
@@ -1358,6 +1365,8 @@ async function startGame(ids: string[], seed = newSeed(), override?: CourseDef, 
   myStats = {};
   statsBy.clear();
   items = [];
+  built = [];
+  hideMemory();
   game.wear.clear();
   openBefore = openSkins();
   hardBefore = isHardOpen(course.id);
@@ -1386,6 +1395,7 @@ function snapshot(): Snapshot | null {
     hole: building ? buildRound : holeIndex,
     elapsed: secondsSince(building ? buildStartedAt : holeStartedAt),
     items,
+    gone: built.filter((b) => !items.some((i) => i.id === b.id)),
     placed: building ? [...placedBy] : [],
     scores: Object.fromEntries([...scores].map(([id, list]) => [id, Array.from(list, (v) => v ?? null)])),
     caught: traps.all(),
@@ -1427,6 +1437,7 @@ function enterRound(s: Snapshot, mine: (number | null)[]) {
   const here = phase === s.phase && gameReady && (phase === 'build' ? buildRound : holeIndex) === s.hole;
   takeScores(s, mine);
   game.loadWear(s.wear);
+  built = [...s.gone, ...s.items.filter((i) => i.type !== 'banana')];
   const placed = items.find((i) => i.owner === myId && i.type !== 'banana' && !s.items.some((x) => x.id === i.id));
   if (s.phase === 'build') {
     if (!here) {
@@ -1441,7 +1452,10 @@ function enterRound(s: Snapshot, mine: (number | null)[]) {
     // Während der Unterbrechung gebaut
     if (here && myPlaced && !isWatching() && !placedBy.has(myId)) {
       room?.sendPlace(myId, placed ?? null);
-      if (placed) items = applyItem(items, placed);
+      if (placed) {
+        items = applyItem(items, placed);
+        built.push(placed);
+      }
       placedBy.add(myId);
     }
     buildStartedAt = performance.now() - s.elapsed * 1000;
@@ -1531,7 +1545,7 @@ function advance(next: number) {
 /** Landschaft für ein Loch oder eine Runde: fest (Kampagne, eigene Strecke) oder gemischt */
 function sceneryFor(i: number) {
   // Testfahrt: so, wie die Bahn später in der ganzen Strecke aussieht
-  return course.theme ? campaignScenery(course.theme, testing?.hole ?? drill?.hole ?? i) : pickScenery(gameSeed, i);
+  return course.theme ? campaignScenery(course.theme, testing?.hole ?? drill?.hole ?? i) : pickScenery(gameSeed, i, course.avoid);
 }
 
 function beginBuild(round: number) {
@@ -1616,6 +1630,7 @@ function placeItem(item: PlacedItem) {
   if (item.type === 'bomb') game.explodeAt(item.pos, 1.4);
   else sfx.play('pop');
   items = applyItem(items, item);
+  built.push(item);
   placedBy.add(item.owner);
   game.setItems(items);
 }
@@ -1923,6 +1938,7 @@ function finish() {
   const totals = participants.map(totalOf);
   if (played) lifetime.round({ strokes: mine, pars: COURSE.map((h) => h.par), players: participants.length, won: totalOf(myId) <= Math.min(...totals), party: !!course.party });
   show('end');
+  if (course.party) void showMemory(game, course.name, built, (id) => items.some((i) => i.id === id), activePlayers());
   startCeremony(game, activePlayers(), totalOf);
   renderBoard();
   renderRewards(mine);

@@ -342,3 +342,8 @@ body.replaying #tip, body.replaying #wait-info, body.replaying #spectate { displ
 /* ---------- Zeitlupe am Loch ---------- */
 body.slowmo #shade { opacity: 1; }
 body.slowmo #tip { opacity: 0; }
+
+/* Erinnerungsbild am Ende einer Chaos-Runde */
+.memory { position: relative; margin: 0; }
+.memory img { display: block; width: 100%; border-radius: var(--radius); border: 1px solid var(--line); }
+.memory .btn { position: absolute; right: 12px; bottom: 12px; color: var(--text, #fff); text-decoration: none; background: var(--panel); }
