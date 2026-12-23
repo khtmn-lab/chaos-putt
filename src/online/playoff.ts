@@ -1,6 +1,8 @@
 // Stechen: Liegen am Ende mehrere gleichauf vorn, spielen nur sie noch ein Loch. Seine Schläge zählen nicht zur
 // Gesamtzahl, sie entscheiden nur über den Sieg.
 
+import { hash } from '../scenery/geo';
+
 /** Nach so vielen Extra-Löchern ohne Entscheidung bleibt es beim geteilten Sieg */
 const MAX_EXTRA = 3;
 
@@ -29,7 +31,9 @@ export class Playoff {
 
   /** Welches Loch der Runde noch einmal gespielt wird (bei allen dasselbe) */
   source(hole: number, seed: number) {
-    return this.isExtra(hole) ? (seed + (hole - this.base) * 5) % this.base : hole;
+    if (!this.isExtra(hole)) return hole;
+    const order = Array.from({ length: this.base }, (_, i) => i).sort((a, b) => hash(seed, a) - hash(seed, b) || a - b);
+    return order[hole - this.base] ?? 0;
   }
 
   /** Nur die Ergebnisse der eigentlichen Runde */
