@@ -33,19 +33,23 @@
     </main>
 
     <!-- Spielen -->
-    <section id="play" class="screen sheet hidden">
+    <section id="play" class="screen sheet wide hidden">
       <div class="sheet-head">
         <button class="back" data-go="home" aria-label="Zurück">&larr;</button>
         <h2>Spielen</h2>
+        <button class="btn" data-go="lexicon">Gegenstände</button>
       </div>
       <nav class="play-nav">
-        <button class="action action-primary online-only" data-go="browse">Spiel finden</button>
-        <button class="action online-only" data-go="create">Lobby erstellen</button>
-        <button class="action online-only" data-go="code">Mit Code beitreten</button>
-        <button id="first-steps" class="action" hidden>Einstieg</button>
-        <button class="action" data-go="campaign">Kampagnen</button>
-        <button class="action" data-go="solo">Solo</button>
-        <button class="action" data-go="lexicon">Gegenstände</button>
+        <div class="play-online online-only">
+          <button class="action tile action-primary" data-go="browse"><svg class="tile-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 1 0 4.5 13.5l4.7 4.7 1.8-1.8-4.7-4.7A7.5 7.5 0 0 0 10.5 3zm0 2.6a4.9 4.9 0 1 1 0 9.8 4.9 4.9 0 0 1 0-9.8z"/></svg><span>Spiel finden</span></button>
+          <button class="action tile" data-go="create"><svg class="tile-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.4 4h3.2v6.4H20v3.2h-6.4V20h-3.2v-6.4H4v-3.2h6.4z"/></svg><span>Lobby erstellen</span></button>
+          <button class="action tile" data-go="code"><svg class="tile-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM10 16h4v4h-4z"/></svg><span>Mit Code beitreten</span></button>
+        </div>
+        <div class="play-alone">
+          <button id="first-steps" class="action picture" hidden><img alt="" src="/src/previews/einstieg.webp" /><span>Einstieg</span></button>
+          <button class="action picture" data-go="campaign"><img alt="" src="/src/worldmap/karte.webp" /><span>Kampagnen</span></button>
+          <button class="action picture" data-go="solo"><img alt="" src="/src/previews/classic.webp" /><span>Solo</span></button>
+        </div>
       </nav>
       <p id="offline-note" class="note" hidden>Online-Modus ist nicht verfügbar.</p>
     </section>
@@ -76,25 +80,27 @@
     </section>
 
     <!-- Account: Übersicht, auch ohne Anmeldung -->
-    <section id="profile" class="screen sheet hidden">
+    <section id="profile" class="screen sheet wide hidden">
       <div class="sheet-head">
         <button class="back" data-go="home" aria-label="Zurück">&larr;</button>
         <h2>Account</h2>
+        <button class="btn" id="open-tech" data-go="tech" hidden>Technik</button>
         <button class="btn online-only signed-out" data-go="account">Anmelden</button>
         <button class="btn signed-in" data-go="manage" aria-label="Account verwalten">Verwalten</button>
       </div>
-      <div id="rank-card" class="rank-card"></div>
-      <nav class="profile-nav">
+      <div class="profile-grid">
         <button class="action profile-ball" data-go="ball">
           <img class="my-ball" alt="" />
           <span><span id="profile-name"></span><small>Mein Ball</small></span>
         </button>
-        <button class="action" data-go="plate">Namensschild</button>
-        <button class="action" data-go="trophies">Pokalzimmer</button>
-        <button class="action" data-go="stats">Statistik</button>
-        <button class="action" data-go="records">Bestenliste</button>
-        <button class="action" id="open-tech" data-go="tech" hidden>Technik</button>
-      </nav>
+        <div id="rank-card" class="rank-card"></div>
+        <nav class="profile-nav">
+          <button class="action tile" data-go="trophies"><svg class="tile-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v2h4v3c0 2.6-1.9 4.5-4.4 4.8A5.5 5.5 0 0 1 13.4 15v2.5H17V21H7v-3.5h3.6V15a5.5 5.5 0 0 1-3.2-2.2C4.9 12.5 3 10.6 3 8V5h4zm0 4H5v1c0 1.2.8 2.2 2 2.6zm10 0v3.6c1.2-.4 2-1.4 2-2.6V7z"/></svg><span>Pokalzimmer</span></button>
+          <button class="action tile" data-go="stats"><svg class="tile-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h4v8H4zM10 4h4v16h-4zM16 8.5h4V20h-4z"/></svg><span>Statistik</span></button>
+          <button class="action tile" data-go="records"><svg class="tile-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h3v3H3zM8.5 5H21v3H8.5zM3 10.5h3v3H3zM8.5 10.5H21v3H8.5zM3 16h3v3H3zM8.5 16H21v3H8.5z"/></svg><span>Bestenliste</span></button>
+          <button class="action tile" data-go="plate"><svg class="tile-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6h15A2.5 2.5 0 0 1 22 8.5v7a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 15.5v-7A2.5 2.5 0 0 1 4.5 6zM6 10.5v3h12v-3z"/></svg><span>Namensschild</span></button>
+        </nav>
+      </div>
     </section>
 
     <!-- Freunde -->
@@ -137,23 +143,29 @@
     </section>
 
     <!-- Namensschild -->
-    <section id="plate" class="screen sheet hidden">
+    <section id="plate" class="screen sheet wide hidden">
       <div class="sheet-head">
         <button class="back" data-go="profile" aria-label="Zurück">&larr;</button>
         <h2>Namensschild</h2>
       </div>
-      <div class="field plate-stage"><div id="plate-view" class="nametag"><span class="plate-text"><span class="plate-name"></span><span class="plate-title"></span></span></div></div>
-      <div class="field">
-        <span class="field-label">Farbe</span>
-        <div id="plate-colors" class="colors"></div>
-      </div>
-      <div class="field">
-        <span class="field-label">Rahmen</span>
-        <div id="plate-frames" class="plate-frames"></div>
-      </div>
-      <div class="field">
-        <span class="field-label">Titel</span>
-        <div id="plate-titles" class="plate-titles"></div>
+      <div class="split">
+        <div class="split-side">
+          <div class="field plate-stage"><div id="plate-view" class="nametag"><span class="plate-text"><span class="plate-name"></span><span class="plate-title"></span></span></div></div>
+          <div class="field">
+            <span class="field-label">Farbe</span>
+            <div id="plate-colors" class="colors"></div>
+          </div>
+        </div>
+        <div class="split-main">
+          <div class="field">
+            <span class="field-label">Rahmen</span>
+            <div id="plate-frames" class="plate-frames"></div>
+          </div>
+          <div class="field">
+            <span class="field-label">Titel</span>
+            <div id="plate-titles" class="plate-titles"></div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -172,13 +184,17 @@
         <button class="back" data-go="play" aria-label="Zurück">&larr;</button>
         <h2>Gegenstände</h2>
       </div>
-      <div class="lexicon-stage">
-        <div id="lexicon-view" class="lexicon-view" tabindex="0" role="img" aria-label="3D-Modell, drehbar mit Maus oder Pfeiltasten"></div>
-        <div class="lexicon-info" aria-live="polite"><b id="lexicon-name"></b><p id="lexicon-text"></p></div>
+      <div class="lexicon-grid">
+        <div class="lexicon-stage">
+          <div id="lexicon-view" class="lexicon-view" tabindex="0" role="img" aria-label="3D-Modell, drehbar mit Maus oder Pfeiltasten"></div>
+          <div class="lexicon-info" aria-live="polite"><b id="lexicon-name"></b><p id="lexicon-text"></p></div>
+        </div>
+        <div class="lexicon-lists">
+          <div class="field"><span class="field-label">Zum Aufstellen</span><div id="lexicon-items" class="lexicon-tiles"></div></div>
+          <div class="field"><span class="field-label">Kisten: hilft dir</span><div id="lexicon-good" class="lexicon-tiles"></div></div>
+          <div class="field"><span class="field-label">Kisten: stört dich</span><div id="lexicon-bad" class="lexicon-tiles"></div></div>
+        </div>
       </div>
-      <div class="field"><span class="field-label">Zum Aufstellen</span><div id="lexicon-items" class="lexicon-tiles"></div></div>
-      <div class="field"><span class="field-label">Kisten: hilft dir</span><div id="lexicon-good" class="lexicon-tiles"></div></div>
-      <div class="field"><span class="field-label">Kisten: stört dich</span><div id="lexicon-bad" class="lexicon-tiles"></div></div>
     </section>
 
     <!-- Was ist neu -->
@@ -200,55 +216,61 @@
     </section>
 
     <!-- Mein Ball -->
-    <section id="ball" class="screen sheet hidden">
+    <section id="ball" class="screen sheet wide hidden">
       <div class="sheet-head">
         <button class="back" data-go="home" aria-label="Zurück">&larr;</button>
         <h2>Mein Ball</h2>
         <button class="btn" data-go="stats">Erfolge</button>
       </div>
-      <div id="ball-view" class="ball-view" tabindex="0" role="img" aria-label="Dein Ball, drehbar mit Maus oder Pfeiltasten"></div>
-      <div class="field">
-        <label class="field-label" for="name">Name</label>
-        <div class="name-row">
-          <input id="name" maxlength="16" placeholder="Name eingeben" autocomplete="off" />
-          <button class="btn online-only signed-out" data-go="account">Anmelden</button>
+      <div class="split">
+        <div class="split-side">
+          <div id="ball-view" class="ball-view" tabindex="0" role="img" aria-label="Dein Ball, drehbar mit Maus oder Pfeiltasten"></div>
+          <div class="field">
+            <label class="field-label" for="name">Name</label>
+            <div class="name-row">
+              <input id="name" maxlength="16" placeholder="Name eingeben" autocomplete="off" />
+              <button class="btn online-only signed-out" data-go="account">Anmelden</button>
+            </div>
+            <p id="name-error" class="error" hidden>Bitte gib einen Namen ein.</p>
+          </div>
+          <div class="field">
+            <span class="field-label">Farbe</span>
+            <div id="colors" class="colors"></div>
+          </div>
+          <button id="ball-done" class="btn btn-primary btn-large">Fertig</button>
         </div>
-        <p id="name-error" class="error" hidden>Bitte gib einen Namen ein.</p>
-      </div>
-      <div class="field">
-        <span class="field-label">Farbe</span>
-        <div id="colors" class="colors"></div>
-      </div>
-      <div class="field">
-        <span class="field-label">Design</span>
-        <div id="skins" class="skins"></div>
-      </div>
-      <div id="own" class="field" hidden>
-        <span class="field-label">Muster</span>
-        <div id="own-patterns" class="style-tiles"></div>
-        <div class="own-row">
-          <div id="own-colors" class="colors"></div>
-          <input id="own-text" maxlength="3" placeholder="ABC" autocomplete="off" spellcheck="false" aria-label="Buchstaben auf dem Ball" />
-          <button id="own-delete" class="btn">Löschen</button>
+        <div class="split-main">
+          <div class="field">
+            <span class="field-label">Design</span>
+            <div id="skins" class="skins"></div>
+          </div>
+          <div id="own" class="field" hidden>
+            <span class="field-label">Muster</span>
+            <div id="own-patterns" class="style-tiles"></div>
+            <div class="own-row">
+              <div id="own-colors" class="colors"></div>
+              <input id="own-text" maxlength="3" placeholder="ABC" autocomplete="off" spellcheck="false" aria-label="Buchstaben auf dem Ball" />
+              <button id="own-delete" class="btn">Löschen</button>
+            </div>
+          </div>
+          <div class="field">
+            <span class="field-label">Schläger</span>
+            <div id="clubs" class="style-tiles"></div>
+          </div>
+          <div class="field">
+            <span class="field-label">Schweif</span>
+            <div id="trails" class="style-tiles"></div>
+          </div>
+          <div class="field">
+            <span class="field-label">Beim Einlochen</span>
+            <div id="cup-effects" class="style-tiles"></div>
+          </div>
+          <div class="field">
+            <span class="field-label">Einloch-Ton</span>
+            <div id="cup-tones" class="style-tiles"></div>
+          </div>
         </div>
       </div>
-      <div class="field">
-        <span class="field-label">Schläger</span>
-        <div id="clubs" class="style-tiles"></div>
-      </div>
-      <div class="field">
-        <span class="field-label">Schweif</span>
-        <div id="trails" class="style-tiles"></div>
-      </div>
-      <div class="field">
-        <span class="field-label">Beim Einlochen</span>
-        <div id="cup-effects" class="style-tiles"></div>
-      </div>
-      <div class="field">
-        <span class="field-label">Einloch-Ton</span>
-        <div id="cup-tones" class="style-tiles"></div>
-      </div>
-      <button id="ball-done" class="btn btn-primary btn-large">Fertig</button>
     </section>
 
     <!-- Anmelden oder neuen Account anlegen -->
@@ -444,11 +466,11 @@
           </div>
         </div>
       </div>
-      <button id="create-confirm" class="btn btn-primary btn-large">Lobby erstellen</button>
+      <div class="sheet-foot"><button id="create-confirm" class="btn btn-primary btn-large">Lobby erstellen</button></div>
     </section>
 
     <!-- Solo -->
-    <section id="solo" class="screen sheet hidden">
+    <section id="solo" class="screen sheet wide hidden">
       <div class="sheet-head">
         <button class="back" data-go="play" aria-label="Zurück">&larr;</button>
         <h2>Solo</h2>
@@ -466,8 +488,10 @@
           <button data-value="9" class="active">9</button>
         </div>
       </div>
-      <button id="solo-start" class="btn btn-primary btn-large">Starten</button>
-      <button id="solo-practice" class="btn btn-large" hidden>Üben</button>
+      <div class="sheet-foot">
+        <button id="solo-practice" class="btn btn-large" hidden>Üben</button>
+        <button id="solo-start" class="btn btn-primary btn-large">Starten</button>
+      </div>
     </section>
 
     <!-- Mit Code beitreten -->

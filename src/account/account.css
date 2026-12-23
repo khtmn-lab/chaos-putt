@@ -1,12 +1,15 @@
 body.signed-in .signed-out, body:not(.signed-in) .signed-in { display: none !important; }
-.account-form { display: flex; flex-direction: column; gap: 14px; }
-.delete-open { align-self: center; color: var(--muted); background: none; }
-.sheet-head .btn { margin-left: auto; padding: 9px 16px; background: var(--panel); }
+.account-form { display: flex; flex-direction: column; gap: 16px; }
+.account-form .field input + .field-label { margin-top: 10px; }
+.account-form .error:empty { display: none; }
+.sheet > .delete-open { width: auto; color: var(--muted); }
 
-.records-table { padding: 8px 16px 12px; background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: var(--radius); }
+.records-table { padding: 14px 24px 18px; background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: var(--radius); }
 .records-table tr + tr td { border-top: 1px solid var(--line); }
 .records-table th:first-child, .records-table .record, .records-table th:last-child { text-align: left; }
+.records-table td { padding-block: 10px; }
 .records-table .record { width: 40%; }
+@media (max-width: 620px) { .records-table { padding: 10px 10px 12px; } .records-table th, .records-table td { padding-inline: 5px; } .records-table td:first-child { white-space: normal; } .records-table .record { overflow-wrap: anywhere; } }
 .records-table .record b { display: inline-block; min-width: 1.6em; color: var(--accent-2); font-size: 1.05rem; }
 .records-table .mine { color: var(--accent-2); }
 .records-table .open { opacity: 0.5; }

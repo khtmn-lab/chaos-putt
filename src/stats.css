@@ -1,12 +1,12 @@
 /* Statistik */
-.stat-tiles { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
-.stat-tile { padding: 14px 16px; border-radius: var(--radius); background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2px; }
+.stat-tiles { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
+.stat-tile { padding: 20px 22px; border-radius: var(--radius); background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2px; }
 .stat-tile dt { color: var(--muted); font-weight: 700; font-size: 0.9rem; }
-.stat-tile dd { margin: 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 1.45rem; line-height: 1.2; overflow-wrap: anywhere; }
+.stat-tile dd { margin: 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 1.6rem; line-height: 1.2; overflow-wrap: anywhere; }
 
 /* Erfolge */
-.ach-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
-.ach { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
+.ach-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
+.ach { display: flex; align-items: center; gap: 16px; padding: 16px 18px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
 .ach > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .ach b { font-family: 'Fredoka', sans-serif; font-weight: 600; }
 .ach span { color: var(--muted); font-weight: 700; font-size: 0.85rem; }
@@ -29,4 +29,5 @@
 .stat-tile.fear { grid-column: span 2; position: relative; padding-right: 100px; }
 .fear small { display: block; margin-top: 3px; font-family: 'Nunito', sans-serif; font-weight: 700; font-size: 0.9rem; color: var(--muted); }
 .fear .btn { position: absolute; right: 14px; top: 50%; margin-top: -20px; height: 40px; padding: 0 14px; font: 800 1rem 'Nunito', sans-serif; }
+@media (max-width: 620px) { .stat-tiles { grid-template-columns: 1fr 1fr; gap: 10px; } .stat-tile { padding: 14px; } .stat-tile dd { font-size: 1.25rem; } .ach-list { gap: 10px; } }
 @media (max-width: 380px) { .stat-tile.fear { grid-column: auto; } }

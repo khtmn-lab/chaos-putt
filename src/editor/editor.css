@@ -1,15 +1,15 @@
 /* ---------- Strecken-Liste ---------- */
-#courses .sheet-head .head-action { margin-left: auto; padding: 10px 16px; }
-.course-lists { display: flex; flex-direction: column; gap: 14px; width: 100%; }
-.course-filter { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; width: 100%; padding: 10px; background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: var(--radius); }
+#courses .sheet-head .head-action { background: var(--accent); }
+.course-lists { display: flex; flex-direction: column; gap: 24px; width: 100%; }
+.course-filter { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; padding: 14px; background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: var(--radius); }
 @media (max-width: 620px) { .course-filter { grid-template-columns: 1fr 1fr; } .course-filter input { grid-column: 1 / -1; } }
-.course-section { display: flex; flex-direction: column; gap: 10px; background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+.course-section { display: flex; flex-direction: column; gap: 14px; background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
 .course-section .note { text-align: left; }
 .course-section .lobby-list { max-height: 34vh; padding: 0; }
 .course-item { flex-wrap: wrap; }
 .course-item.linked { outline: 2px solid var(--accent-2); }
-.course-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.course-actions .btn { padding: 8px 12px; font-size: 0.9rem; box-shadow: none; }
+.course-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.course-actions .btn { padding: 10px 15px; font-size: 0.95rem; box-shadow: none; }
 .course-actions .btn-primary:active { transform: scale(0.97); }
 .course-actions .btn:disabled { opacity: 0.45; cursor: default; }
 .mode-select { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); font: inherit; font-weight: 700; background: rgba(0, 0, 0, 0.25); color: var(--ink); outline: none; }
