@@ -17,6 +17,7 @@ const NEWS: { id: number; date: string; items: string[] }[] = [
       'Alle Gegenstände zum Nachschlagen',
       'Zeichen für jede Spielerfarbe',
       'Einstellungen im Account',
+      'Neue Klänge und mehr Musik',
     ],
   },
 ];

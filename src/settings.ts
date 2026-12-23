@@ -1,5 +1,6 @@
 // Einstellungen mit Reitern (Ton, Grafik, Steuerung). Erreichbar von der Startseite und aus dem Pausenmenü.
 import type { Game } from './game';
+import { ambience } from './ambience';
 import { music } from './music';
 import { sfx } from './sound';
 import type { Tips } from './tips';
@@ -20,6 +21,8 @@ export class Settings {
 
     slider('volume', () => percent('cp-volume', sfx.volume), (v) => sfx.setVolume(v / 100));
     $('volume').onchange = () => sfx.play('pop');
+    slider('ambience-volume', () => percent('cp-ambience', ambience.volume), (v) => ambience.setVolume(v / 100));
+    $('ambience-volume').onchange = () => ambience.preview();
     slider('music-volume', () => percent('cp-music', music.volume), (v) => music.setVolume(v / 100));
     slider('look-speed', () => stored('cp-look', 100), (v) => {
       localStorage.setItem('cp-look', String(v));
@@ -67,7 +70,6 @@ export class Settings {
       const muted = sfx.muted;
       for (const fn of reload) fn();
       sfx.setMuted(muted);
-      music.setMuted(muted);
       last = state();
     });
   }

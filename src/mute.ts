@@ -1,6 +1,5 @@
-// Taste M: Ton und Musik zusammen aus und wieder an.
+// Taste M: alles zusammen aus und wieder an.
 import { keyOf } from './keys';
-import { music } from './music';
 import { sfx } from './sound';
 
 export function bindMute(onChange: (muted: boolean) => void) {
@@ -10,7 +9,6 @@ export function bindMute(onChange: (muted: boolean) => void) {
     if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el instanceof HTMLInputElement && el.type !== 'range')) return;
     const on = !sfx.muted;
     sfx.setMuted(on);
-    music.setMuted(on);
     onChange(on);
   });
 }

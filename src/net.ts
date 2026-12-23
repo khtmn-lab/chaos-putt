@@ -59,6 +59,8 @@ export interface PlayerInfo {
   tag?: string;
   /** Spielerrang 0 bis 9 */
   rank?: number;
+  /** Einloch-Ton, siehe src/cup-sounds.ts */
+  tone?: string;
   /** Id des Accounts, fehlt bei Gästen */
   account?: string;
   /** Wann diese Angaben gesendet wurden */

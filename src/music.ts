@@ -1,10 +1,14 @@
 // Hintergrundmusik, komplett im Browser erzeugt (Web Audio, keine Dateien).
-// Ruhig im Menü, im Spiel ein eigenes Stück je Landschaft (songs.ts). Eigene Lautstärke (ESC-Menü).
+// Ruhig im Menü, im Spiel zwei Stücke je Landschaft im Wechsel (songs.ts, songs-second.ts). Eigene Lautstärke (ESC-Menü).
 import { hasSong, SONGS, type Lead, type Song, type SongName } from './songs';
+import { SECOND } from './songs-second';
 import { sfx } from './sound';
 
 /** game = Stück der aktuellen Landschaft, final = große Finalrunde */
 export type TrackName = 'menu' | 'game' | 'final' | 'none';
+
+/** So lange (s) läuft ein Stück mindestens, bevor am Ende eines Durchgangs das andere der Landschaft kommt */
+const PIECE = 150;
 
 const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
 
@@ -16,7 +20,10 @@ class Music {
   private current: SongName | 'none' = 'none';
   private wanted: TrackName = 'none';
   private landscape: SongName = 'meadow';
-  private timer = 0;
+  private piece: Song = SONGS.menu;
+  private since = 0;
+  /** Welches der beiden Stücke einer Landschaft zuletzt lief */
+  private turns = new Map<SongName, number>();
   private step = 0;
   private nextTime = 0;
   private melody: (number | null)[] = [];
@@ -28,13 +35,8 @@ class Music {
   setVolume(v: number) {
     this.volume = Math.max(0, Math.min(1, v));
     localStorage.setItem('cp-music', String(this.volume));
-    this.setMuted(false);
-  }
-
-  private muted = false;
-  setMuted(on: boolean) {
-    this.muted = on;
-    if (this.out && this.ctx) this.out.gain.setTargetAtTime(on ? 0 : this.volume * 0.5, this.ctx.currentTime, on ? 0.02 : 0.1);
+    sfx.setMuted(false);
+    if (this.out && this.ctx) this.out.gain.setTargetAtTime(this.volume * 0.5, this.ctx.currentTime, 0.1);
   }
 
   /** Stück wechseln (sanft überblendet) */
@@ -54,11 +56,11 @@ class Music {
   }
 
   private start() {
-    const ctx = sfx.context;
-    if (!ctx || this.ctx) return;
+    const ctx = sfx.context, final = sfx.output;
+    if (!ctx || !final || this.ctx) return;
     this.ctx = ctx;
     this.out = ctx.createGain();
-    this.out.gain.value = this.muted ? 0 : this.volume * 0.5;
+    this.out.gain.value = this.volume * 0.5;
     // etwas Hall über eine einfache Echo-Schleife
     const delay = ctx.createDelay();
     delay.delayTime.value = 0.32;
@@ -66,17 +68,29 @@ class Music {
     fb.gain.value = 0.28;
     const wet = ctx.createGain();
     wet.gain.value = 0.25;
-    this.out.connect(ctx.destination);
+    this.out.connect(final);
     this.out.connect(delay);
     delay.connect(fb).connect(delay);
-    delay.connect(wet).connect(ctx.destination);
+    delay.connect(wet).connect(final);
     this.switchTo(this.song);
-    this.timer = window.setInterval(() => this.schedule(), 25);
+    window.setInterval(() => this.schedule(), 25);
   }
 
   private switchTo(name: SongName | 'none') {
+    if (name !== this.current) this.begin(name);
+  }
+
+  /** Erstes oder zweites Stück, immer das andere als beim letzten Mal */
+  private pick(name: SongName): Song {
+    const second = SECOND[name];
+    if (!second) return SONGS[name];
+    const turn = 1 - (this.turns.get(name) ?? Math.round(Math.random()));
+    this.turns.set(name, turn);
+    return turn ? second : SONGS[name];
+  }
+
+  private begin(name: SongName | 'none') {
     const ctx = this.ctx!;
-    if (name === this.current) return;
     if (this.trackGain) {
       const old = this.trackGain;
       old.gain.setTargetAtTime(0, ctx.currentTime, 0.35);
@@ -91,20 +105,25 @@ class Music {
     this.trackGain.connect(this.out!);
     this.step = 0;
     this.nextTime = ctx.currentTime + 0.1;
-    this.melody = makeMelody(SONGS[name]);
+    this.since = ctx.currentTime;
+    this.piece = this.pick(name);
+    this.melody = makeMelody(this.piece);
   }
 
   private schedule() {
     const ctx = this.ctx;
     if (!ctx || !this.trackGain || this.current === 'none' || ctx.state !== 'running') return;
-    const song: Song = SONGS[this.current];
+    const song = this.piece;
     const sixteenth = 60 / song.bpm / 4;
+    // im Hintergrund weckt der Browser das Spiel nur noch einmal pro Sekunde
+    const ahead = document.hidden ? 1.6 : 0.15;
     // nicht nachholen, wenn der Tab lange im Hintergrund war
     if (this.nextTime < ctx.currentTime - 0.2) this.nextTime = ctx.currentTime + 0.05;
-    while (this.nextTime < ctx.currentTime + 0.15) {
+    while (this.nextTime < ctx.currentTime + ahead) {
       this.playStep(song, this.step, this.nextTime, sixteenth);
       this.step++;
       this.nextTime += sixteenth;
+      if (SECOND[this.current] && this.step % this.melody.length === 0 && ctx.currentTime - this.since > PIECE) return this.begin(this.current);
     }
   }
 

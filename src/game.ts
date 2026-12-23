@@ -25,7 +25,9 @@ import { colorTexture, ownerRing, spinBall, TubeRide } from './gadgets';
 import { ambience } from './ambience';
 import { Crossfade } from './crossfade';
 import { Crowd } from './crowd';
-import { resultSound } from './moments';
+import { playFriendSunk, playSunk } from './cup-sounds';
+import { spaceOf } from './reverb';
+import { wallSound } from './wall-sounds';
 import { music } from './music';
 import { groundSpray, type SprayKind } from './spray';
 import { teeSign, type TeeLabel } from './scenery/teesign';
@@ -207,6 +209,8 @@ export class Game {
   private holeAnims: ((t: number) => void)[] = [];
   /** Bauwerke, die durchsichtig werden, wenn sie den Ball verdecken */
   private fades: ((ball: THREE.Vector3, camera: THREE.Vector3, dt: number) => void)[] = [];
+  /** Prüft je Tunnel der Bahn, ob der Ball darin ist (Hall) */
+  private inTunnel: ((ball: THREE.Vector3) => boolean)[] = [];
   private trailAt = 0;
   private podium: Podium | null = null;
   private ghostTrailAt = 0;
@@ -464,7 +468,7 @@ export class Game {
       const hit = Math.abs(e.contact.getImpactVelocityAlongNormal());
       if (hit < 0.4) return;
       const surf = this.surfaceOf.get(e.body);
-      sfx.play(surf === SURFACES.bumper ? 'bonk' : 'wall', Math.min(1, hit / 5));
+      sfx.play(surf === SURFACES.bumper ? 'bonk' : wallSound(this.themeId), Math.min(1, hit / 5));
     });
 
     this.ballColor = ballColor;
@@ -1046,8 +1050,10 @@ export class Game {
     this.showSign(def, label);
     this.holeAnims = [];
     this.fades = [];
+    this.inTunnel = [];
     built.group.traverse((o) => {
       if (typeof o.userData.fade === 'function') this.fades.push(o.userData.fade);
+      if (typeof o.userData.inside === 'function') this.inTunnel.push(o.userData.inside);
       if (typeof o.userData.update === 'function') this.holeAnims.push(o.userData.update);
     });
     this.fx.clear();
@@ -1772,9 +1778,8 @@ export class Game {
         r.mesh.position.lerp(new THREE.Vector3(this.cup.x, this.cup.y - CUP_DEPTH + BALL_R, this.cup.z), sink);
         if (!r.cupDone) {
           r.cupDone = true;
-          sfx.play('cup');
           if (this.hole) {
-            sfx.play(resultSound(r.stroke, this.hole.par));
+            playSunk(r.style.tone, r.stroke, this.hole.par);
             this.crowd.sunk(r.stroke, this.hole.par, 0.6);
           }
           playCupEffect(this.fx, r.style.cup, new THREE.Vector3(this.cup.x, this.cup.y + 0.1, this.cup.z));
@@ -1907,6 +1912,8 @@ export class Game {
       const rolling = !!this.hole && !this.sunk && !this.menuMode && !this.paused && this.moving && this.airTime === 0;
       const gid = this.lastGround ? (Object.keys(SURFACES) as SurfaceId[]).find((k) => SURFACES[k] === this.lastGround) ?? 'grass' : 'grass';
       sfx.setRoll(rolling ? Math.hypot(v.x, v.z) : 0, rolling ? gid : null);
+      const tunnel = !!this.tube || this.inTunnel.some((inside) => inside(this.ballMesh.position));
+      sfx.setSpace(!this.hole || this.menuMode ? 'open' : tunnel ? 'tunnel' : spaceOf(this.themeId));
     }
     // Wackelpudding: Ball wabbelt
     if (this.jelly > 0 || this.jellyNow) {
@@ -2381,9 +2388,8 @@ export class Game {
       this.aimArrow.hide();
       this.endShot(true);
       this.ev.onSunk(this.strokes, true);
-      sfx.play('cup');
       const par = this.hole?.par ?? this.strokes;
-      sfx.play(resultSound(this.strokes, par));
+      playSunk(this.styleOf(null).tone, this.strokes, par);
       this.crowd.sunk(this.strokes, par);
       playCupEffect(this.fx, this.styleOf(null).cup, new THREE.Vector3(this.cup.x, this.cup.y + 0.1, this.cup.z));
       return;
@@ -2716,8 +2722,9 @@ export class Game {
     this.updateArrow(p);
   }
 
-  /** Mitspieler hat eingelocht: Publikum reagiert */
-  friendSunk(strokes: number) {
+  /** Mitspieler hat eingelocht: sein Ton, und das Publikum reagiert */
+  friendSunk(strokes: number, id: string) {
+    playFriendSunk(this.styleOf(id).tone);
     if (this.hole) this.crowd.sunk(strokes, this.hole.par, 0.5);
   }
 
@@ -2873,7 +2880,7 @@ export class Game {
       const loud = Math.min(1, -vn / 6);
       if (movers || mill) sfx.play('clang', loud);
       else if (surf === SURFACES.bumper) sfx.play('bonk', loud);
-      else sfx.play('wall', loud);
+      else sfx.play(wallSound(this.themeId), loud);
       return;
     }
   }
