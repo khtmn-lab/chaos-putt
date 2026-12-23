@@ -78,9 +78,10 @@ export interface ZonePiece {
   /**
    * surface = anderer Untergrund, boost = beschleunigt in Pfeilrichtung,
    * launch = schleudert nach oben, launchpad = schießt schräg nach oben in Pfeilrichtung,
-   * magnet = zieht zur Mitte, wind = wie ein leichter Booster in Pfeilrichtung (auch in der Luft)
+   * magnet = zieht zur Mitte, wind = wie ein leichter Booster in Pfeilrichtung (auch in der Luft),
+   * turn = Drehscheibe (strength in rad/s), pipe = Rohr (path), fakebox = Falle, die wie eine Kiste aussieht
    */
-  effect: 'surface' | 'boost' | 'launch' | 'launchpad' | 'magnet' | 'wind' | 'mine' | 'beer' | 'conveyor' | 'banana';
+  effect: 'surface' | 'boost' | 'launch' | 'launchpad' | 'magnet' | 'wind' | 'mine' | 'beer' | 'conveyor' | 'banana' | 'turn' | 'pipe' | 'fakebox';
   surface?: SurfaceId;
   pos: Vec3;
   /** Flächennormale (für schräge Untergründe) */
@@ -94,6 +95,8 @@ export interface ZonePiece {
   height?: [number, number];
   /** Kennung, z.B. die Id des Gegenstands (Mine wird nach dem Auslösen entfernt) */
   tag?: string;
+  /** Rohr: Weg des Balls von dieser Öffnung bis zum Ausgang */
+  path?: Vec3[];
   visual?: null;
 }
 
@@ -103,10 +106,11 @@ export interface ZonePiece {
  * spin  = dreht um die lokale y-Achse (freq = Umdrehungen/s, negativ = andersrum)
  * swing = pendelt um die lokale z-Achse durch pos (amp in Radiant)
  * slide = gleitet entlang der lokalen x-Achse (amp in Metern)
+ * flip  = Flipperhebel: schlägt im Takt um die lokale y-Achse von -amp bis amp aus
  */
 export interface MoverPiece {
   type: 'mover';
-  motion: 'spin' | 'swing' | 'slide';
+  motion: 'spin' | 'swing' | 'slide' | 'flip';
   /** Drehpunkt bzw. Mitte der Bewegung */
   pos: Vec3;
   quat?: Quat;
@@ -147,6 +151,8 @@ export interface HoleDef {
   maxStrokes?: number;
   /** Überraschungskisten auf der Strecke (Standard an) */
   powerups?: boolean;
+  /** Große Finalrunde: goldene Fahne */
+  final?: boolean;
   /** Fest aufgestellte Gegenstände, liegen zu Beginn jedes Lochs wieder da */
   items?: PlacedItem[];
   /** Fest eingebaute Gegenstände eigener Strecken: erst beim Aufbau erzeugt, damit sie das Design der Landschaft haben */
@@ -159,7 +165,7 @@ export interface CourseDef {
   description: string;
   holes: HoleDef[];
   /** Party-Modus: dieselbe Bahn wird mehrmals gespielt, vor jeder weiteren Runde platziert jeder einen Gegenstand */
-  party?: { rounds: number };
+  party?: { rounds: number; /** Rundenzahl beim Erstellen wählbar */ choose?: boolean };
   /** Kampagne: alle Löcher spielen fest in dieser Landschaft (id aus scenery/themes.ts) */
   theme?: string;
   /** Selbst gebaut (Strecken-Editor) */
@@ -187,6 +193,11 @@ export type ItemType =
   | 'fan'
   | 'conveyor'
   | 'tanks'
+  | 'turntable'
+  | 'flipper'
+  | 'pipe'
+  | 'fogger'
+  | 'fakebox'
   /** Bananenschale aus dem Power-Up (wird nicht in der Bau-Phase angeboten) */
   | 'banana';
 

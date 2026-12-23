@@ -41,6 +41,8 @@ export interface Zone {
   strength?: number;
   height: [number, number];
   tag?: string;
+  /** Rohr: Weg des Balls bis zum Ausgang */
+  path?: THREE.Vector3[];
 }
 
 export const CUP_R = 0.2;
@@ -228,6 +230,18 @@ function buildMover(piece: MoverPiece, out: BuiltHole, addBody: (b: CANNON.Body,
   updateMovers([m], 0);
 }
 
+/** Flipperhebel: Dauer von Ausschlag, Halten und Zurückziehen in Sekunden */
+const FLIP = { hit: 0.25, hold: 0.15, back: 0.9 };
+
+/** Winkel und Drehtempo eines Flipperhebels. turns = Takte seit Beginn, period = Länge eines Takts */
+function flipAt(turns: number, amp: number, period: number) {
+  let s = (turns - Math.floor(turns)) * period;
+  if (s < FLIP.hit) return { angle: amp * ((2 * s) / FLIP.hit - 1), speed: (2 * amp) / FLIP.hit };
+  if ((s -= FLIP.hit) < FLIP.hold) return { angle: amp, speed: 0 };
+  if ((s -= FLIP.hold) < FLIP.back) return { angle: amp * (1 - (2 * s) / FLIP.back), speed: (-2 * amp) / FLIP.back };
+  return { angle: -amp, speed: 0 };
+}
+
 const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
@@ -251,6 +265,11 @@ export function updateMovers(movers: Mover[], t: number) {
       const th = p.amp * Math.sin(om * t + ph);
       _q.copy(m.q0).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), th));
       _w.copy(_axis).multiplyScalar(p.amp * om * Math.cos(om * t + ph));
+    } else if (p.motion === 'flip') {
+      _axis.set(0, 1, 0).applyQuaternion(m.q0);
+      const { angle, speed } = flipAt(t * p.freq + ph / (Math.PI * 2), p.amp, 1 / p.freq);
+      _q.copy(m.q0).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle));
+      _w.copy(_axis).multiplyScalar(speed);
     } else {
       _q.copy(m.q0);
       off.x += p.amp * Math.sin(om * t + ph);
@@ -373,6 +392,10 @@ function buildCupFloor(p: BoxPiece, def: HoleDef, out: BuiltHole, addBody: (b: C
   out.group.add(liner, base, rim);
 }
 
+/** Fahne der großen Finalrunde */
+const GOLD = 0xf2c14e;
+const goldCloth = new THREE.MeshLambertMaterial({ color: GOLD, emissive: GOLD, emissiveIntensity: 0.35, side: THREE.DoubleSide });
+
 function buildFlag(def: HoleDef, out: BuiltHole, realCup: boolean) {
   const [cx, cy, cz] = def.cup;
   if (!realCup) {
@@ -387,7 +410,7 @@ function buildFlag(def: HoleDef, out: BuiltHole, realCup: boolean) {
   const y0 = cy - CUP_DEPTH;
   const stripes = 8;
   for (let i = 0; i < stripes; i++) {
-    const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, poleH / stripes, 10), lambert(design().pole[i % 2]));
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, poleH / stripes, 10), lambert(def.final ? GOLD : design().pole[i % 2]));
     seg.position.set(cx, y0 + (i + 0.5) * (poleH / stripes), cz);
     seg.castShadow = true;
     flagGroup.add(seg);
@@ -398,7 +421,7 @@ function buildFlag(def: HoleDef, out: BuiltHole, realCup: boolean) {
   const W = 0.5, H = 0.32;
   const clothGeo = new THREE.PlaneGeometry(W, H, 14, 6).translate(W / 2, 0, 0);
   const base = clothGeo.attributes.position.array.slice() as Float32Array;
-  const cloth = new THREE.Mesh(clothGeo, flagMaterial());
+  const cloth = new THREE.Mesh(clothGeo, def.final ? goldCloth : flagMaterial());
   cloth.position.set(cx + 0.015, y0 + poleH - H / 2 - 0.02, cz);
   cloth.castShadow = true;
   flagGroup.add(cloth);
@@ -621,6 +644,7 @@ function buildZone(z: ZonePiece, out: BuiltHole) {
     strength: z.strength,
     height: z.height ?? [-0.1, 0.5],
     tag: z.tag,
+    path: z.path?.map((v) => new THREE.Vector3(...v)),
   });
   if (z.visual === null) return;
   const group = new THREE.Group();

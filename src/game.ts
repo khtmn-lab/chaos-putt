@@ -17,7 +17,9 @@ import type { ItemType, PlacedItem, Vec3 } from './course/types';
 import { SURFACES, type Surface } from './course/surfaces';
 import { longRoute, type Route } from './course/route';
 import { NameTags } from './nametags';
+import { itemThumb } from './item-thumbs';
 import { SlowMo } from './slowmo';
+import { colorTexture, ownerRing, spinBall, TubeRide } from './gadgets';
 
 const BALL_R = 0.09;
 /** Gemeinsame Uhr für bewegte Hindernisse: gleiche Stellung auf allen Geräten */
@@ -35,6 +37,8 @@ const STEPS_PER_TICK = Math.round(TICK / PHYS_STEP);
 const MAX_TICKS = 4;
 /** Eine Mühle schlägt den Ball mit so viel mal dem Tempo ihres Flügels an der Trefferstelle weg */
 const MILL_PUNCH = 4;
+/** Ein Flipperhebel gibt nur sein eigenes Tempo weiter (er ist schon schnell genug) */
+const FLIP_PUNCH = 1;
 /** Schatten rasten auf ganzen Schattenpixeln ein, sonst flimmern ihre Kanten, wenn der Ball rollt */
 const SHADOW_HALF = 14;
 const SHADOW_SIZE = 2048;
@@ -100,8 +104,8 @@ const REC_MAX = 900;
 /** Wiederholungen dauern höchstens so lange (Sekunden), längere laufen schneller */
 export const REPLAY_MAX = 7;
 
-/** 5 Power-Ups und 5 Anti-Ups, jedes gleich wahrscheinlich */
-const POWER_KINDS: PowerKind[] = ['power', 'banana', 'lob', 'magnet', 'turbo', 'cat', 'shaky', 'jelly', 'fog', 'lead'];
+/** 7 Power-Ups und 5 Anti-Ups, jedes gleich wahrscheinlich */
+const POWER_KINDS: PowerKind[] = ['power', 'banana', 'lob', 'magnet', 'turbo', 'angel', 'brake', 'cat', 'shaky', 'jelly', 'fog', 'lead'];
 const RESPAWN = 25;
 
 interface Pickup {
@@ -191,6 +195,14 @@ export class Game {
   private puSeed = 0;
   private held: PowerKind | null = null;
   private bananaReady = false;
+  /** Handbremse: im laufenden Schlag noch nicht gezogen */
+  private brakeReady = false;
+  /** Schutzengel: das nächste Aus kostet nichts */
+  private angel = false;
+  /** Fahrt durch ein Rohr */
+  private tube: TubeRide | null = null;
+  /** Zeit auf Drehscheiben im laufenden Schlag */
+  private spinTime = 0;
   private catOn = false;
   /** Zitterhand / Wackelpudding: verbleibende Schläge */
   private shaky = 0;
@@ -224,7 +236,8 @@ export class Game {
   } | null = null;
   private moverContacts = new Set<CANNON.Body>();
   private moverBodies = new Set<CANNON.Body>();
-  private millBodies = new Set<CANNON.Body>();
+  /** Mühlen und Flipperhebel mit der Wucht ihres Schlags */
+  private millBodies = new Map<CANNON.Body, number>();
   private surfaceOf = new Map<CANNON.Body, Surface>();
   private bouncy = new Set<CANNON.Body>();
   private realCup = false;
@@ -437,6 +450,11 @@ export class Game {
     return { track: loc.track, d0: c - L / 2, d1: c + L / 2 };
   }
 
+  /** Farbe des Spielers, der einen Gegenstand gebaut hat (null = keinen Ring zeigen) */
+  ownerColor: (owner: string) => string | null = () => null;
+  /** Eigene Kennung: fremde falsche Kisten verraten sich beim Bauen nicht */
+  playerId = '';
+
   /** Gegenstände auf den Stand der Liste bringen: nur Neues bauen, nur Fehlendes entfernen (sonst ruckelt es) */
   setItems(items: PlacedItem[]) {
     const keys = new Map(items.map((i) => [i.id, JSON.stringify(i)]));
@@ -455,6 +473,9 @@ export class Game {
     // Eis/Sand: Stück der Strecke in voller Breite
     const surface = TERRAIN_ITEMS[item.type];
     const patch = surface ? this.patchAt(item.pos) : null;
+    // Eine falsche Kiste erkennt nur, wer sie aufgestellt hat
+    const color = item.type === 'fakebox' && item.owner !== this.playerId ? null : this.ownerColor(item.owner);
+    if (color && !surface) built.group.add(ownerRing(item, color));
     if (!surface || !patch) return out;
     out.patch = { ...patch, surface: SURFACES[surface], item };
     const tr = this.tracks[patch.track];
@@ -465,6 +486,7 @@ export class Game {
     add(patchOverlay(tr, patch.d0, patch.d1, surface), -4);
     // Markierungsstreifen an beiden Enden
     for (const [a, b] of [[patch.d0, patch.d0 + 0.3], [patch.d1 - 0.3, patch.d1]]) add(patchOverlay(tr, a, b, 'grass', 1, edgeTexture(item.type === 'tanks')), -5);
+    if (color) for (const [a, b] of [[patch.d0 + 0.35, patch.d0 + 0.45], [patch.d1 - 0.45, patch.d1 - 0.35]]) add(patchOverlay(tr, a, b, 'grass', 1, colorTexture(color)), -5);
     if (item.type === 'tanks') {
       const field = (out.field = new TankField(tr, patch.d0, patch.d1, item.pos[0] * 13.1 + item.pos[2] * 7.7));
       field.onShot = () => sfx.play('pew', 0.7);
@@ -501,7 +523,9 @@ export class Game {
       i++;
     }
     this.moverBodies = new Set(this.movers.map((m) => m.body));
-    this.millBodies = new Set(this.movers.filter((m) => m.piece.motion === 'spin').map((m) => m.body));
+    this.millBodies = new Map();
+    for (const m of this.movers) if (m.piece.motion === 'spin' || m.piece.motion === 'flip') this.millBodies.set(m.body, m.piece.motion === 'spin' ? MILL_PUNCH : FLIP_PUNCH);
+    for (const { item, built } of this.placed.values()) if (item.type === 'fakebox') built.group.visible = !this.buildPhase || item.owner === this.playerId;
     this.collectAnims();
   }
 
@@ -603,6 +627,11 @@ export class Game {
     const r = this.renderer.domElement.getBoundingClientRect();
     this.mouse.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(this.mouse, this.camera);
+  }
+
+  /** 3D-Bild eines Gegenstands im Design der aktuellen Landschaft */
+  thumb(type: ItemType): string {
+    return itemThumb(this.renderer, this.surfaceMats, type);
   }
 
   get building() {
@@ -786,6 +815,8 @@ export class Game {
     this.setPowerups(null);
     this.held = null;
     this.bananaReady = false;
+    this.brakeReady = false;
+    this.angel = false;
     this.catOn = false;
     this.removeCat();
     this.shaky = 0;
@@ -886,6 +917,8 @@ export class Game {
     this.ballMesh.position.set(p.x, p.y, p.z);
     this.trap = null;
     this.moving = false;
+    this.tube = null;
+    this.spinTime = 0;
     // nichts vom letzten Flug mitnehmen (Ölspur, Raketenrauch, Zonen)
     this.physAcc = 0;
     this.oilTimer = 0;
@@ -1071,11 +1104,12 @@ export class Game {
   }
 
   /** Was der Spieler gerade tun kann (für die Tipps im Spiel) */
-  get situation(): 'aim' | 'charge' | 'banana' | 'freecam' | null {
+  get situation(): 'aim' | 'charge' | 'banana' | 'brake' | 'freecam' | null {
     if (this.paused || this.build || this.edit || this.menuMode || this.replay) return null;
     if (this.freecam) return 'freecam';
     if (this.drag === 'charge') return 'charge';
     if (this.moving && !this.sunk && this.held === 'banana' && this.bananaReady) return 'banana';
+    if (this.moving && !this.sunk && this.held === 'brake' && this.brakeReady) return 'brake';
     return this.canShoot() ? 'aim' : null;
   }
 
@@ -1155,7 +1189,9 @@ export class Game {
       let mode: 'look' | 'charge' | null = null;
       if (e.pointerType === 'touch') {
         const b = this.ballOnScreen();
-        mode = Math.hypot(e.clientX - b.x, e.clientY - b.y) < 90 && this.canShoot() ? 'charge' : 'look';
+        const near = Math.hypot(e.clientX - b.x, e.clientY - b.y) < 90;
+        if (near && !this.build && !this.edit && this.moving) this.useHeld();
+        mode = near && this.canShoot() ? 'charge' : 'look';
       } else if (e.button === 2) mode = 'look';
       else if (e.button === 0 && this.canShoot()) mode = 'charge';
       if (!mode) return;
@@ -1212,7 +1248,7 @@ export class Game {
       this.keys.add(e.key.toLowerCase());
       this.idle = 0;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-      if (e.key.toLowerCase() === 'f' && !this.build && !this.edit && !this.paused) this.dropBanana();
+      if (e.key.toLowerCase() === 'f' && !this.build && !this.edit && !this.paused) this.useHeld();
       if (e.key === ' ' && this.freecam) e.preventDefault();
       if (e.key.toLowerCase() === 'c' && !this.paused && !(e.target instanceof HTMLInputElement)) this.toggleFreecam();
       // Gegenstand drehen
@@ -1270,7 +1306,9 @@ export class Game {
       this.ball.angularVelocity.set((dir.z * speed) / BALL_R, 0, (-dir.x * speed) / BALL_R);
     }
     this.bananaReady = held === 'banana';
-    if (held && held !== 'banana') this.held = null;
+    this.brakeReady = held === 'brake';
+    this.spinTime = 0;
+    if (held && !this.bananaReady && !this.brakeReady) this.held = null;
     this.emitPowerups();
     this.idle = 0;
     this.slowmo.arm();
@@ -1603,6 +1641,7 @@ export class Game {
     const q = this.ball.quaternion;
     this.prevPos.copy(this.ball.position);
     this.prevQuat.set(q.x, q.y, q.z, q.w);
+    if (this.tube) return this.rideTube(this.tube);
     const touching = new Set<CANNON.Body>();
     const start = this.ball.velocity.clone();
     // Eigene feste Teilschritte: cannon bricht sonst bei langsamen Rechnern Teilschritte ab
@@ -1630,6 +1669,27 @@ export class Game {
     this.collideGhosts();
     this.updateBall(TICK);
     this.updateCat(TICK);
+  }
+
+  /** Ball rollt durch ein Rohr: keine Stöße, bis er am anderen Ende herauskommt */
+  private rideTube(ride: TubeRide) {
+    const { pos, vel, done } = ride.step(TICK);
+    this.ball.velocity.set(vel.x, vel.y, vel.z);
+    this.ball.angularVelocity.set(vel.z / BALL_R, 0, -vel.x / BALL_R);
+    if (done) {
+      this.tube = null;
+      // Boden kann hier höher liegen als am Eingang (Rampe, Halfpipe): nie darunter herauskommen
+      this.raycaster.set(pos.clone().add(new THREE.Vector3(0, 0.7, 0)), new THREE.Vector3(0, -1, 0));
+      const floor = this.raycaster.intersectObjects(this.placeable, false)[0];
+      if (floor && floor.distance < 0.8) pos.y = Math.max(pos.y, floor.point.y + BALL_R + 0.01);
+      sfx.play('pop', 0.6);
+    }
+    this.ball.position.set(pos.x, pos.y, pos.z);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(vel.z, 0, -vel.x).normalize(), (ride.speed * TICK) / BALL_R).multiply(this.prevQuat);
+    this.ball.quaternion.set(q.x, q.y, q.z, q.w);
+    this.airTime = 0;
+    this.recordShot(TICK);
+    if (performance.now() - this.lastSend > 80) this.sendBall();
   }
 
   // ---------- Panzer ----------
@@ -1783,6 +1843,9 @@ export class Game {
         this.idle = 0;
         this.ev.onFun?.('Oh nein, Katzi!');
         sfx.play('meow', 0.6);
+      } else if (pk.kind === 'angel') {
+        this.angel = true;
+        this.ev.onFun?.('Schutzengel eingesammelt');
       } else if (pk.kind === 'shaky') {
         this.shaky = 3;
         this.ev.onFun?.('Zitterhand! 3 Schläge');
@@ -1803,7 +1866,8 @@ export class Game {
       } else {
         this.held = pk.kind;
         this.bananaReady = false;
-        const names: Partial<Record<PowerKind, string>> = { power: 'POWER Schlag', lob: 'Lupfer', banana: 'Bananenschale', magnet: 'Magnetloch', turbo: 'Rückenwind' };
+        this.brakeReady = false;
+        const names: Partial<Record<PowerKind, string>> = { power: 'POWER Schlag', lob: 'Lupfer', banana: 'Bananenschale', magnet: 'Magnetloch', turbo: 'Rückenwind', brake: 'Handbremse' };
         this.ev.onFun?.(`${names[pk.kind]} eingesammelt`);
       }
       this.emitPowerups();
@@ -1813,6 +1877,7 @@ export class Game {
   private emitPowerups() {
     const active: ActiveEffect[] = [];
     if (this.held) active.push({ kind: this.held });
+    if (this.angel) active.push({ kind: 'angel' });
     if (this.catOn) active.push({ kind: 'cat' });
     if (this.shaky > 0) active.push({ kind: 'shaky', shots: this.shaky });
     if (this.jelly > 0 || this.jellyNow) active.push({ kind: 'jelly', shots: this.jelly });
@@ -1826,6 +1891,22 @@ export class Game {
     if (this.shaky <= 0 || this.drag !== 'charge') return 0;
     const t = performance.now() / 1000;
     return Math.sin(t * 4.3) * 0.2 + Math.sin(t * 10.7) * 0.07;
+  }
+
+  /** Gegenstand in der Hand benutzen (Taste F oder Ball antippen) */
+  private useHeld() {
+    if (this.held === 'banana') this.dropBanana();
+    if (this.held !== 'brake' || !this.brakeReady || !this.moving || this.sunk || this.tube || !this.groundSurface()) return;
+    this.held = null;
+    this.brakeReady = false;
+    this.ball.velocity.setZero();
+    this.ball.angularVelocity.setZero();
+    this.oilTimer = 0;
+    this.turboTime = 0;
+    this.emitPowerups();
+    const p = this.ball.position;
+    this.fx.dust(new THREE.Vector3(p.x, p.y - BALL_R, p.z), 1.4);
+    sfx.play('screech');
   }
 
   /** Bananenschale hinter dem rollenden Ball ablegen (Taste F nach dem Schlag) */
@@ -1920,8 +2001,15 @@ export class Game {
       this.ev.onStat?.('oob');
       if (this.trap) this.ev.onTrap?.(this.trap);
       this.placeBall(this.lastRest.clone());
-      this.strokes++;
-      this.ev.onStroke(this.strokes);
+      if (this.angel) {
+        this.angel = false;
+        this.emitPowerups();
+        sfx.play('sparkle');
+        this.ev.onFun?.('Schutzengel! Kein Strafschlag');
+      } else {
+        this.strokes++;
+        this.ev.onStroke(this.strokes);
+      }
       this.sendBall();
       this.checkMaxStrokes();
       return;
@@ -2058,7 +2146,39 @@ export class Game {
         }
         continue;
       }
+      if (z.effect === 'pipe') {
+        // nur wer in die Öffnung hineinrollt, wird mitgenommen
+        const along = v.x * z.dir.x + v.y * z.dir.y + v.z * z.dir.z;
+        if (along < 0.15 || !z.path) continue;
+        caught();
+        this.tube = new TubeRide(z.path, v.length());
+        kick();
+        sfx.play('tube');
+        break;
+      }
+      if (z.effect === 'fakebox') {
+        if (!z.tag || this.usedTags.has(z.tag)) continue;
+        this.usedTags.add(z.tag);
+        caught();
+        const a = Math.random() * Math.PI * 2;
+        v.set(Math.cos(a) * 4.5, 5, Math.sin(a) * 4.5);
+        kick();
+        this.fx.explode(z.center.clone(), 0.6);
+        sfx.play('boom', 0.7);
+        this.ev.onFun?.('Falsche Kiste!');
+        this.ev.onStat?.('mine');
+        this.ev.onItemUsed?.(z.tag);
+        continue;
+      }
       if (!ground) continue;
+      if (z.effect === 'turn') {
+        if (!spinBall(z, p, v, dt, this.spinTime)) continue;
+        this.spinTime += dt;
+        caught();
+        kick();
+        if (entered) sfx.play('belt');
+        continue;
+      }
       caught();
       if (z.effect === 'conveyor') {
         const along = v.x * z.dir.x + v.z * z.dir.z;
@@ -2287,7 +2407,8 @@ export class Game {
       if (!surf) continue;
       n.y = 0;
       n.normalize();
-      const mill = this.millBodies.has(other);
+      const punch = this.millBodies.get(other) ?? 0;
+      const mill = punch > 0;
       // Tempo des Mühlenflügels an der Trefferstelle, positiv = auf den Ball zu
       const wing = mill ? Math.max(0, other.getVelocityAtWorldPoint(this.ball.position, new CANNON.Vec3()).dot(n)) : 0;
       const vn = before.dot(n) - wing;
@@ -2298,7 +2419,7 @@ export class Game {
       // Harter Aufprall lässt den Ball etwas hochspringen
       const hop = -vn > 4 ? Math.min(1.6, (-vn - 4) * 0.25) : 0;
       // so schnell verlässt der Ball die Bande; Mühlen legen immer gleich viel Schwung drauf
-      const out = wing - e * vn + Math.max(0, MILL_PUNCH - 1 - e) * wing;
+      const out = wing - e * vn + Math.max(0, punch - 1 - e) * wing;
       const k = out - before.dot(n);
       const v = this.ball.velocity.set(before.x + k * n.x, Math.max(vy, 0) + hop, before.z + k * n.z);
       // Drall passend zur neuen Richtung, sonst bremst der alte Drall den Ball am Boden ab

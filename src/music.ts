@@ -2,7 +2,7 @@
 // Zwei Stücke: ruhig im Menü, fröhlich und flott im Spiel. Eigene Lautstärke (ESC-Menü).
 import { sfx } from './sound';
 
-export type TrackName = 'menu' | 'game' | 'none';
+export type TrackName = 'menu' | 'game' | 'final' | 'none';
 
 interface Song {
   bpm: number;
@@ -49,6 +49,25 @@ const SONGS: Record<Exclude<TrackName, 'none'>, Song> = {
     lead: 'marimba',
     pad: false,
     seed: 11,
+  },
+  // Am – F – C – G, schnell und dringend: große Finalrunde
+  final: {
+    bpm: 138,
+    chords: [
+      [45, 48, 52, 57],
+      [41, 45, 48, 53],
+      [48, 52, 55, 60],
+      [43, 47, 50, 55],
+      [45, 48, 52, 57],
+      [41, 45, 48, 53],
+      [40, 44, 47, 52],
+      [40, 44, 47, 52],
+    ],
+    bass: true,
+    drums: 'groove',
+    lead: 'marimba',
+    pad: true,
+    seed: 23,
   },
 };
 

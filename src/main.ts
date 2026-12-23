@@ -23,6 +23,7 @@ import { computeAwards } from './awards';
 import { ProgressBar } from './progress';
 import { Settings } from './settings';
 import { Tips } from './tips';
+import { Feed, Standings } from './party';
 import { TrapScore } from './traps';
 import { DEFAULT_SKIN, getSkin, SKINS, skinPreview, type SkinId } from './skins';
 import { isUnlocked, medalFor, medalIcon, medalLimit, UNLOCKS, unlockHint } from './medals';
@@ -72,11 +73,16 @@ const totalOf = (id: string) => (scores.get(id) ?? []).reduce((a, b) => a + (b ?
 /** Aktueller Modus/Kurs */
 let course: CourseDef = getCourse(DEFAULT_COURSE);
 let COURSE = course.holes;
-function setCourse(id: string | undefined, override?: CourseDef) {
+function setCourse(id: string | undefined, override?: CourseDef, rounds?: number) {
   course = override ?? getCourse(id);
-  // Party-Modus: dieselbe Bahn mehrmals hintereinander
-  COURSE = course.party ? Array.from({ length: course.party.rounds }, () => course.holes[0]) : course.holes;
+  // Party-Modus: dieselbe Bahn mehrmals hintereinander, zum Schluss die große Finalrunde
+  if (course.party) {
+    COURSE = Array.from({ length: roundsOf(course, rounds) }, () => course.holes[0]);
+    COURSE[COURSE.length - 1] = { ...course.holes[0], final: true };
+  } else COURSE = course.holes;
 }
+/** Rundenzahl eines Party-Kurses: gewählt, wo man wählen darf */
+const roundsOf = (c: CourseDef, chosen?: number) => (c.party?.choose && chosen) || (c.party?.rounds ?? 0);
 
 // ---------- Party-Modus (Gegenstände platzieren) ----------
 const BUILD_TIME = 40;
@@ -86,6 +92,10 @@ let buildRound = 0;
 let buildStartedAt = 0;
 let myPlaced = false;
 const placedBy = new Set<string>();
+/** Einmal pro Partie darf man neu würfeln */
+let rerolled = false;
+const feed = new Feed($('feed'));
+const standings = new Standings($('standings'));
 const holeTime = () => COURSE[holeIndex]?.timeLimit ?? 120;
 const holeMax = () => COURSE[holeIndex]?.maxStrokes ?? MAX_STROKES;
 const SHOWCASE = CLASSIC.holes[2];
@@ -142,7 +152,8 @@ const game = new Game($('stage'), myColor, {
   onBallMove: (p) => room?.sendBall({ id: myId, hole: holeIndex, p, strokes: myStrokes }),
   onSunk: (n, inCup) => holeDone(n, inCup ? 'cup' : 'max'),
   onItemUsed: (id) => {
-    room?.sendUsed(id);
+    room?.sendUsed(id, myId);
+    feedUsed(id, myId);
     removeItem(id);
   },
   onHit: (id, dv) => room?.sendHit(id, dv),
@@ -165,11 +176,25 @@ const game = new Game($('stage'), myColor, {
     if (!inGame || item.owner === myId || !participants.includes(item.owner)) return;
     room?.sendTrap({ id: myId, caught: traps.add(myId, item.owner), hit: { owner: item.owner, type: item.type } });
     const owner = players.find((p) => p.id === item.owner);
-    if (owner) toast(`${ITEMS[item.type].name} von ${owner.name}!`, true);
+    if (owner) {
+      toast(`${ITEMS[item.type].name} von ${owner.name}!`, true);
+      feed.trap(owner, me(), ITEMS[item.type].name);
+    }
     renderBoard();
   },
   onSlowmo: (on) => document.body.classList.toggle('slowmo', on),
 });
+
+game.playerId = myId;
+game.ownerColor = (id) => (isMulti() ? (players.find((p) => p.id === id)?.color ?? null) : null);
+
+/** Mine, Falsche Kiste und Bananenschale melden: wer ist hineingelaufen? */
+function feedUsed(id: string, by?: string) {
+  const it = items.find((i) => i.id === id);
+  const owner = players.find((p) => p.id === it?.owner);
+  const victim = players.find((p) => p.id === by);
+  if (it && owner && victim && owner !== victim) feed.trap(owner, victim, ITEMS[it.type].name);
+}
 
 /** Gegenstand entfernen (Mine nach dem Auslösen) */
 function removeItem(id: string) {
@@ -560,6 +585,17 @@ function renderModes(id: string, selectId: string, campaignId?: string) {
 }
 const getMode = renderModes('mode', 'mode-custom', 'mode-campaign');
 const getSoloMode = renderModes('solo-mode', 'solo-custom');
+const getRounds = renderRounds('mode', 'rounds');
+const getSoloRounds = renderRounds('solo-mode', 'solo-rounds');
+
+/** Rundenzahl nur zeigen, wenn der gewählte Modus sie erlaubt */
+function renderRounds(modeId: string, id: string) {
+  const get = segmented(id);
+  const update = () => ($(`${id}-field`).hidden = !COURSES[$(modeId).querySelector<HTMLElement>('button.active')?.dataset.value ?? '']?.party?.choose);
+  $(modeId).addEventListener('click', update);
+  update();
+  return () => Number(get());
+}
 
 fillCampaignSelect($<HTMLSelectElement>('mode-campaign'));
 
@@ -578,6 +614,7 @@ function selectMode(boxId: string, selectId: string, courseId: string, onlineOnl
   fillCourseSelect(select, onlineOnly, courseId);
 }
 let soloMode = DEFAULT_COURSE;
+let soloRounds: number | undefined;
 
 $('create-confirm').onclick = async () => {
   let mode = getMode();
@@ -603,6 +640,7 @@ $('create-confirm').onclick = async () => {
     mode,
     isPublic: getVisibility() === 'public',
     maxPlayers: Number(getMaxPlayers()),
+    rounds: getCourse(mode).party?.choose ? getRounds() : undefined,
   };
   joinRoom(randomRoomCode(), meta);
 };
@@ -644,11 +682,13 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
       else placedBy.add(owner);
       renderBuild();
     },
-    onUsed: (id) => {
+    onUsed: ({ id, by }) => {
       if (!inGame) return;
       game.markUsed(id);
       const it = items.find((i) => i.id === id);
       if (it?.type === 'mine') game.explodeAt(it.pos);
+      if (it?.type === 'fakebox') game.explodeAt(it.pos, 0.6);
+      feedUsed(id, by);
       removeItem(id);
     },
     onHit: (target, dv) => {
@@ -676,6 +716,9 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
     },
     onTrap: ({ id, caught, hit }) => {
       traps.set(id, caught);
+      const owner = players.find((p) => p.id === hit?.owner);
+      const victim = players.find((p) => p.id === id);
+      if (inGame && hit && owner && victim) feed.trap(owner, victim, ITEMS[hit.type].name);
       if (inGame && hit?.owner === myId) {
         addStat('trap');
         sfx.play('sparkle');
@@ -793,7 +836,7 @@ function renderLobby() {
   const c = getCourse(meta?.mode);
   const par = c.holes.reduce((a, h) => a + h.par, 0);
   $('course-summary').innerHTML = c.party
-    ? `<b>${escapeHtml(c.name)}</b><br>${c.party.rounds} Runden &middot; Par ${c.holes[0].par}`
+    ? `<b>${escapeHtml(c.name)}</b><br>${roundsOf(c, meta?.rounds)} Runden &middot; Par ${c.holes[0].par}`
     : `<b>${escapeHtml(c.name)}</b><br>${c.holes.length} ${c.holes.length === 1 ? 'Bahn' : 'Bahnen'} &middot; Par ${par}`;
 
   const start = $<HTMLButtonElement>('start');
@@ -835,6 +878,7 @@ $('solo-start').onclick = () => {
     return;
   }
   soloMode = mode;
+  soloRounds = getSoloRounds();
   leaveRoom();
   players = [me()];
   startGame([myId]);
@@ -876,7 +920,7 @@ async function startGame(ids: string[], seed = newSeed(), override?: CourseDef, 
     }
   }
   if (!override && mode && mode.startsWith('custom:') && (!room || room.isHost)) countPlay(mode);
-  setCourse(mode, override);
+  setCourse(mode, override, room ? room.meta?.rounds : soloRounds);
   void loadRecords();
   if (room) playedWith(activePlayers().map((p) => p.account));
   inGame = true;
@@ -884,6 +928,9 @@ async function startGame(ids: string[], seed = newSeed(), override?: CourseDef, 
   show('hud');
   scores.clear();
   traps.clear();
+  rerolled = false;
+  feed.clear();
+  standings.reset();
   liveStrokes.clear();
   myStats = {};
   statsBy.clear();
@@ -937,22 +984,47 @@ function beginBuild(round: number) {
   document.body.classList.add('building');
   $('hole-info').textContent = `Runde ${round + 1}/${COURSE.length}`;
   $('stroke-info').hidden = true;
-  // Drei zufällige Gegenstände zur Auswahl
-  const offers = $('build-offers');
-  offers.innerHTML = '';
-  for (const type of randomOffer(3)) {
-    const b = document.createElement('button');
-    b.className = 'offer';
-    b.innerHTML = `<b>${ITEMS[type].name}</b><small>${ITEMS[type].description}</small>`;
-    b.onclick = () => pickItem(type);
-    offers.appendChild(b);
-  }
+  showOffers(randomOffer(3));
   $('build').hidden = false;
   renderBuild();
+  if (isMulti()) standings.show(activePlayers(), currentTotals());
+  if (COURSE[round].final) {
+    music.play('final');
+    toast('Finalrunde!');
+  }
 }
 
+const currentTotals = () => activePlayers().map((p) => ({ id: p.id, total: totalOf(p.id) }));
+
+let offered: ItemType[] = [];
+/** Drei Gegenstände zur Auswahl zeigen. Die Bilder kommen eins pro Bild nach, damit nichts stockt */
+function showOffers(types: ItemType[]) {
+  offered = types;
+  const offers = $('build-offers');
+  offers.innerHTML = '';
+  types.forEach((type, i) => {
+    const b = document.createElement('button');
+    b.className = 'offer';
+    b.dataset.type = type;
+    b.innerHTML = `<img alt=""><b>${ITEMS[type].name}</b><small>${ITEMS[type].description}</small>`;
+    b.onclick = () => pickItem(type);
+    offers.appendChild(b);
+    setTimeout(() => {
+      if (b.isConnected) b.querySelector('img')!.src = game.thumb(type);
+    }, 60 + i * 60);
+  });
+}
+
+$('reroll').onclick = () => {
+  if (rerolled || myPlaced || phase !== 'build') return;
+  rerolled = true;
+  game.startBuild(null);
+  showOffers(randomOffer(3, offered));
+  renderBuild();
+};
+
 function pickItem(type: ItemType) {
-  $('build-offers').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.textContent?.startsWith(ITEMS[type].name) ?? false));
+  $('build-offers').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.type === type));
   game.startBuild(type, ({ pos, normal, yaw }) => {
     const item: PlacedItem = { id: crypto.randomUUID(), type, pos, normal, yaw, owner: myId };
     myPlaced = true;
@@ -979,6 +1051,7 @@ function renderBuild() {
   const done = active.filter((p) => placedBy.has(p.id)).length;
   $('build-title').textContent = !myPlaced ? 'Gegenstand wählen' : isMulti() ? `Warte auf die anderen (${done}/${active.length}) …` : 'Steht!';
   $('build-offers').hidden = myPlaced;
+  $('reroll').hidden = myPlaced || rerolled;
 }
 
 function beginHole(i: number) {
@@ -986,6 +1059,7 @@ function beginHole(i: number) {
   endReplay();
   holeShots.clear();
   phase = 'play';
+  standings.hide();
   game.startBuild(null);
   document.body.classList.remove('building');
   $('build').hidden = true;
@@ -1370,6 +1444,7 @@ function renderBoard() {
   const html = `<table>${head}${par}${rows}</table>`;
   $('board').innerHTML = html;
   $('end-board').innerHTML = html;
+  if (phase === 'build') standings.update(activePlayers(), currentTotals());
 }
 
 let toastTimer = 0;

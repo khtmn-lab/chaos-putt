@@ -1,7 +1,8 @@
 // Gegenstände, die Spieler im Party-Modus auf die Strecke stellen.
 // Neuer Gegenstand: Eintrag in ITEMS + Fall in itemPieces().
 import * as THREE from 'three';
-import { bananaModel, conveyorModel, beerBarrelModel, bombModel, boosterModel, bumperModel, fanModel, kickerModel, launchpadModel, magnetModel, mineModel, movingWallBlock, movingWallRails, spinnerArm, spinnerBase, trampolineModel, wallModel, wreckerBall, wreckerFrame } from './models';
+import { bananaModel, conveyorModel, beerBarrelModel, bombModel, boosterModel, bumperModel, fanModel, kickerModel, launchpadModel, magnetModel, mineModel, movingWallBlock, movingWallRails, mysteryBoxModel, spinnerArm, spinnerBase, trampolineModel, wallModel, wreckerBall, wreckerFrame } from './models';
+import { flipperArm, flipperBase, foggerModel, pipeModel, turntableModel } from './party-models';
 import type { ItemType, Piece, PlacedItem, Quat, SurfaceId, Vec3 } from './types';
 
 export interface ItemInfo {
@@ -32,6 +33,11 @@ export const ITEMS: Record<ItemType, ItemInfo> = {
   beer: { name: 'Bierfass', description: '3 Schläge gespiegelte Steuerung', solid: true },
   conveyor: { name: 'Förderband', description: 'Schiebt Bälle weg', solid: false },
   tanks: { name: 'Hole of Tanks', description: 'Panzer schießen auf Bälle', solid: false },
+  turntable: { name: 'Drehscheibe', description: 'Lenkt Bälle ab', solid: false },
+  flipper: { name: 'Flipperhebel', description: 'Schlägt im Takt zu', solid: true },
+  pipe: { name: 'Rohr', description: 'Schickt Bälle um die Ecke', solid: true },
+  fogger: { name: 'Nebelmaschine', description: 'Hüllt alles in Dampf', solid: true },
+  fakebox: { name: 'Falsche Kiste', description: 'Kiste mit böser Überraschung', solid: false },
   banana: { name: 'Bananenschale', description: 'Wer drüberrollt, rutscht weg', solid: false },
 };
 
@@ -54,9 +60,9 @@ export const BOMB_RADIUS = 3.5;
 /** Mindestabstände, damit Start und Loch frei bleiben */
 export const KEEP_FREE = { start: 4, cup: 2.5 };
 
-/** Zufällige Auswahl für eine Bau-Phase: drei verschiedene Gegenstände, jeder gleich wahrscheinlich. */
-export function randomOffer(n = 3): ItemType[] {
-  const all = (Object.keys(ITEMS) as ItemType[]).filter((t) => !HIDDEN_ITEMS.includes(t));
+/** Zufällige Auswahl für eine Bau-Phase: drei verschiedene Gegenstände, jeder gleich wahrscheinlich. not = diesmal nicht anbieten */
+export function randomOffer(n = 3, not: ItemType[] = []): ItemType[] {
+  const all = (Object.keys(ITEMS) as ItemType[]).filter((t) => !HIDDEN_ITEMS.includes(t) && !not.includes(t));
   const out: ItemType[] = [];
   const rnd = new Uint32Array(1);
   while (out.length < n) {
@@ -233,12 +239,76 @@ export function itemPieces(item: Pick<PlacedItem, 'type' | 'pos' | 'normal' | 'y
         deco(conveyorModel(w, l)),
       ];
     }
+    case 'turntable': {
+      const speed = 2.4 * (Math.floor(Math.abs(item.yaw) * 100) % 2 ? 1 : -1);
+      return [
+        { type: 'zone', effect: 'turn', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [TURNTABLE_R * 2, TURNTABLE_R * 2], color: 0, strength: speed, height: [-0.1, 0.3], visual: null },
+        deco(turntableModel(TURNTABLE_R, speed)),
+      ];
+    }
+    case 'flipper': {
+      const l = 1.6;
+      return [
+        deco(flipperBase()),
+        { type: 'mover', motion: 'flip', pos: at(0.18), quat, size: [l, 0.28, 0.22], offset: [l / 2 - 0.05, 0, 0], amp: 0.55, freq: 1 / 2.2, phase, visual: flipperArm(l) },
+      ];
+    }
+    case 'pipe':
+      return pipePieces(item, at, q, deco);
+    case 'fogger':
+      return [{ type: 'box', role: 'wall', pos: at(0.25), size: [0.55, 0.6, 0.75], quat, visual: null }, deco(foggerModel(2.9))];
+    case 'fakebox':
+      return [
+        { type: 'zone', effect: 'fakebox', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [0.7, 0.7], color: 0, height: [-0.1, 0.9], tag: item.id, visual: null },
+        deco(mysteryBoxModel()),
+      ];
     case 'banana':
       return [
         { type: 'zone', effect: 'banana', pos: item.pos, normal: item.normal, yaw: item.yaw, size: [0.6, 0.6], color: 0, height: [-0.1, 0.4], tag: item.id, visual: null },
         deco(bananaModel()),
       ];
   }
+}
+
+const TURNTABLE_R = 1.3;
+
+/** Rohr mit 90-Grad-Bogen: vorne (+z) hinein, rechts (+x) heraus, und umgekehrt */
+function pipePieces(item: Pick<PlacedItem, 'normal' | 'pos'>, at: (h: number, fwd?: number, side?: number) => Vec3, q: THREE.Quaternion, deco: (m: THREE.Object3D) => Piece): Piece[] {
+  const R = 0.9, r = 0.3, left = -0.6, back = 1, turn = 0.2, right = 1.1;
+  // Mittellinie: gerade, Viertelbogen, gerade
+  const line: { x: number; z: number; a: number }[] = [{ x: left, z: back, a: 0 }];
+  for (let i = 0; i <= 8; i++) {
+    const a = (i / 8) * (Math.PI / 2);
+    line.push({ x: left + R - Math.cos(a) * R, z: turn - Math.sin(a) * R, a });
+  }
+  line.push({ x: right, z: turn - R, a: Math.PI / 2 });
+  const ring = (i: number, end: boolean) => ({ at: new THREE.Vector3(line[i].x, r, line[i].z), dir: new THREE.Vector3(Math.sin(line[i].a), 0, -Math.cos(line[i].a)), end });
+  const out: Piece[] = [deco(pipeModel(line.map((p) => new THREE.Vector3(p.x, r, p.z)), r, [ring(0, true), ring(1, false), ring(9, false), ring(10, true)]))];
+  // Außen feste Wände, an den Öffnungen etwas zurückgesetzt
+  const solid = [{ x: left, z: back - 0.12 }, line[1], line[3], line[5], line[7], line[9], { x: right - 0.12, z: turn - R }];
+  for (let i = 1; i < solid.length; i++) {
+    const a = solid[i - 1], b = solid[i];
+    const yaw = Math.atan2(b.x - a.x, b.z - a.z);
+    const bq = q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
+    out.push({ type: 'box', role: 'wall', pos: at(r, (a.z + b.z) / 2, (a.x + b.x) / 2), size: [r * 2, r * 2, Math.hypot(b.x - a.x, b.z - a.z)], quat: [bq.x, bq.y, bq.z, bq.w], visual: null });
+  }
+  const path = line.map((p) => at(0.1, p.z, p.x));
+  // yaw 0 heißt: Ball rollt in Richtung -z hinein
+  for (const [i, turnBy, way] of [[0, 0, path], [10, Math.PI / 2, [...path].reverse()]] as const) {
+    const zq = q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turnBy));
+    const e = new THREE.Vector3(0, 0, -1).applyQuaternion(zq);
+    const [x, y, z] = path[i];
+    // Fangbereich reicht vor die Öffnung, damit auch schnelle Bälle nicht am Rand abprallen
+    const pos: Vec3 = [x - e.x * 0.1, y - e.y * 0.1, z - e.z * 0.1];
+    out.push({ type: 'zone', effect: 'pipe', pos, normal: item.normal, yaw: yawIn(item.normal, zq), size: [0.5, 0.44], color: 0, height: [-0.2, 0.45], path: [...way], visual: null });
+  }
+  return out;
+}
+
+/** Drehung um die Normale, die zusammen mit itemQuat wieder q ergibt */
+function yawIn(normal: Vec3, q: THREE.Quaternion) {
+  const rest = itemQuat(normal, 0).invert().multiply(q);
+  return 2 * Math.atan2(rest.y, rest.w);
 }
 
 /** Vorschau-Modell beim Aufstellen */

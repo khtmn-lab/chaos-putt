@@ -1,7 +1,7 @@
 // Tipps im Spiel: erscheinen nur in der passenden Situation und verschwinden, sobald man es ein paarmal gemacht hat.
 
 /** Situation, in der ein Tipp helfen kann */
-export type TipState = 'aim' | 'charge' | 'banana' | 'freecam' | 'watch' | 'build' | null;
+export type TipState = 'aim' | 'charge' | 'banana' | 'brake' | 'freecam' | 'watch' | 'build' | null;
 /** Was man schon kann (Anzahl der Male) */
 export type Skill = 'shot' | 'look' | 'charge' | 'board' | 'place';
 
@@ -66,7 +66,9 @@ export class Tips {
         if (this.knows('charge')) return '';
         return touch ? 'Loslassen: schlagen' : 'Loslassen: schlagen · Rechtsklick: abbrechen';
       case 'banana':
-        return touch ? '' : 'F: Bananenschale ablegen';
+        return touch ? 'Ball antippen: Bananenschale ablegen' : 'F: Bananenschale ablegen';
+      case 'brake':
+        return touch ? 'Ball antippen: stoppen' : 'F: Ball stoppen';
       case 'freecam':
         return 'WASD: fliegen · C: beenden';
       case 'watch':
