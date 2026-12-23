@@ -3,13 +3,14 @@
 //
 // Winkel in Grad, links = positiv. "side" ist der Abstand von der Mitte in Metern, rechts = positiv.
 import * as THREE from 'three';
-import { GROUND_Y } from '../build';
+import { CUP_DEPTH, GROUND_Y } from '../build';
 import { floor, wall } from '../builder';
 import { itemQuat } from '../items';
 import { trackPointAt } from '../terrain';
 import { sampleTrack, type TrackSample } from '../track';
 import { finaleFixtures, finalePieces, type FinaleKind } from './finale';
 import { harden, type HardStyle } from './hard';
+import { CUP_PLATE, hillHeight, mound, type Hill } from '../mound';
 import type { HoleDef, ItemType, Piece, PlacedItem, Quat, SurfaceId, TrackPiece, TrackSegment, Vec3 } from '../types';
 
 const WALL_H = 0.5;
@@ -67,6 +68,9 @@ export interface RoomOpts {
   inner?: Rect[];
   /** Eingang um so viele Meter aus der Mitte versetzt (der Platz rückt nach rechts) */
   shift?: number;
+  /** Welliger Boden: Hügel und Mulden, crown = Höhe rund ums Loch */
+  hills?: Hill[];
+  crown?: number;
 }
 
 export type Step =
@@ -232,7 +236,22 @@ export function hole(name: string, par: number, width: number, steps: Step[], op
       if (a2 - a1 > 0.01 && b2 - b1 > 0.01)
         pieces.push(floor(Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1]), top, o.surface));
     };
-    if (o.pit) {
+    if (o.hills) {
+      const crown = o.crown ?? 0;
+      pieces.push(mound(hillHeight(o.hills, { d: s.d, s1, s2 }, s.cup, crown), { d: s.d, s1, s2 }, s.cup, top, P));
+      const flat = (a1: number, b1: number, a2: number, b2: number, up: number) => {
+        const [p, q] = [P(a1, b1), P(a2, b2)];
+        pieces.push(floor(Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1]), top + up));
+      };
+      if (s.cup) flat(s.cup[0] - CUP_PLATE, s.cup[1] - CUP_PLATE, s.cup[0] + CUP_PLATE, s.cup[1] + CUP_PLATE, crown);
+      // Sockel unter der tiefsten Mulde, der Ball rollt nur auf dem Netz darüber. Schmale Ränder schließen die Seiten.
+      flat(0, s1, s.d, s2, Math.min(0, crown, ...o.hills.map((h) => h.high)) * 1.6 - 0.1 - CUP_DEPTH);
+      const rim = 0.05;
+      flat(-rim, s1 - rim, rim, s2 + rim, -SINK);
+      flat(s.d - rim, s1 - rim, s.d + rim, s2 + rim, -SINK);
+      flat(rim, s1 - rim, s.d - rim, s1 + rim, -SINK);
+      flat(rim, s2 - rim, s.d - rim, s2 + rim, -SINK);
+    } else if (o.pit) {
       const [a1, b1, a2, b2] = o.pit;
       plate([-0.05, s1, a1, s2]);
       plate([a2, s1, s.d + 0.05, s2]);
@@ -268,7 +287,7 @@ export function hole(name: string, par: number, width: number, steps: Step[], op
 
     if (s.cup) {
       const [cx, cz] = P(s.cup[0], s.cup[1]);
-      cup = [cx, top, cz];
+      cup = [cx, top + (o.hills ? (o.crown ?? 0) : 0), cz];
       return;
     }
     // Die Strecke läuft unsichtbar durch den Platz weiter (für Fortschrittsleiste und Landschaft)

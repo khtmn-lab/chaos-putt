@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { SURFACES, type Surface } from './surfaces';
 import { buildTrackMeshes, K, profile, type TrackSample } from './track';
-import type { BoxPiece, HoleDef, MoverPiece, Piece, SurfaceId, TrackPiece, ZonePiece } from './types';
+import type { BoxPiece, HoleDef, MoundPiece, MoverPiece, Piece, SurfaceId, TrackPiece, ZonePiece } from './types';
 import { bumperModel, fuse, spinnerArm, spinnerBase } from './models';
 import { MAP } from './theme';
 import { design } from './designs';
@@ -208,9 +208,34 @@ function buildPiece(piece: Piece, out: BuiltHole, addBody: (b: CANNON.Body, s: S
     );
   } else if (piece.type === 'mover') {
     buildMover(piece, out, addBody);
+  } else if (piece.type === 'mound') {
+    buildMound(piece, out, addBody);
   } else if (piece.type === 'deco') {
     out.group.add(piece.visual);
   }
+}
+
+/** Welliges Grün: hohe Stellen heller, tiefe dunkler, damit man das Gefälle lesen kann */
+function buildMound(piece: MoundPiece, out: BuiltHole, addBody: (b: CANNON.Body, s: SurfaceId) => void) {
+  for (const shape of chunkTrimesh(piece.positions, piece.indices, piece.row * 6)) addBody(new CANNON.Body({ mass: 0, shape }), 'grass');
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(piece.positions, 3));
+  geo.setAttribute('pp', new THREE.Float32BufferAttribute(piece.pattern, 3));
+  const base = new THREE.Color(MAP.fairway);
+  const c = new THREE.Color();
+  geo.setAttribute(
+    'color',
+    new THREE.Float32BufferAttribute(
+      piece.heights.flatMap((h) => c.copy(base).multiplyScalar(THREE.MathUtils.clamp(1 + h * 2, 0.5, 1.7)).toArray()),
+      3,
+    ),
+  );
+  geo.setIndex(piece.indices);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, floorMaterial(true));
+  mesh.receiveShadow = true;
+  out.group.add(mesh);
+  out.placeable.push(mesh);
 }
 
 function buildMover(piece: MoverPiece, out: BuiltHole, addBody: (b: CANNON.Body, s: SurfaceId) => void) {
@@ -408,32 +433,49 @@ function buildFlag(def: HoleDef, out: BuiltHole, realCup: boolean) {
   // Fahnenstange mit Streifen, goldener Knauf, wehende Fahne
   const flagGroup = new THREE.Group();
   const poleH = 1.7;
-  const y0 = cy - CUP_DEPTH;
+  // Drehpunkt unten im Loch, damit die Stange bei einem Treffer wackeln kann
+  flagGroup.position.set(cx, cy - CUP_DEPTH, cz);
   const stripes = 8;
   for (let i = 0; i < stripes; i++) {
     const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, poleH / stripes, 10), lambert(def.final ? GOLD : design().pole[i % 2]));
-    seg.position.set(cx, y0 + (i + 0.5) * (poleH / stripes), cz);
+    seg.position.set(0, (i + 0.5) * (poleH / stripes), 0);
     seg.castShadow = true;
     flagGroup.add(seg);
   }
   const knob = fuse(design().hero(0.075));
-  knob.position.set(cx, y0 + poleH + 0.05, cz);
+  knob.position.set(0, poleH + 0.05, 0);
   flagGroup.add(knob);
   const W = 0.5, H = 0.32;
   const clothGeo = new THREE.PlaneGeometry(W, H, 14, 6).translate(W / 2, 0, 0);
   const base = clothGeo.attributes.position.array.slice() as Float32Array;
   const cloth = new THREE.Mesh(clothGeo, def.final ? goldCloth : flagMaterial());
-  cloth.position.set(cx + 0.015, y0 + poleH - H / 2 - 0.02, cz);
+  cloth.position.set(0.015, poleH - H / 2 - 0.02, 0);
   cloth.castShadow = true;
   flagGroup.add(cloth);
   // wehen: Welle läuft von der Stange nach außen
+  /** Treffer: Richtung des Stoßes, Stärke 0..1; t0 = null, bis das nächste Bild die Zeit einträgt */
+  let hit: { x: number; z: number; s: number; t0: number | null } | null = null;
+  flagGroup.userData.shake = (x: number, z: number, s: number) => (hit = { x, z, s, t0: null });
   flagGroup.userData.update = (t: number) => {
+    let flap = 0;
+    if (hit) {
+      hit.t0 ??= t;
+      const age = t - hit.t0;
+      // Stange zittert schnell und kurz, das Tuch schwingt länger nach
+      const bend = Math.exp(-age * 3.2) * Math.sin(age * 34) * 0.1 * hit.s;
+      flagGroup.rotation.set(hit.z * bend, 0, -hit.x * bend);
+      flap = Math.exp(-age * 1.5) * hit.s;
+      if (age > 3.5 || age < 0) {
+        hit = null;
+        flagGroup.rotation.set(0, 0, 0);
+      }
+    }
     const pos = clothGeo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const x = base[i * 3];
       const y = base[i * 3 + 1];
       const k = x / W;
-      pos.setZ(i, Math.sin(x * 9 - t * 6) * 0.06 * k + Math.sin(y * 7 + t * 3) * 0.015 * k);
+      pos.setZ(i, Math.sin(x * 9 - t * 6) * 0.06 * k + Math.sin(x * 14 - t * 19) * 0.07 * flap * k + Math.sin(y * 7 + t * 3) * 0.015 * k);
       pos.setY(i, y - k * k * 0.04);
     }
     pos.needsUpdate = true;
@@ -486,7 +528,7 @@ function buildTrack(piece: TrackPiece, out: BuiltHole, addBody: (b: CANNON.Body,
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     out.group.add(mesh);
-    const path = meshes.samples.slice(w.from, w.to + 1).map((s) => ({ p: s.center.clone().addScaledVector(s.right, w.side * (piece.width / 2 + 0.1)), up: s.up, out: s.right.clone().multiplyScalar(w.side), dist: s.dist }));
+    const path = meshes.samples.slice(w.from, w.to + 1).map((s) => ({ p: s.center.clone().addScaledVector(s.right, w.side * (s.width / 2 + 0.1)), up: s.up, out: s.right.clone().multiplyScalar(w.side), dist: s.dist }));
     const h = piece.wallHeight ?? 0.45;
     out.group.add(railsAlong(path, h));
       decorate(path, h);
@@ -549,7 +591,7 @@ function buildSkirts(t: TrackPiece, samples: TrackSample[], out: BuiltHole) {
     for (const side of [-1, 1]) {
       const pts = run.map((s) => {
         const wall = !!t.segments[s.seg]?.walls && s.pipe < 0.05;
-        const edge = profile(s, side < 0 ? 0 : K - 1, t.width);
+        const edge = profile(s, side < 0 ? 0 : K - 1);
         // unter der Bande ansetzen, damit sich Bande und Erde nicht überlagern (Flimmern)
         if (wall) edge.addScaledVector(s.right, side * 0.2).addScaledVector(s.up, -0.32);
         else edge.addScaledVector(s.up, -0.02);
@@ -560,7 +602,7 @@ function buildSkirts(t: TrackPiece, samples: TrackSample[], out: BuiltHole) {
     // Enden
     for (const s of [run[0], run[run.length - 1]]) {
       const pts: THREE.Vector3[] = [];
-      for (let j = 0; j < K; j++) pts.push(profile(s, j, t.width).addScaledVector(s.up, -0.02));
+      for (let j = 0; j < K; j++) pts.push(profile(s, j).addScaledVector(s.up, -0.02));
       strip(pts);
     }
   }
@@ -583,10 +625,9 @@ const BRIDGE_T = 0.35;
 function buildBridge(t: TrackPiece, run: TrackSample[], all: TrackSample[], out: BuiltHole) {
   const positions: number[] = [];
   const indices: number[] = [];
-  const half = t.width / 2 + 0.2;
   run.forEach((s, i) => {
     for (const side of [-1, 1]) {
-      const v = s.center.clone().addScaledVector(s.right, side * half);
+      const v = s.center.clone().addScaledVector(s.right, side * (s.width / 2 + 0.2));
       positions.push(v.x, v.y - BRIDGE_T + 0.02, v.z);
     }
     if (i) indices.push(i * 2 - 2, i * 2, i * 2 - 1, i * 2 - 1, i * 2, i * 2 + 1);
@@ -602,9 +643,9 @@ function buildBridge(t: TrackPiece, run: TrackSample[], all: TrackSample[], out:
     if (s.dist - last < 3) continue;
     last = s.dist;
     for (const side of [-1, 1]) {
-      const v = s.center.clone().addScaledVector(s.right, side * (t.width / 2));
+      const v = s.center.clone().addScaledVector(s.right, side * (s.width / 2));
       const top = v.y - BRIDGE_T;
-      const blocked = all.some((o) => o.center.y < v.y - 0.8 && Math.hypot(o.center.x - v.x, o.center.z - v.z) < t.width / 2 + 0.35);
+      const blocked = all.some((o) => o.center.y < v.y - 0.8 && Math.hypot(o.center.x - v.x, o.center.z - v.z) < o.width / 2 + 0.35);
       if (blocked || top - GROUND_Y < 0.3) continue;
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, top - GROUND_Y, 10), wood);
       post.position.set(v.x, (top + GROUND_Y) / 2, v.z);

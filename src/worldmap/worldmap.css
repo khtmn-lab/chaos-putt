@@ -1,0 +1,28 @@
+/* Weltkarte der Kampagnen */
+#world-map { display: flex; flex-direction: column; gap: 12px; width: min(860px, 100%, max(320px, (100vh - 290px) * 1.5)); }
+@media (max-width: 480px) { #campaign .sheet-head { gap: 8px; } #campaign .sheet-head h2 { font-size: 1.3rem; } #campaign .sheet-head .btn { padding: 11px 10px; font-size: 0.9rem; } }
+.world { position: relative; aspect-ratio: 1600 / 1060; border-radius: var(--radius); border: 2px solid rgba(255, 255, 255, 0.35); overflow: hidden; background: #52b9cc; container-type: inline-size; }
+.world-image, .world svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.world svg path { fill: none; stroke: #fffaf0; stroke-width: 0.65; stroke-linecap: round; stroke-dasharray: 0.1 1.7; }
+.world-pin { position: absolute; width: clamp(44px, 11cqw, 84px); height: clamp(44px, 9cqw, 70px); padding: 0; transform: translate(-50%, -50%); display: grid; place-items: center; }
+.world-dot { width: clamp(26px, 5.4cqw, 44px); aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; font: 600 clamp(0.85rem, 2.6cqw, 1.25rem) 'Fredoka', sans-serif; background: var(--panel-solid); border: 2px solid #fffaf0; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35); transition: transform 0.12s; }
+.world-dot .medal { width: 100%; height: 100%; display: block; }
+.world-pin:hover .world-dot { transform: scale(1.12); }
+.world-pin[aria-pressed='true'] .world-dot { border-color: var(--accent-2); box-shadow: 0 0 0 4px rgba(227, 196, 126, 0.55), 0 3px 8px rgba(0, 0, 0, 0.35); }
+.world-pin.locked .world-dot { filter: grayscale(1); opacity: 0.6; }
+.world-name { position: absolute; bottom: calc(50% + clamp(17px, 3.4cqw, 28px)); padding: 1px 8px; border-radius: 8px; white-space: nowrap; font: 600 0.9rem 'Fredoka', sans-serif; background: rgba(16, 32, 25, 0.78); pointer-events: none; }
+.world-ball { position: absolute; width: clamp(20px, 4cqw, 34px); aspect-ratio: 1; margin-top: clamp(20px, 4cqw, 33px); translate: -50% -50%; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.4)); pointer-events: none; }
+@container (max-width: 560px) { .world-name { display: none; } }
+
+.world-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px; padding: 14px 18px; border-radius: var(--radius); background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); }
+.world-info { display: flex; flex-direction: column; gap: 7px; }
+.world-info h3 { margin: 0; font: 600 1.35rem 'Fredoka', sans-serif; }
+.world-facts { display: flex; gap: 14px; font-weight: 800; }
+.world-facts > span { display: flex; align-items: center; gap: 6px; }
+.world-facts .medal { width: 18px; height: 18px; }
+.world-dots { display: flex; gap: 5px; }
+.world-dots i { width: 11px; height: 11px; border-radius: 50%; background: rgba(255, 255, 255, 0.25); }
+.world-dots i.done { background: #fff; }
+.world-dots i.gold { background: #f3c64f; }
+.world-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.world-actions .secret { border: 2px solid #f3c64f; }

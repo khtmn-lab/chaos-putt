@@ -11,10 +11,10 @@ const ray = new CANNON.Ray();
 const result = new CANNON.RaycastResult();
 
 /** Freier Weg vom Ball zur Kamera als Anteil 0..1 (1 = nichts im Weg) */
-export function freePath(from: THREE.Vector3, to: THREE.Vector3, bodies: CANNON.Body[], obstacles: Obstacle[]): number {
+export function freePath(from: THREE.Vector3, to: THREE.Vector3, bodies: CANNON.Body[], obstacles: Obstacle[], minDist = MIN_DIST): number {
   const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
   const len = Math.hypot(dx, dy, dz);
-  if (len < MIN_DIST) return 1;
+  if (len < minDist) return 1;
   let free = 1;
   // Bäume und große Einzelstücke als Zylinder
   const a = dx * dx + dz * dz;
@@ -41,7 +41,7 @@ export function freePath(from: THREE.Vector3, to: THREE.Vector3, bodies: CANNON.
   if (result.hasHit) free = Math.min(free, result.distance / len);
   if (free >= 1) return 1;
   // kleiner Abstand, damit die Kamera nicht in der Oberfläche steckt
-  return Math.max(MIN_DIST / len, free - 0.2 / len);
+  return Math.max(minDist / len, free - 0.2 / len);
 }
 
 /** Kamera nie unter dem Gelände */

@@ -180,7 +180,7 @@ function terrainTexture(surface: SurfaceId) {
 
 /** Belag über das Streckenstück von d0 bis d1 (Meter entlang der Strecke), volle Breite */
 export function patchOverlay(track: BuiltTrack, d0: number, d1: number, surface: SurfaceId, opacity = 1, texture?: THREE.Texture): THREE.Mesh {
-  const { samples, piece } = track;
+  const { samples } = track;
   let from = samples.findIndex((s) => s.dist >= d0);
   if (from < 0) from = samples.length - 2;
   let to = from;
@@ -192,9 +192,9 @@ export function patchOverlay(track: BuiltTrack, d0: number, d1: number, surface:
   for (let i = from; i <= to; i++) {
     const s = samples[i];
     for (let j = 0; j < K; j++) {
-      const v = profile(s, j, piece.width).addScaledVector(s.up, 0.008);
+      const v = profile(s, j).addScaledVector(s.up, 0.008);
       positions.push(v.x, v.y, v.z);
-      uvs.push(((j / (K - 1)) * piece.width) / 3, s.dist / 3);
+      uvs.push(((j / (K - 1)) * s.width) / 3, s.dist / 3);
     }
   }
   const rows = to - from + 1;
@@ -236,8 +236,8 @@ export function locateOnTrack(tracks: BuiltTrack[], pos: THREE.Vector3): { track
   let best: { track: number; sample: TrackSample } | null = null;
   let bd = Infinity;
   tracks.forEach((t, ti) => {
-    const lim = (t.piece.width / 2 + 1.5) ** 2;
     for (const s of t.samples) {
+      const lim = (s.width / 2 + 1.5) ** 2;
       const d = s.center.distanceToSquared(pos);
       if (d < bd && d < lim) {
         bd = d;
@@ -290,10 +290,9 @@ export function trackPointAt(track: BuiltTrack, d: number, lat: number) {
   if (i < 0) i = s.length - 1;
   const sample = s[Math.max(0, i)];
   const j = ((THREE.MathUtils.clamp(lat, -1, 1) + 1) / 2) * (K - 1);
-  const w = track.piece.width;
-  const pos = profile(sample, j, w);
-  const a = profile(sample, Math.max(0, j - 0.3), w);
-  const b = profile(sample, Math.min(K - 1, j + 0.3), w);
+  const pos = profile(sample, j);
+  const a = profile(sample, Math.max(0, j - 0.3));
+  const b = profile(sample, Math.min(K - 1, j + 0.3));
   const next = s[Math.min(s.length - 1, Math.max(0, i) + 1)];
   const prev = s[Math.max(0, Math.max(0, i) - 1)];
   const fwd = next.center.clone().sub(prev.center).normalize();

@@ -13,6 +13,7 @@ Physik-Minigolf für dich und deine Freunde, direkt im Browser. Alle spielen gle
 | Schlag abbrechen | Rechtsklick beim Aufladen | Esc |
 | Menü (Verlassen) | Menü-Button oben | Esc |
 | Loch zeigen | | V halten |
+| Grün lesen (Kamera dicht über dem Boden) | | G halten |
 | Zuschauen von oben | Knopf „Von oben“ | T |
 | Zoom | Mausrad | |
 | Punkte-Tabelle | | Tab |
@@ -32,6 +33,11 @@ Fällt der Ball von der Bahn, kommt er zurück an die letzte Stelle (+1 Strafsch
 ## Kampagnen
 
 Unter **Spielen → Kampagnen** gibt es für jede der neun Landschaften 9 feste Löcher. Jede Kampagne bleibt in ihrer Landschaft. Der Fortschritt (bestes Ergebnis pro Loch, angefangene Runde) liegt im Browser und mit Account zusätzlich online. Mit Freunden: „Lobby erstellen“ → „Kampagne“.
+
+- **Weltkarte** (`src/worldmap/`): Das Bild entsteht aus den Modellen des Spiels, nach Änderungen an Landschaften `node scripts/worldmap.cjs` ausführen.
+- **Sammelalbum** (`src/album.ts`): zeigt die fehlenden versteckten Golfbälle. Alle neun einer Kampagne öffnen deren geheimes zehntes Loch (`src/course/bonus.ts`).
+- **Bunte Runde** (`src/course/mix.ts`): aus jeder Kampagne ein zufälliges Loch, ausgelost über den Seed der Partie. Zählt als Übung für das jeweilige Loch.
+- **Hügelgrüns** (`src/course/wellen.ts`): welliger Boden mit `hills` und `crown` an `green(...)` oder `room(...)`, gebaut in `src/course/mound.ts`.
 
 Für das Gesamtergebnis gibt es Medaillen: Bronze bis 9 über Par, Silber bei Par, Gold ab 4 unter Par (`LIMITS` in `src/medals.ts`). Bronze schaltet das Ball-Design der Landschaft frei, dazu kommen Silber (3 Silbermedaillen), Gold (3 Goldmedaillen) und Champion (alle 9 in Gold). Gespeichert wird davon nichts extra, alles folgt aus dem besten Gesamtergebnis.
 
@@ -64,7 +70,8 @@ Registrieren läuft über die Edge Function `supabase/functions/signup` (ohne JW
 Auf der Startseite unter **Strecken** baut man eigene Strecken und spielt die Strecken anderer.
 
 - **Klick ins Leere** hängt einen Punkt an die Strecke, **Punkt ziehen** verschiebt ihn, **R/F** oder die Knöpfe ändern die Höhe, **Entf** löscht. Ist der Startpunkt ausgewählt, kommt der neue Punkt vor den Start.
-- **Klick auf die Strecke** wählt einen Abschnitt: flach oder Halfpipe, mit oder ohne Banden, Untergrund (Rasen, Eis, Sand, Kleber, Öl), Lücke zum Drüberspringen oder Brücke auf Pfosten, unter der die Bahn durchführen kann (etwa 2 m Höhenunterschied). „Punkt einfügen“ teilt den Abschnitt.
+- **Rahmen ziehen** wählt mehrere Punkte, Hindernisse und Deko-Stücke aus, **Umschalt+Klick** nimmt einzelne dazu oder heraus. Ausgewähltes lässt sich zusammen ziehen, in der Höhe ändern und löschen. Auch einzelne Hindernisse, Deko und das Loch (nur auf dem Grün) verschiebt man durch Ziehen.
+- **Klick auf die Strecke** wählt einen Abschnitt: flach oder Halfpipe, mit oder ohne Banden, Untergrund (Rasen, Eis, Sand, Kleber, Öl), Lücke zum Drüberspringen oder Brücke auf Pfosten, unter der die Bahn durchführen kann (etwa 2 m Höhenunterschied). Jeder Abschnitt kann eine eigene Breite haben (1,5 bis 10 m), Übergänge laufen schräg zu. „Punkt einfügen“ teilt den Abschnitt.
 - **Stücke** hängen Kurven, Sprung, Halfpipe, Hügel oder Brücke fertig ans Ende (`pieces.ts`).
 - **Hindernisse**: Gegenstand wählen, mit Linksklick abstellen, Q/E dreht, Esc beendet. Aufgestellte Hindernisse anklicken zum Drehen, Entfernen oder für Tempo und Stärke (`TUNABLE` in `src/course/items.ts`).
 - **Deko**: Bäume, Laternen, Schilder und mehr neben die Bahn stellen (Auswahl in `src/scenery/deco.ts`), nur fürs Auge.
@@ -73,6 +80,8 @@ Auf der Startseite unter **Strecken** baut man eigene Strecken und spielt die St
 - Start ist immer der erste Punkt, das Grün mit dem Loch hängt automatisch am letzten Punkt.
 - Bis zu 9 Bahnen pro Strecke, Par und Breite pro Bahn, optional Party-Modus (Bahn 1 mehrere Runden mit Gegenständen) und Überraschungskisten. Strg+Z macht rückgängig.
 - **Bahn testen** spielt die Bahn sofort allein, Esc führt zurück in den Editor.
+
+Unter **Strecken** sucht man nach Name, Landschaft und Anzahl der Bahnen.
 
 Strecken werden automatisch im Browser gespeichert. **Online teilen** lädt sie in Supabase hoch (Tabelle `courses`, Migration in `supabase/migrations/`). Danach erscheint sie bei allen unter „Von anderen geteilt“, lässt sich per Link (`?course=<id>`) weitergeben und unter „Lobby erstellen“ → „Eigene Strecke“ mit Freunden spielen. Ändern oder löschen kann die Online-Kopie nur der Browser, der sie hochgeladen hat (geheimer Schlüssel im localStorage).
 
@@ -142,7 +151,8 @@ Vor jeder Wiederherstellung wird der aktuelle Stand gesichert, gelöscht wird da
 - `src/party.ts` – Fallen-Meldungen und Zwischenstand; `src/gadgets.ts` – Physik von Drehscheibe und Rohr, Besitzer-Ring; `src/item-thumbs.ts` – Bilder der Gegenstände für die Auswahl
 - `src/hud-effects.ts` – Symbole für aktive Power-Ups und Anti-Ups
 - `src/game.ts` – Ball, Physik-Schleife, Steuerung, Kamera, Zuschauen.
-- `src/aiming.ts` – Zielpfeil, sichtbarer Schläger, Landepunkt; `src/marks.ts` – Rollspuren und Schmutz am Ball; `src/camera.ts` – Kamera weicht Hindernissen aus, Blick von oben.
+- `src/aiming.ts` – Zielpfeil, sichtbarer Schläger, Landepunkt; `src/marks.ts` – Rollspuren, Schmutz am Ball und nasse Spur; `src/camera.ts` – Kamera weicht Hindernissen aus, Blick von oben.
+- `src/clubs.ts` – Schläger zum Aussuchen (neuer Schläger = Eintrag in `CLUBS`); `src/rim.ts` – Kreisen am Lochrand; `src/shake.ts` – Kamera wackelt bei Explosionen.
 - `src/nametags.ts` – Namen über den Bällen; `src/progress.ts` – Fortschrittsleiste (Weg zum Loch aus `course/route.ts`); `src/slowmo.ts` – wann und wie die Zeitlupe am Loch läuft.
 - `src/preload.ts` – baut das nächste Loch schon während des Spielens in kleinen Stücken.
 - `src/net.ts` – Räume über Supabase Realtime, öffentliche Lobby-Liste, Runden speichern.

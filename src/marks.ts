@@ -2,6 +2,10 @@
 import * as THREE from 'three';
 import type { SurfaceId } from './course';
 
+const WET = { color: 0x16323a, width: 0.075 };
+/** Nach so vielen Metern ist der Ball wieder trocken */
+const DRY_AFTER = 6;
+
 /** So viele Stücke Rollspur bleiben höchstens liegen, danach verschwinden die ältesten */
 const MAX_MARKS = 700;
 const STEP = 0.07;
@@ -17,8 +21,9 @@ export class RollMarks {
   private m = new THREE.Matrix4();
   private c = new THREE.Color();
 
-  constructor() {
-    const mat = new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -7 });
+  /** overlap: so weit ragen die Stücke ineinander. Bei blassen Spuren 0, sonst sieht man dort dunkle Streifen */
+  constructor(readonly opacity = 0.75, private overlap = 0.01) {
+    const mat = new THREE.MeshLambertMaterial({ transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -7 });
     this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, MAX_MARKS);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 3;
@@ -34,7 +39,10 @@ export class RollMarks {
 
   /** ground = Berührpunkt am Boden, null = in der Luft oder Untergrund ohne Spur */
   roll(surface: SurfaceId | null, ground: THREE.Vector3, normal: THREE.Vector3) {
-    const mark = surface && MARKS[surface];
+    this.draw((surface && MARKS[surface]) || null, ground, normal);
+  }
+
+  draw(mark: { color: number; width: number } | null, ground: THREE.Vector3, normal: THREE.Vector3) {
     if (!mark) {
       this.last = null;
       return;
@@ -53,7 +61,7 @@ export class RollMarks {
     const dir = d.divideScalar(len);
     const right = new THREE.Vector3().crossVectors(dir, normal).normalize();
     const up = new THREE.Vector3().crossVectors(right, dir);
-    this.m.makeBasis(right.multiplyScalar(mark.width), up, dir.multiplyScalar(-(len + 0.01)));
+    this.m.makeBasis(right.multiplyScalar(mark.width), up, dir.multiplyScalar(-(len + this.overlap)));
     this.m.setPosition(from.add(ground).multiplyScalar(0.5).addScaledVector(up, 0.012));
     const i = this.n++ % MAX_MARKS;
     this.mesh.setMatrixAt(i, this.m);
@@ -61,6 +69,47 @@ export class RollMarks {
     this.mesh.count = Math.min(this.n, MAX_MARKS);
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.instanceColor!.needsUpdate = true;
+  }
+}
+
+/** Nach dem Wasser: feuchte Spur, die mit dem Ball trocknet und danach verschwindet */
+export class WetTrail {
+  readonly marks = new RollMarks(0.34, 0);
+  /** 1 = klatschnass, 0 = trocken */
+  amount = 0;
+  private drip = 0;
+  private fade = 0;
+
+  soak() {
+    this.clear();
+    this.amount = 1;
+    this.fade = 1;
+  }
+
+  clear() {
+    this.amount = this.fade = 0;
+    this.marks.clear();
+  }
+
+  roll(moved: number, ground: THREE.Vector3, normal: THREE.Vector3, touching: boolean) {
+    if (this.amount <= 0) return;
+    this.marks.draw(touching ? { color: WET.color, width: WET.width * Math.sqrt(this.amount) } : null, ground, normal);
+    this.amount = Math.max(0, this.amount - moved / DRY_AFTER);
+  }
+
+  /** true = jetzt fällt ein Tropfen */
+  update(dt: number): boolean {
+    if (this.amount <= 0 && this.fade > 0) {
+      this.fade -= dt / 4;
+      if (this.fade <= 0) this.clear();
+    }
+    (this.marks.mesh.material as THREE.Material).opacity = this.marks.opacity * Math.max(0, this.fade);
+    this.drip -= dt;
+    if (this.amount < 0.15 || this.drip > 0) return false;
+    this.drip = 0.16 + (1 - this.amount) * 0.4;
+    // liegt er länger, tropft er langsam trocken, bleibt aber feucht
+    if (this.amount > 0.6) this.amount -= 0.02;
+    return true;
   }
 }
 

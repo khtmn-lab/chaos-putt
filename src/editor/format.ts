@@ -14,6 +14,8 @@ export interface EdSegment {
   bridge?: boolean;
   walls: boolean;
   surface: SurfaceId;
+  /** Eigene Breite in m, ohne = Breite der Bahn */
+  width?: number;
 }
 
 export interface EdItem {
@@ -31,6 +33,8 @@ export interface EdHole {
   width: number;
   points: Vec3[];
   segments: EdSegment[];
+  /** Loch auf dem Grün: Meter ab dem Eingang und nach rechts, ohne = Mitte */
+  cup?: [fwd: number, right: number];
   items: EdItem[];
   deco: DecoSpot[];
 }
@@ -57,7 +61,7 @@ export interface CustomCourse {
   updatedAt: number;
 }
 
-export const LIMITS = { holes: 9, points: 100, items: 80, deco: 60, minW: 3, maxW: 8, minY: 0, maxY: 14, xz: 250, minGap: 1.5 };
+export const LIMITS = { holes: 9, points: 100, items: 80, deco: 60, minW: 3, maxW: 8, minSegW: 1.5, maxSegW: 10, minY: 0, maxY: 14, xz: 250, minGap: 1.5 };
 
 /** Untergründe, die man im Editor pro Abschnitt wählen kann */
 export const EDITOR_SURFACES: { id: SurfaceId; name: string }[] = [
@@ -93,6 +97,8 @@ export const EDITOR_ITEMS: ItemType[] = [
 export const GREEN_DEPTH = 5;
 /** Gerades Stück zwischen letztem Punkt und Grün, damit das Grün achsparallel anschließt */
 const RUN_OUT = 2.5;
+/** So weit bleibt das Loch vom Rand des Grüns weg */
+const CUP_MARGIN = 0.6;
 const WALL_H = 0.5;
 
 export function newHole(n: number): EdHole {
@@ -146,6 +152,7 @@ export function sanitizeHole(raw: unknown, n: number): EdHole {
   const h = (raw ?? {}) as Record<string, unknown>;
   let points = (Array.isArray(h.points) ? h.points : []).slice(0, LIMITS.points).map((p) => vec(p, LIMITS.xz, LIMITS.minY, LIMITS.maxY));
   if (points.length < 2) points = newHole(n).points;
+  const width = num(h.width, LIMITS.minW, LIMITS.maxW, 4);
   const segsRaw = Array.isArray(h.segments) ? h.segments : [];
   const segments: EdSegment[] = points.slice(1).map((_, i) => {
     const s = (segsRaw[i] ?? {}) as Record<string, unknown>;
@@ -154,6 +161,7 @@ export function sanitizeHole(raw: unknown, n: number): EdHole {
       ...(s.bridge === true ? { bridge: true } : {}),
       walls: s.walls !== false,
       surface: SURFACE_IDS.includes(s.surface as SurfaceId) ? (s.surface as SurfaceId) : 'grass',
+      ...(typeof s.width === 'number' && s.width !== width ? { width: num(s.width, LIMITS.minSegW, LIMITS.maxSegW, width) } : {}),
     };
   });
   const items: EdItem[] = (Array.isArray(h.items) ? h.items : [])
@@ -186,9 +194,10 @@ export function sanitizeHole(raw: unknown, n: number): EdHole {
   return {
     name: str(h.name, 24, `Bahn ${n}`),
     par: Math.round(num(h.par, 1, 9, 3)),
-    width: num(h.width, LIMITS.minW, LIMITS.maxW, 4),
+    width,
     points,
     segments,
+    ...(Array.isArray(h.cup) ? { cup: clampCup(greenWidth(width, segments), num(h.cup[0], 0, GREEN_DEPTH, 0), num(h.cup[1], -20, 20, 0)) } : {}),
     items,
     deco,
   };
@@ -234,13 +243,23 @@ export function endAxis(h: EdHole): [number, number] {
   return Math.abs(dx) > Math.abs(dz) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz) || -1];
 }
 
+const lastWidth = (width: number, segments: EdSegment[]) => segments[segments.length - 1].width ?? width;
+const greenWidth = (width: number, segments: EdSegment[]) => Math.max(lastWidth(width, segments) + 1.5, 5);
+
+/** Platz des Lochs so verschieben, dass es ganz auf dem Grün liegt */
+export function clampCup(green: number, fwd: number, right: number): [number, number] {
+  const side = green / 2 - CUP_MARGIN;
+  return [mm(num(fwd, CUP_MARGIN, GREEN_DEPTH - CUP_MARGIN, 0)), mm(num(right, -side, side, 0))];
+}
+
 /** Lage des Grüns: Eingang, Richtung, Breite */
 export function greenInfo(h: EdHole) {
   const last = h.points[h.points.length - 1];
   const [ax, az] = endAxis(h);
   const entry: Vec3 = [last[0] + ax * RUN_OUT, last[1], last[2] + az * RUN_OUT];
-  const width = Math.max(h.width + 1.5, 5);
-  const cup: Vec3 = [entry[0] + ax * GREEN_DEPTH * 0.62, entry[1], entry[2] + az * GREEN_DEPTH * 0.62];
+  const width = greenWidth(h.width, h.segments);
+  const [fwd, right] = h.cup ?? [GREEN_DEPTH * 0.62, 0];
+  const cup: Vec3 = [entry[0] + ax * fwd - az * right, entry[1], entry[2] + az * fwd + ax * right];
   return { entry, axis: [ax, az] as [number, number], width, cup };
 }
 
@@ -257,10 +276,11 @@ export function trackPiece(h: EdHole): TrackPiece {
         kind: s.kind === 'pipe' ? ('pipe' as const) : ('flat' as const),
         walls: s.walls,
         surface: s.surface === 'grass' ? undefined : s.surface,
+        width: s.width,
         gap: s.kind === 'gap',
         bridge: s.kind === 'flat' && !!s.bridge,
       })),
-      { kind: 'flat', walls: lastSeg.kind === 'flat' ? lastSeg.walls : true },
+      { kind: 'flat', walls: lastSeg.kind === 'flat' ? lastSeg.walls : true, width: lastSeg.width },
     ],
   };
 }
@@ -290,7 +310,7 @@ export function holeToDef(h: EdHole, index: number, powerups: boolean): HoleDef 
   const P = (f: number, s: number): [number, number] => [E[0] + ax * f + lx * s, E[2] + az * f + lz * s];
   const wallBetween = (a: [number, number], b: [number, number]) => wall(a[0], a[1], b[0], b[1], WALL_H, y - 0.003);
   pieces.push(wallBetween(P(0, G / 2), P(D, G / 2)), wallBetween(P(D, G / 2), P(D, -G / 2)), wallBetween(P(D, -G / 2), P(0, -G / 2)));
-  const inner = h.width / 2 + 0.1;
+  const inner = lastWidth(h.width, h.segments) / 2 + 0.1;
   if (G / 2 - inner > 0.3) pieces.push(wallBetween(P(0, G / 2), P(0, inner)), wallBetween(P(0, -G / 2), P(0, -inner)));
 
   // Start: Rückwand hinter dem ersten Punkt, Ball etwas davor
@@ -301,7 +321,10 @@ export function holeToDef(h: EdHole, index: number, powerups: boolean): HoleDef 
   dz /= dl;
   const rx = -dz, rz = dx;
   const bx = p0[0] - dx * 0.3, bz = p0[2] - dz * 0.3;
-  pieces.push(wall(bx + rx * (h.width / 2 + 0.1), bz + rz * (h.width / 2 + 0.1), bx - rx * (h.width / 2 + 0.1), bz - rz * (h.width / 2 + 0.1), WALL_H, p0[1] - 0.05));
+  // liegt gleich hinter dem Start ein breiterer Abschnitt, ist die Bahn dort schon breiter
+  const early = h.segments.filter((_, i) => i === 0 || Math.hypot(h.points[i][0] - p0[0], h.points[i][2] - p0[2]) < 2.5);
+  const back = Math.max(...early.map((s) => s.width ?? h.width)) / 2 + 0.1;
+  pieces.push(wall(bx + rx * back, bz + rz * back, bx - rx * back, bz - rz * back, WALL_H, p0[1] - 0.05));
   const t = Math.min(0.45, 1.3 / Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]));
   const start: Vec3 = [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, p0[2] + (p1[2] - p0[2]) * t];
 
