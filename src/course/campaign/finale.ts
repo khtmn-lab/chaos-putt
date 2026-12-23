@@ -33,7 +33,7 @@ const FRAME = 0.28;
 
 /** Vorhandenes Wahrzeichen der Landschaft vergrößert auf das Gelände stellen, deep = Sockel bis hinunter zum Gelände */
 function scaled(kind: LandmarkKind, sx: number, sy: number, sz: number, lift = 0, base?: [w: number, d: number, color: number]) {
-  const lm = landmark(kind);
+  const whole = landmark(kind), lm = whole.core ?? whole;
   const fit = (g: Geo) => g.clone().scale(sx, sy, sz).translate(0, GROUND_Y + lift, 0);
   const body = fit(lm.body);
   return { body: base ? join(body, part(box(base[0], lift + 0.4, base[1], 0, GROUND_Y - 0.1, 0), base[2])) : body, glow: lm.glow && fit(lm.glow) };

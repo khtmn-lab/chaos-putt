@@ -1,7 +1,9 @@
 // Tiere neben der Bahn: Rehe, Hasen, Krebse ... laufen kleine Runden, Schmetterlinge und Möwen kreisen.
 // Alles hängt nur von Startwert und Uhrzeit ab, dadurch sehen alle Spieler dieselben Tiere an derselben Stelle.
 import * as THREE from 'three';
-import { blob, box, cone, join, mulberry, part, tube, type Geo } from './geo';
+import { blob, box, cone, cyl, join, mulberry, part, tube, type Geo } from './geo';
+import { lit } from './kit';
+import { headOf, torso, type Look } from './people';
 
 // ---------- Vierbeiner ----------
 
@@ -19,6 +21,8 @@ interface Walker {
   gait: 'walk' | 'hop' | 'crawl' | 'side';
   speed: number;
   rest: [min: number, max: number];
+  /** Wie tief der Kopf in Pausen sinkt (Winkel) */
+  graze?: number;
 }
 
 interface Fur {
@@ -134,7 +138,168 @@ const crab = (dark: number, light: number): Walker => ({
   rest: [1, 5],
 });
 
+const FOUR = (x: number, front: number, back = front): [number, number][] => [[-x, front], [x, front], [-x, -back], [x, -back]];
+
+const sheep = (wool: number, face: number): Walker => ({
+  body: join(part(blob(0.25, 0, 0.06, 0, 2, 0.16, 0.9).scale(0.85, 1, 1.35), 0xcfc8ba, wool), [0, 1, 2, 3, 4, 5, 6].map((i) => part(blob(0.12, Math.sin(i * 2.2) * 0.11, 0.2 + (i % 2) * 0.03, -0.25 + i * 0.085, 1, 0.15), wool)), part(blob(0.08, 0, 0.1, -0.36, 1, 0), wool)),
+  head: join(part(blob(0.1, 0, 0.05, 0.1, 1, 0, 1).scale(0.85, 1, 1.25), face), part(blob(0.11, 0, 0.14, 0.04, 1, 0.15, 0.7), wool), [-1, 1].flatMap((s) => [part(blob(0.071, 0, 0, 0, 0, 0).scale(1.1, 0.4, 0.5).translate(s * 0.12, 0.08, 0.05), face), part(blob(0.018, s * 0.075, 0.08, 0.17, 0, 0), 0xf4e9c8)])),
+  neck: [0.1, 0.27],
+  leg: part(tube([[0, 0.02, 0], [0, -0.27, 0]], 0.035, 0.03, 5), 0x2e2a28, face),
+  hips: FOUR(0.12, 0.17, 0.2),
+  hip: 0.27,
+  gait: 'walk',
+  speed: 0.35,
+  rest: [6, 14],
+  graze: 1.05,
+});
+
+const cow = (base: number, spot: number): Walker => ({
+  body: join(
+    part(blob(0.3, 0, 0, 0, 2, 0.02, 0.95).scale(0.85, 1, 1.75), base),
+    // Flecken liegen knapp auf dem Fell
+    [[0.17, 0.12, 0.22, 0.17], [-0.18, 0.08, -0.12, 0.19], [0.18, 0.02, -0.3, 0.14], [-0.14, 0.14, 0.34, 0.13], [0.02, 0.25, -0.05, 0.13]].map(([x, y, z, r]) => part(blob(r, x, y, z, 1, 0.2, 0.9).scale(1, 1, 1), spot)),
+    part(blob(0.1, 0, -0.27, -0.24, 1, 0, 0.7), 0xf0b0a8),
+    part(tube([[0, 0.15, -0.5], [0, 0, -0.6], [0, -0.3, -0.58]], 0.025, 0.015, 4), base), part(blob(0.045, 0, -0.33, -0.58, 0, 0, 1.5), spot),
+  ),
+  head: join(
+    part(tube([[0, -0.02, -0.12], [0, 0.12, 0.1]], 0.16, 0.12, 7), base), part(blob(0.14, 0, 0.16, 0.18, 1, 0, 0.95).scale(0.9, 1, 1.25), base, spot), part(blob(0.1, 0, 0.09, 0.35, 1, 0, 0.8), 0xf0b8ac),
+    [-1, 1].flatMap((s) => [part(blob(0.071, 0, 0, 0, 0, 0).scale(1.3, 0.5, 0.6).translate(s * 0.18, 0.21, 0.1), spot), part(tube([[s * 0.08, 0.27, 0.1], [s * 0.16, 0.34, 0.12], [s * 0.15, 0.42, 0.13]], 0.025, 0.01, 4), 0xe9dfc4), part(blob(0.022, s * 0.115, 0.2, 0.27, 0, 0), EYE), part(blob(0.012, s * 0.04, 0.11, 0.445, 0, 0), 0x8a4a48)]),
+    part(cyl(0.03, 0.055, 0.08, 0, -0.16, 0.1, 7), 0xd9a83a),
+  ),
+  neck: [0.12, 0.46],
+  leg: part(tube([[0, 0.05, 0], [0, -0.25, 0.015], [0, -0.5, 0]], 0.075, 0.045, 6), 0x3a302c, base),
+  hips: FOUR(0.16, 0.34, 0.38),
+  hip: 0.52,
+  gait: 'walk',
+  speed: 0.35,
+  rest: [8, 18],
+  graze: 1.15,
+});
+
+const horse = (coat: number, light: number, mane: number): Walker => ({
+  body: join(part(blob(0.27, 0, 0, 0, 2, 0.02, 0.95).scale(0.8, 1, 1.75), coat, light), part(tube([[0, 0.14, -0.44], [0, 0.02, -0.6], [0, -0.35, -0.62]], 0.05, 0.06, 6), mane), part(blob(0.2, 0, 0.16, -0.02, 1, 0, 0.5).scale(1.05, 1, 0.9), 0x7a3f24, 0x9c5a34), part(box(0.46, 0.04, 0.42, 0, 0.17, -0.02), 0xb3372e)),
+  head: join(part(tube([[0, -0.08, -0.12], [0, 0.18, 0.08], [0, 0.42, 0.2]], 0.16, 0.09, 7), coat, light), part(tube([[0, 0.46, 0.18], [0, 0.42, 0.32], [0, 0.3, 0.48]], 0.105, 0.065, 7), light), [0, 1, 2, 3, 4].map((i) => part(blob(0.071, 0, 0.12 + i * 0.1, -0.09 + i * 0.055, 0, 0.1, 1.2), mane)), [-1, 1].flatMap((s) => [part(cone(0.035, 0.12, s * 0.06, 0.5, 0.18, 4), coat), part(blob(0.02, s * 0.085, 0.44, 0.27, 0, 0), EYE)])),
+  neck: [0.12, 0.38],
+  leg: part(tube([[0, 0.05, 0], [0, -0.32, 0.02], [0, -0.64, 0]], 0.07, 0.035, 6), 0x3a2a22, coat),
+  hips: FOUR(0.13, 0.33, 0.36),
+  hip: 0.66,
+  gait: 'walk',
+  speed: 0.6,
+  rest: [5, 14],
+  graze: 1.5,
+});
+
+const hen = (body: number, tail: number): Walker => ({
+  body: join(part(blob(0.12, 0, 0.05, 0, 1, 0, 0.95).scale(0.85, 1, 1.25), body, lit(body, 1.1)), [-0.05, 0, 0.05].map((x) => part(tube([[x, 0.09, -0.1], [x * 1.6, 0.24, -0.2]], 0.035, 0.015, 4), tail)), [-1, 1].map((s) => part(blob(0.071, 0, 0, 0, 0, 0).scale(0.4, 0.8, 1.2).translate(s * 0.1, 0.06, -0.01), lit(body, 0.85)))),
+  head: join(part(tube([[0, -0.03, -0.02], [0, 0.1, 0.03]], 0.06, 0.045, 6), body), part(blob(0.071, 0, 0.14, 0.04, 1, 0).scale(0.85, 1, 0.9), body), part(box(0.018, 0.05, 0.08, 0, 0.18, 0.04), 0xd0342c), part(blob(0.02, 0, 0.09, 0.095, 0, 0), 0xd0342c), part(new THREE.ConeGeometry(0.02, 0.06, 4).rotateX(Math.PI / 2).translate(0, 0.135, 0.125), 0xf0a030), [-1, 1].map((s) => part(blob(0.011, s * 0.045, 0.155, 0.08, 0, 0), EYE))),
+  neck: [0.12, 0.1],
+  leg: join(part(tube([[0, 0, 0], [0, -0.13, 0]], 0.014, 0.012, 4), 0xe0a030), part(box(0.05, 0.012, 0.08, 0, -0.14, 0.02), 0xe0a030)),
+  hips: [[-0.045, 0], [0.045, 0]],
+  hip: 0.14,
+  gait: 'walk',
+  speed: 0.5,
+  rest: [2, 6],
+  graze: 1.5,
+});
+
+const penguin = (): Walker => ({
+  body: join(part(blob(0.17, 0, 0.17, 0, 2, 0, 1.3).scale(0.95, 1, 0.9), 0x232a36, 0x2f3a4c), part(blob(0.15, 0, 0.15, 0.045, 1, 0, 1.25).scale(0.85, 1, 0.9), 0xffffff), [-1, 1].map((s) => part(blob(0.071, 0, 0, 0, 1, 0).scale(0.4, 2, 0.9).rotateZ(s * 0.35).translate(s * 0.18, 0.18, 0), 0x232a36)), part(cyl(0.11, 0.12, 0.05, 0, 0.35, 0, 9), 0xc8262b), part(tube([[0.06, 0.37, 0.1], [0.08, 0.22, 0.15]], 0.03, 0.025, 4), 0xc8262b)),
+  head: join(part(blob(0.12, 0, 0.09, 0, 1, 0), 0x232a36, 0x2f3a4c), part(new THREE.ConeGeometry(0.03, 0.09, 5).rotateX(Math.PI / 2).translate(0, 0.07, 0.15), 0xf0a030), [-1, 1].flatMap((s) => [part(blob(0.04, s * 0.05, 0.1, 0.085, 0, 0), 0xffffff), part(blob(0.016, s * 0.05, 0.105, 0.125, 0, 0), EYE)])),
+  neck: [0.36, 0],
+  leg: part(box(0.09, 0.03, 0.14, 0, -0.045, 0.03), 0xf0a030),
+  hips: [[-0.07, 0], [0.07, 0]],
+  hip: 0.045,
+  gait: 'walk',
+  speed: 0.3,
+  rest: [2, 7],
+  graze: 0.35,
+});
+
+/** Kranich, Flamingo */
+const wader = (body: number, wing: number, neck: number, cap: number, beak: number, legs: number): Walker => ({
+  body: join(part(blob(0.15, 0, 0.03, 0, 1, 0, 0.85).scale(0.8, 1, 1.5), body), [-1, 1].map((s) => part(blob(0.1, 0, 0, 0, 1, 0).scale(0.4, 0.8, 1.7).translate(s * 0.1, 0.06, -0.05), body)), [-0.05, 0, 0.05].map((x) => part(tube([[x, 0.05, -0.18], [x * 1.4, -0.03, -0.36]], 0.04, 0.012, 4), wing))),
+  head: join(part(tube([[0, -0.02, -0.04], [0, 0.12, 0.1], [0, 0.3, 0.04], [0, 0.46, 0.08]], 0.05, 0.035, 6), body, neck), part(blob(0.071, 0, 0.48, 0.1, 1, 0).scale(0.8, 0.8, 1), body), part(blob(0.045, 0, 0.53, 0.09, 0, 0, 0.5), cap), part(new THREE.ConeGeometry(0.022, 0.18, 5).rotateX(Math.PI / 2 + 0.25).translate(0, 0.45, 0.23), beak), [-1, 1].map((s) => part(blob(0.013, s * 0.052, 0.495, 0.13, 0, 0), EYE))),
+  neck: [0.08, 0.16],
+  leg: part(tube([[0, 0.02, 0], [0, -0.24, -0.02], [0, -0.5, 0.01]], 0.018, 0.013, 4), legs),
+  hips: [[-0.05, -0.02], [0.05, -0.02]],
+  hip: 0.51,
+  gait: 'walk',
+  speed: 0.4,
+  rest: [4, 11],
+  graze: 1.9,
+});
+
+const tortoise = (): Walker => ({
+  body: join(part(blob(0.24, 0, 0.05, 0, 1, 0, 0.7).scale(0.95, 1, 1.15), 0x5a6b35, 0x9aa85a), [[0, 0], [0.12, 0.1], [-0.12, 0.1], [0.12, -0.12], [-0.12, -0.12]].map(([x, z]) => part(blob(0.071, x, x ? 0.17 : 0.215, z, 0, 0, 0.35), 0xb8bf70)), part(cyl(0.24, 0.22, 0.05, 0, -0.03, 0, 11).scale(0.95, 1, 1.15), 0xd6c48a)),
+  head: part(blob(0.08, 0, 0.02, 0.1, 1, 0).scale(0.9, 0.9, 1.3), 0x8a9a5a, 0xb8c47f),
+  neck: [0.04, 0.2],
+  leg: part(blob(0.071, 0, -0.03, 0, 0, 0).scale(1, 0.8, 1.2), 0x8a9a5a),
+  hips: FOUR(0.18, 0.16, 0.18),
+  hip: 0.09,
+  gait: 'walk',
+  speed: 0.12,
+  rest: [3, 9],
+  graze: 0.3,
+});
+
+type Tool = 'rake' | 'fork' | 'basket' | 'parasol' | 'staff' | 'pickaxe' | 'camera' | 'shovel';
+/** Gegenstand in der rechten Hand, Hüfte bei y = 0 */
+function tool(kind: Tool, c = 0xa97c50): Geo {
+  const x = -0.2, pole = (h: number, y = -0.26) => part(cyl(0.013, 0.015, h, x, y, 0.1, 5), c);
+  switch (kind) {
+    case 'rake': return join(pole(0.95), part(box(0.24, 0.02, 0.02, x, 0.68, 0.1), 0x6b7274), [-0.1, -0.05, 0, 0.05, 0.1].map((d) => part(box(0.012, 0.06, 0.012, x + d, 0.69, 0.1), 0x6b7274)));
+    case 'fork': return join(pole(0.85), [-0.05, 0, 0.05].map((d) => part(cyl(0.008, 0.01, 0.18, x + d, 0.6, 0.1, 4), 0x8f979a)), part(box(0.12, 0.018, 0.018, x, 0.59, 0.1), 0x8f979a), part(blob(0.09, x, 0.76, 0.1, 0, 0.25), 0xe6c26c));
+    case 'shovel': return join(pole(0.8), part(box(0.16, 0.2, 0.02, x, 0.5, 0.1), 0x8f979a, 0xc3cbcd));
+    case 'basket': return join(part(cyl(0.1, 0.07, 0.1, x, -0.16, 0.1, 9), 0x9a6b3a, 0xc79a5c), part(new THREE.TorusGeometry(0.085, 0.01, 4, 9, Math.PI).translate(x, -0.06, 0.1), 0x8a5a30), [0, 1, 2].map((i) => part(blob(0.04, x + Math.sin(i * 2.1) * 0.045, -0.05, 0.1 + Math.cos(i * 2.1) * 0.045, 0, 0), [0xd0342c, 0xe8a030, 0xb5421e][i])));
+    case 'parasol': return join(part(cyl(0.01, 0.01, 0.85, x, 0, 0.09, 4), 0x5f3a28), Array.from({ length: 10 }, (_, i) => part(new THREE.ConeGeometry(0.36, 0.14, 1, 1, true, (i / 10) * Math.PI * 2, Math.PI / 5).translate(x, 0.84, 0.09), i % 2 ? c : 0xfff3f0)));
+    case 'staff': return join(pole(1.05), part(new THREE.TorusGeometry(0.06, 0.014, 4, 9, 4.6).translate(x, 0.84, 0.1), c), part(blob(0.045, x, 0.84, 0.1, 0, 0), 0x9ff5e9, 0xe4fffb));
+    case 'pickaxe': return join(part(tube([[x, 0, 0.1], [x - 0.03, 0.5, -0.12]], 0.016, 0.016, 5), c), part(tube([[x - 0.03, 0.4, -0.33], [x - 0.03, 0.52, -0.12], [x - 0.03, 0.46, 0.11]], 0.022, 0.016, 5), 0x9aa3a8));
+    case 'camera': return join(part(box(0.13, 0.09, 0.07, 0, 0.12, 0.15), 0x2b3036), part(new THREE.CylinderGeometry(0.035, 0.035, 0.06, 8).rotateX(Math.PI / 2).translate(0, 0.165, 0.2), 0x5f676c), part(tube([[-0.06, 0.2, 0.15], [-0.05, 0.33, 0.06]], 0.008, 0.008, 3), 0x8a3a30), part(tube([[0.06, 0.2, 0.15], [0.05, 0.33, 0.06]], 0.008, 0.008, 3), 0x8a3a30));
+  }
+}
+
+/** Bewohner: spaziert umher, bleibt stehen, schaut sich um */
+const person = (look: Look, holds: Tool, c?: number): Walker => ({
+  body: join(torso(look), tool(holds, c)),
+  head: headOf(look),
+  neck: [0.33, 0],
+  leg: join(part(cyl(0.055, 0.045, 0.24, 0, -0.24, 0, 7), look.trousers), part(box(0.08, 0.05, 0.14, 0, -0.27, 0.025), 0x3a2a22)),
+  hips: [[-0.065, 0], [0.065, 0]],
+  hip: 0.27,
+  gait: 'walk',
+  speed: 0.5,
+  rest: [4, 12],
+  graze: 0.45,
+});
+
 const WALKERS = {
+  sheep: () => sheep(0xf8f3e6, 0x3a3432),
+  blackSheep: () => sheep(0x5a5048, 0x2a2422),
+  cow: () => cow(0xf4efe6, 0x4a342a),
+  redCow: () => cow(0xb0673a, 0xf0e4d0),
+  horse: () => horse(0x8a5430, 0xa86c40, 0x3a2418),
+  paleHorse: () => horse(0xd8c09a, 0xf0e2c4, 0xffffff),
+  hen: () => hen(0xf4ede0, 0xd8cbb4),
+  brownHen: () => hen(0xb06a34, 0x3f5f4a),
+  penguin,
+  flamingo: () => wader(0xf58fa8, 0xd85a7a, 0xffb0c4, 0xf58fa8, 0x2b2024, 0xe07a94),
+  crane: () => wader(0xffffff, 0x23262b, 0x2f3338, 0xd0342c, 0x8a8a70, 0x3a3f42),
+  tortoise,
+  farmer: () => person({ shirt: 0xc2453a, trousers: 0x3f5f8a, hat: 'straw' }, 'fork'),
+  gardener: () => person({ shirt: 0xf0b63c, trousers: 0x4f7a55, hat: 'straw', skin: 0xc98c60 }, 'basket'),
+  raker: () => person({ shirt: 0x7a3b2a, trousers: 0x4a3b30, hat: 'beanie', hatColor: 0xd9722b }, 'rake'),
+  gatherer: () => person({ shirt: 0x5f6b3a, trousers: 0x5a4030, hat: 'beanie', hatColor: 0xb5421e, skin: 0xe8b78f }, 'basket'),
+  shoveler: () => person({ shirt: 0x2d5f8a, trousers: 0x2f3a4a, hat: 'beanie', hatColor: 0xc8262b }, 'shovel'),
+  tourist: () => person({ shirt: 0x2fb3c4, trousers: 0xf2e2b8, hat: 'straw', skin: 0xe8b78f }, 'camera'),
+  surfer: () => person({ shirt: 0xf08a5a, trousers: 0x3f79c0, hat: 'straw', skin: 0x9a6440 }, 'parasol', 0x2fb3c4),
+  cowboy: () => person({ shirt: 0x3c6a8c, trousers: 0x5a4030, hat: 'cowboy' }, 'shovel'),
+  prospector: () => person({ shirt: 0xa8412c, trousers: 0x4a4a52, hat: 'cowboy', beard: 0xc9c2b4, skin: 0xe8b78f }, 'pickaxe'),
+  stroller: () => person({ shirt: 0xe07a9c, trousers: 0xb8486c, hat: 'flower', gown: true }, 'parasol', 0xe0566f),
+  monk: () => person({ shirt: 0x6f8fd0, trousers: 0x4a5f9a, hat: 'straw', gown: true, skin: 0xe8b78f }, 'rake'),
+  wizard: () => person({ shirt: 0x5b4aa8, trousers: 0x3a2f78, hat: 'wizard', gown: true, beard: 0xe8e8f0 }, 'staff', 0x8a6a58),
+  apprentice: () => person({ shirt: 0x2f8a94, trousers: 0x2f4f6a, hat: 'wizard', gown: true, skin: 0xc98c60 }, 'basket'),
+  dwarf: () => person({ shirt: 0x8a3a30, trousers: 0x4a3f3a, hat: 'miner', beard: 0xd8772a }, 'pickaxe'),
+  greyDwarf: () => person({ shirt: 0x5a5560, trousers: 0x3a3438, hat: 'miner', beard: 0xb8b0a8, skin: 0xe8b78f }, 'shovel'),
   deer: () => deer({ dark: 0xa9693a, light: 0xc98a55, belly: 0xefdcc0 }),
   stag: () => deer({ dark: 0x7d4a2a, light: 0xa56c40, belly: 0xe0c8a4 }, 0xd9c39a),
   reindeer: () => deer({ dark: 0x6d5a4c, light: 0xa08c7a, belly: 0xe9e2d8 }, 0xcbb592),
@@ -196,14 +361,14 @@ type Fauna = {
 };
 
 const FAUNA: Record<string, Fauna> = {
-  meadow: { walk: [{ kind: 'deer', n: 3, size: 1.5, near: 4, far: 12 }, { kind: 'hare', n: 4, size: 1.5, near: 2.2, far: 7 }], fly: [{ kind: 'butterfly', n: 16, size: 1.3, path: 'flutter', height: [0.5, 1.4], colors: [0xffffff, 0xf7c93a, 0xf08a35, 0x6fb4f0] }] },
-  autumn: { walk: [{ kind: 'stag', n: 2, size: 1.6, near: 4.5, far: 12 }, { kind: 'fox', n: 2, size: 1.5, near: 3, far: 9 }, { kind: 'squirrel', n: 4, size: 1.3, near: 2, far: 7 }] },
-  winter: { walk: [{ kind: 'reindeer', n: 3, size: 1.6, near: 4, far: 12 }, { kind: 'snowHare', n: 4, size: 1.5, near: 2.2, far: 7 }, { kind: 'snowFox', n: 1, size: 1.5, near: 3, far: 9 }] },
-  island: { walk: [{ kind: 'crab', n: 8, size: 1.5, near: 1.6, far: 7 }], fly: [{ kind: 'gull', n: 7, size: 1.2, path: 'circle', height: [4.5, 8] }, { kind: 'butterfly', n: 6, size: 1.4, path: 'flutter', height: [0.6, 1.5], colors: [0x3fc4e0, 0xf0b63c] }] },
-  desert: { walk: [{ kind: 'camel', n: 2, size: 1.4, near: 5, far: 13 }, { kind: 'lizard', n: 6, size: 1.7, near: 1.6, far: 6 }], fly: [{ kind: 'vulture', n: 3, size: 1.7, path: 'circle', height: [8, 12] }] },
-  sakura: { walk: [{ kind: 'sika', n: 3, size: 1.4, near: 4, far: 12 }, { kind: 'hare', n: 2, size: 1.4, near: 2.2, far: 7 }], fly: [{ kind: 'butterfly', n: 16, size: 1.3, path: 'flutter', height: [0.5, 1.5], colors: [0xffffff, 0xffb3cc, 0xc9a0f0, 0xffe08a] }] },
-  night: { walk: [{ kind: 'spirit', n: 3, size: 1.6, near: 4, far: 12 }, { kind: 'hare', n: 3, size: 1.5, near: 2.2, far: 7 }], fly: [{ kind: 'moth', n: 16, size: 1.2, path: 'flutter', height: [0.6, 1.9], colors: [0x7df0e0, 0xb8a0ff, 0xd9ff8a] }] },
-  volcano: { walk: [{ kind: 'salamander', n: 8, size: 2, near: 1.6, far: 7 }], fly: [{ kind: 'bat', n: 7, size: 1, path: 'circle', height: [4, 7.5] }] },
+  meadow: { walk: [{ kind: 'deer', n: 3, size: 1.5, near: 4, far: 12 }, { kind: 'hare', n: 4, size: 1.5, near: 2.2, far: 7 }, { kind: 'sheep', n: 5, size: 1.35, near: 3.5, far: 14 }, { kind: 'blackSheep', n: 1, size: 1.35, near: 3.5, far: 14 }, { kind: 'cow', n: 2, size: 1.45, near: 5, far: 14 }, { kind: 'hen', n: 4, size: 1.3, near: 1.8, far: 8 }, { kind: 'farmer', n: 1, size: 1.25, near: 2.5, far: 9 }, { kind: 'gardener', n: 2, size: 1.2, near: 2.5, far: 9 }], fly: [{ kind: 'butterfly', n: 16, size: 1.3, path: 'flutter', height: [0.5, 1.4], colors: [0xffffff, 0xf7c93a, 0xf08a35, 0x6fb4f0] }] },
+  autumn: { walk: [{ kind: 'stag', n: 2, size: 1.6, near: 4.5, far: 12 }, { kind: 'fox', n: 2, size: 1.5, near: 3, far: 9 }, { kind: 'squirrel', n: 4, size: 1.3, near: 2, far: 7 }, { kind: 'redCow', n: 2, size: 1.45, near: 5, far: 14 }, { kind: 'brownHen', n: 5, size: 1.3, near: 1.8, far: 8 }, { kind: 'raker', n: 2, size: 1.25, near: 2.5, far: 9 }, { kind: 'gatherer', n: 2, size: 1.2, near: 2.5, far: 9 }] },
+  winter: { walk: [{ kind: 'reindeer', n: 3, size: 1.6, near: 4, far: 12 }, { kind: 'snowHare', n: 4, size: 1.5, near: 2.2, far: 7 }, { kind: 'snowFox', n: 1, size: 1.5, near: 3, far: 9 }, { kind: 'penguin', n: 7, size: 1.2, near: 1.8, far: 8 }, { kind: 'shoveler', n: 2, size: 1.25, near: 2.5, far: 9 }] },
+  island: { walk: [{ kind: 'crab', n: 8, size: 1.5, near: 1.6, far: 7 }, { kind: 'flamingo', n: 6, size: 1.35, near: 2.5, far: 11 }, { kind: 'tortoise', n: 3, size: 1.5, near: 2, far: 9 }, { kind: 'tourist', n: 2, size: 1.25, near: 2.5, far: 9 }, { kind: 'surfer', n: 2, size: 1.25, near: 2.5, far: 9 }], fly: [{ kind: 'gull', n: 7, size: 1.2, path: 'circle', height: [4.5, 8] }, { kind: 'butterfly', n: 6, size: 1.4, path: 'flutter', height: [0.6, 1.5], colors: [0x3fc4e0, 0xf0b63c] }] },
+  desert: { walk: [{ kind: 'camel', n: 2, size: 1.4, near: 5, far: 13 }, { kind: 'lizard', n: 6, size: 1.7, near: 1.6, far: 6 }, { kind: 'horse', n: 2, size: 1.3, near: 4, far: 12 }, { kind: 'paleHorse', n: 1, size: 1.3, near: 4, far: 12 }, { kind: 'cowboy', n: 2, size: 1.25, near: 2.5, far: 9 }, { kind: 'prospector', n: 2, size: 1.2, near: 2.5, far: 9 }], fly: [{ kind: 'vulture', n: 3, size: 1.7, path: 'circle', height: [8, 12] }] },
+  sakura: { walk: [{ kind: 'sika', n: 3, size: 1.4, near: 4, far: 12 }, { kind: 'hare', n: 2, size: 1.4, near: 2.2, far: 7 }, { kind: 'crane', n: 5, size: 1.4, near: 2.5, far: 11 }, { kind: 'stroller', n: 3, size: 1.25, near: 2.5, far: 9 }, { kind: 'monk', n: 1, size: 1.25, near: 2.5, far: 9 }], fly: [{ kind: 'butterfly', n: 16, size: 1.3, path: 'flutter', height: [0.5, 1.5], colors: [0xffffff, 0xffb3cc, 0xc9a0f0, 0xffe08a] }] },
+  night: { walk: [{ kind: 'spirit', n: 3, size: 1.6, near: 4, far: 12 }, { kind: 'hare', n: 3, size: 1.5, near: 2.2, far: 7 }, { kind: 'wizard', n: 2, size: 1.3, near: 2.5, far: 9 }, { kind: 'apprentice', n: 2, size: 1.1, near: 2.5, far: 9 }], fly: [{ kind: 'moth', n: 16, size: 1.2, path: 'flutter', height: [0.6, 1.9], colors: [0x7df0e0, 0xb8a0ff, 0xd9ff8a] }] },
+  volcano: { walk: [{ kind: 'salamander', n: 8, size: 2, near: 1.6, far: 7 }, { kind: 'dwarf', n: 3, size: 1.1, near: 2.5, far: 9 }, { kind: 'greyDwarf', n: 2, size: 1.1, near: 2.5, far: 9 }], fly: [{ kind: 'bat', n: 7, size: 1, path: 'circle', height: [4, 7.5] }] },
   reef: { walk: [{ kind: 'reefCrab', n: 8, size: 1.6, near: 1.6, far: 7 }] },
 };
 
@@ -302,7 +467,7 @@ export function buildAnimals(themeId: string, seed: number, world: World): Live 
           // steht das Tier, senkt es den Kopf zum Fressen oder schaut sich um
           const graze = s.rest * THREE.MathUtils.smoothstep(Math.sin(t * 0.45 + i * 2.1), 0.05, 0.5);
           const look = s.rest * (1 - graze) * Math.sin(t * 0.8 + i * 1.7) * 0.7;
-          const bend = graze * (model.gait === 'walk' ? 1.75 : 0.5) + Math.sin(step) * 0.05 * s.pace;
+          const bend = graze * (model.graze ?? (model.gait === 'walk' ? 1.75 : 0.5)) + Math.sin(step) * 0.05 * s.pace;
           for (const m of [head, glow]) if (m) place(m, i, 0, model.neck[0], model.neck[1], bend, look, 0);
         }
         if (legs)

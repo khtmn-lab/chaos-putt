@@ -6,7 +6,9 @@ import type { HoleDef } from '../course/types';
 import { buildAnimals, type Live, type World } from './animals';
 import { DECO, decoFits } from './deco';
 import { hash, mulberry } from './geo';
+import { groundDetail } from './ground';
 import { landmark, type LandmarkKind } from './landmarks';
+import { buildLife } from './life';
 import { buildPeople, type People } from './people';
 import { prop, type PropKind } from './plants';
 import type { SceneryPick, Theme } from './themes';
@@ -126,25 +128,6 @@ function lava(m: THREE.Material) {
   m.customProgramCacheKey = () => 'lava';
 }
 
-/** Tanzendes Lichtnetz auf dem Meeresboden */
-function caustics(m: THREE.Material) {
-  m.onBeforeCompile = (s) => {
-    s.uniforms.wind = wind;
-    s.vertexShader = `varying vec2 vGround;\n${s.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position.xz;');
-    s.fragmentShader = `uniform float wind;\nvarying vec2 vGround;\n${s.fragmentShader}`.replace(
-      '#include <color_fragment>',
-      `#include <color_fragment>
-      {
-        vec2 q = vGround * 1.1;
-        for (int i = 0; i < 3; i++) q += 0.55 * sin(q.yx * 1.6 + vec2(wind * 0.5, -wind * 0.4) + float(i) * 1.7);
-        float net = 1.0 - min(abs(sin(q.x)), abs(sin(q.y)));
-        diffuseColor.rgb *= 0.94 + 0.3 * pow(net, 6.0);
-      }`,
-    );
-  };
-  m.customProgramCacheKey = () => 'caustics';
-}
-
 /** Schild am Abschlag: neben der Bahn, ein Stück vor dem Ball und gut im Bild */
 function signSpot(def: HoleDef, world: World): Scenery['sign'] {
   const [sx, , sz] = def.start;
@@ -185,10 +168,12 @@ export interface Scenery {
   dispose: () => void;
 }
 
-export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, light }: SceneryPick): Scenery {
+export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, light, keep = [] }: SceneryPick): Scenery {
   const group = new THREE.Group();
   const owned: { dispose: () => void }[] = [];
-  const spins: { o: THREE.Object3D; speed: number }[] = [];
+  const spins: { o: THREE.Object3D; speed: number; axis: 'x' | 'y' | 'z' }[] = [];
+  /** Schornsteine, aus denen Rauch steigt */
+  const chimneys: THREE.Vector3[] = [];
   const spots = footprint(def, built);
   const bounds = new THREE.Box2();
   for (const s of spots) bounds.expandByPoint(new THREE.Vector2(s.x, s.z));
@@ -232,7 +217,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
   const terrain = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
-  if (theme.underwater) caustics(terrain.material);
+  groundDetail(terrain.material, theme.id, wind, !!theme.underwater);
   terrain.receiveShadow = true;
   group.add(terrain);
   owned.push(geo, terrain.material);
@@ -260,7 +245,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
 
   // ---------- Verteilen ----------
   /** Belegte Plätze (große Einzelstücke, Teiche, Deko am Rand) */
-  const taken: Spot[] = [];
+  const taken: Spot[] = keep.map(([x, z]) => ({ x, z, r: 0.5 }));
   const isFree = (x: number, z: number, r: number) => taken.every((t) => Math.hypot(t.x - x, t.z - z) > t.r + r);
   const tiles = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.Material; shadow: boolean; m: THREE.Matrix4[]; tint: number[] }>();
   const up = new THREE.Vector3(0, 1, 0);
@@ -320,11 +305,12 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     obstacles.push({ x, z, r: lm.r * 0.8 * size, top: y + lm.body.boundingBox!.max.y * size });
     if (lm.glow) g.add(new THREE.Mesh(lm.glow, MAT.glowSingle));
     if (lm.spin) {
-      const rotor = new THREE.Mesh(lm.spin.geo, MAT.single);
+      const rotor = new THREE.Mesh(lm.spin.geo, lm.spin.glow ? MAT.glowSingle : MAT.single);
       rotor.position.set(...lm.spin.at);
       g.add(rotor);
-      spins.push({ o: rotor, speed: lm.spin.speed * Math.PI * 2 });
+      spins.push({ o: rotor, speed: lm.spin.speed * Math.PI * 2, axis: lm.spin.axis ?? 'z' });
     }
+    for (const at of lm.smoke ?? []) chimneys.push(new THREE.Vector3(...at).multiplyScalar(size).applyAxisAngle(up, yaw).add(g.position));
     group.add(g);
   };
 
@@ -393,12 +379,11 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     };
     // Große Einzelstücke: lange Strecken bekommen mehr davon
     const length = size.x + size.y;
-    for (let i = 0, n = 2 + Math.round(length / 45); i < n; i++) {
+    for (let i = 0, n = Math.max(3, 2 + Math.round(length / 45)); i < n; i++) {
       const kind = theme.landmarks[i % theme.landmarks.length];
       const r = landmark(kind).r;
       placeLandmark(kind, r + 2.5, r + 11);
     }
-    if (isIsland) for (let i = 0; i < 6; i++) placeLandmark('sailboat', 55, 95, GROUND_Y + SEA - 0.05);
 
     // Teiche liegen im flachen Bereich nahe der Bahn
     const pond = theme.pond;
@@ -458,6 +443,29 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
       put(theme.wayside[Math.floor(rand() * theme.wayside.length)], s.x, s.z, s.d, 0.95 + rand() * 0.15, rand, s.yaw + (rand() - 0.5) * 0.3);
     }
     alive.push(buildAnimals(theme.id, seed, world));
+    // Neben jedem Versteck wächst ein Busch: man muss schon hinschauen
+    for (const [x, z] of keep) {
+      clearance(x, z);
+      const a = Math.atan2(nearest.z - z, nearest.x - x);
+      for (const turn of [0.9, -0.9, 1.6, -1.6, 2.4, Math.PI]) {
+        const bx = x + Math.cos(a + turn) * 1.05, bz = z + Math.sin(a + turn) * 1.05, d = clearance(bx, bz);
+        if (d < 0.7 || keep.some(([kx, kz]) => Math.hypot(kx - bx, kz - bz) < 1)) continue;
+        const r = mulberry(hash(seed, 77, Math.round(x * 10), Math.round(z * 10)));
+        put(choose(theme.under, r), bx, bz, d, 0.95, r);
+        break;
+      }
+    }
+  }
+  if (!light) {
+    alive.push(
+      buildLife(theme.id, seed, world, {
+        chimneys,
+        ponds,
+        pondLife: theme.pond?.life,
+        tumbleweeds: theme.tumbleweeds,
+        sea: isIsland ? { center, y: GROUND_Y + SEA, reach: Math.max(size.x, size.y) / 2, isSea: (x, z) => heightAt(x, z, clearance(x, z)) < GROUND_Y + SEA - 1.5 } : undefined,
+      }),
+    );
   }
 
   for (const a of alive) {
@@ -528,7 +536,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
     if (d < 4.6) return;
     const [dense, sparse] = theme.forest;
     const p = (sparse + (dense - sparse) * woods(x, z)) * smooth(d, 3, 9) * (1 - 0.45 * smooth(d, 45, 90));
-    if (r() > p || !roomy(x, z, 1.1) || !dry(heightAt(x, z, d))) return;
+    if (r() > p || !roomy(x, z, 1.1) || keep.some(([kx, kz]) => Math.hypot(kx - x, kz - z) < 2.7) || !dry(heightAt(x, z, d))) return;
     put(choose(theme.trees, r), x, z, d, ((d < 9 ? 0.7 : 0.85) + r() * 0.5) * (theme.treeScale ?? 1), r);
   });
   // Unterholz
@@ -581,7 +589,7 @@ export function buildScenery(def: HoleDef, built: BuiltHole, { theme, seed, ligh
       if (ball) people?.watch(ball);
       for (const a of alive) a.update(t % 10000);
       wind.value = t % 10000;
-      for (const s of spins) s.o.rotation.z = -(t * s.speed) % (Math.PI * 2);
+      for (const s of spins) s.o.rotation[s.axis] = -(t * s.speed) % (Math.PI * 2);
       for (const f of swim) f(wind.value);
       // leichte Dünung
       if (sea) sea.position.y = GROUND_Y + SEA + Math.sin(t * 0.7) * 0.05;

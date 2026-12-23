@@ -1,6 +1,8 @@
 // Die Landschaften. Neue Landschaft = neuer Eintrag hier, sie kommt dann automatisch in die Rotation.
+import { placesOf } from './ball-places';
 import { hash, mulberry } from './geo';
 import type { LandmarkKind } from './landmarks';
+import type { PondLife } from './life';
 import type { PropKind } from './plants';
 
 /** [Art, Gewicht] */
@@ -29,7 +31,9 @@ export interface Theme {
   wayside: PropKind[];
   landmarks: LandmarkKind[];
   /** glow = leuchtet selbst (Lava) */
-  pond?: { water: number; rim: PropKind; lilies?: number; glow?: boolean };
+  pond?: { water: number; rim: PropKind; lilies?: number; glow?: boolean; life?: PondLife };
+  /** Rollende Steppenläufer */
+  tumbleweeds?: number;
   /** Schwärme, die neben der Bahn kreisen */
   swimmers?: { kind: PropKind; groups: number; size: number; height: [min: number, max: number]; speed: number }[];
   /** Unter Wasser: Lichtstrahlen von oben und Lichtnetz auf dem Boden */
@@ -54,9 +58,9 @@ export const THEMES: Theme[] = [
     under: [['bush', 5], ['rock', 1.2], ['fern', 1.5]],
     grass: 'grass',
     patches: ['flowers', 'flowers', 'mushroom'],
-    wayside: ['bench', 'fence', 'fence', 'lamp', 'sign', 'beehive', 'bale'],
-    landmarks: ['windmill', 'barn'],
-    pond: { water: 0x4fa3c0, rim: 'rock', lilies: 0x5da84f },
+    wayside: ['bench', 'fence', 'fence', 'lamp', 'sign', 'beehive', 'bale', 'well', 'wheelbarrow', 'picnic', 'haycart'],
+    landmarks: ['windmill', 'barn', 'farmhouse'],
+    pond: { water: 0x4fa3c0, rim: 'rock', lilies: 0x5da84f, life: 'duck' },
     clouds: 0xffffff,
     ridge: { kind: 'hills', color: 0x86b88c },
   },
@@ -74,9 +78,9 @@ export const THEMES: Theme[] = [
     under: [['autumnBush', 4], ['mossRock', 1.5], ['mushroom', 1]],
     grass: 'autumnGrass',
     patches: ['leaves', 'leaves', 'leaves', 'mushroom'],
-    wayside: ['pumpkins', 'pumpkins', 'bale', 'logs', 'bench', 'lamp', 'sign'],
-    landmarks: ['barn', 'windmill'],
-    pond: { water: 0x5f93a0, rim: 'mossRock', lilies: 0xc99a3a },
+    wayside: ['pumpkins', 'pumpkins', 'bale', 'logs', 'bench', 'lamp', 'sign', 'scarecrow', 'leafbarrow', 'haycart'],
+    landmarks: ['barn', 'farmhouse', 'windmill'],
+    pond: { water: 0x5f93a0, rim: 'mossRock', lilies: 0xc99a3a, life: 'duck' },
     clouds: 0xfff4e4,
     ridge: { kind: 'hills', color: 0xc79a68 },
     weather: 'leaves',
@@ -95,9 +99,9 @@ export const THEMES: Theme[] = [
     under: [['snowBush', 4], ['snowRock', 1.6]],
     grass: 'frostGrass',
     patches: ['frostGrass'],
-    wayside: ['snowman', 'snowman', 'presents', 'lamp', 'lamp', 'snowBench', 'fence'],
-    landmarks: ['cabin', 'xmasTree'],
-    pond: { water: 0xb5dbea, rim: 'snowRock' },
+    wayside: ['snowman', 'snowman', 'presents', 'lamp', 'lamp', 'snowBench', 'fence', 'sled'],
+    landmarks: ['cabin', 'xmasTree', 'chapel'],
+    pond: { water: 0xb5dbea, rim: 'snowRock', life: 'skater' },
     clouds: 0xf4f8fb,
     ridge: { kind: 'peaks', color: 0x9fb8cf, cap: 0xf8fbfd },
     weather: 'snow',
@@ -116,8 +120,8 @@ export const THEMES: Theme[] = [
     under: [['fern', 4], ['beachRock', 1.5], ['beachGrass', 2]],
     grass: 'beachGrass',
     patches: ['hibiscus', 'starfish', 'starfish'],
-    wayside: ['umbrella', 'umbrella', 'surfboards', 'torch', 'torch'],
-    landmarks: ['beachHut', 'lighthouse'],
+    wayside: ['umbrella', 'umbrella', 'surfboards', 'torch', 'torch', 'rowboat'],
+    landmarks: ['beachHut', 'lighthouse', 'stiltHouse'],
     clouds: 0xffffff,
     ridge: { kind: 'none', color: 0 },
   },
@@ -135,8 +139,9 @@ export const THEMES: Theme[] = [
     under: [['dryBush', 3], ['barrel', 1.6], ['redRock', 3]],
     grass: 'desertGrass',
     patches: ['desertGrass'],
-    wayside: ['skull', 'wheel', 'sign', 'torch', 'barrel'],
-    landmarks: ['mesa', 'windpump', 'mesa'],
+    wayside: ['skull', 'wheel', 'sign', 'torch', 'barrel', 'wagon'],
+    landmarks: ['mesa', 'saloon', 'windpump'],
+    tumbleweeds: 5,
     pond: { water: 0x3fa7a8, rim: 'palm' },
     ridge: { kind: 'mesas', color: 0xd48f62 },
     weather: 'dust',
@@ -155,9 +160,9 @@ export const THEMES: Theme[] = [
     under: [['azalea', 5], ['mossRock', 2]],
     grass: 'zenGrass',
     patches: ['tulips', 'tulips'],
-    wayside: ['stoneLantern', 'stoneLantern', 'redLantern', 'redLantern', 'bench'],
-    landmarks: ['torii', 'pagoda', 'torii'],
-    pond: { water: 0x5fb0b5, rim: 'mossRock', lilies: 0x6fb45c },
+    wayside: ['stoneLantern', 'stoneLantern', 'redLantern', 'redLantern', 'bench', 'hanami'],
+    landmarks: ['torii', 'pagoda', 'teahouse'],
+    pond: { water: 0x5fb0b5, rim: 'mossRock', lilies: 0x6fb45c, life: 'koi' },
     clouds: 0xfffafc,
     ridge: { kind: 'peaks', color: 0xb4c3dd, cap: 0xfdfbff },
     weather: 'petals',
@@ -176,9 +181,9 @@ export const THEMES: Theme[] = [
     under: [['nightBush', 4], ['nightRock', 1.5], ['glowshroom', 2], ['crystal', 1]],
     grass: 'nightGrass',
     patches: ['glowshroom'],
-    wayside: ['lamp', 'lamp', 'crystal', 'glowshroom', 'stoneLantern'],
-    landmarks: ['stoneCircle', 'treehouse'],
-    pond: { water: 0x3f8fb8, rim: 'nightRock', lilies: 0x3f8a80 },
+    wayside: ['lamp', 'lamp', 'crystal', 'glowshroom', 'stoneLantern', 'cauldron'],
+    landmarks: ['wizardTower', 'treehouse', 'stoneCircle'],
+    pond: { water: 0x3f8fb8, rim: 'nightRock', lilies: 0x3f8a80, life: 'swan' },
     ridge: { kind: 'peaks', color: 0x31477a, cap: 0x5f7cb0 },
     weather: 'fireflies',
   },
@@ -196,9 +201,9 @@ export const THEMES: Theme[] = [
     under: [['blackRock', 3], ['lavaRock', 2.4], ['emberBush', 2.4], ['obsidian', 1.2]],
     grass: 'ashGrass',
     patches: ['fireLily', 'ashGrass', 'fireLily'],
-    wayside: ['brazier', 'brazier', 'lavaRock', 'obsidian', 'mineCart', 'skull'],
-    landmarks: ['volcano', 'dragon', 'lavaGate'],
-    pond: { water: 0xff7a1e, rim: 'blackRock', glow: true },
+    wayside: ['brazier', 'brazier', 'lavaRock', 'obsidian', 'mineCart', 'skull', 'anvil'],
+    landmarks: ['volcano', 'forge', 'dragon', 'lavaGate'],
+    pond: { water: 0xff7a1e, rim: 'blackRock', glow: true, life: 'bubble' },
     clouds: 0x5a3a42,
     ridge: { kind: 'volcanoes', color: 0x4a2a35, cap: 0xffa040 },
     weather: 'embers',
@@ -219,11 +224,13 @@ export const THEMES: Theme[] = [
     grass: 'seaGrass',
     patches: ['starfish', 'seaStars', 'starfish', 'anemone'],
     wayside: ['chest', 'clam', 'clam', 'amphora', 'anchor', 'tubeSponge'],
-    landmarks: ['shipwreck', 'coralArch', 'sunkenTemple'],
+    landmarks: ['shipwreck', 'submarine', 'coralArch', 'sunkenTemple'],
     swimmers: [
       { kind: 'fish', groups: 12, size: 12, height: [1.2, 3.8], speed: 1.3 },
       { kind: 'jelly', groups: 6, size: 3, height: [2.6, 6], speed: 0.12 },
       { kind: 'turtle', groups: 2, size: 1, height: [3.5, 5], speed: 0.8 },
+      { kind: 'manta', groups: 2, size: 1, height: [3.2, 4.6], speed: 0.9 },
+      { kind: 'seahorse', groups: 4, size: 2, height: [1, 1.8], speed: 0.1 },
     ],
     underwater: true,
     ridge: { kind: 'hills', color: 0x3f9dbd },
@@ -237,6 +244,8 @@ export interface SceneryPick {
   seed: number;
   /** Strecken-Editor: weniger Pflanzen, damit das Ziehen flüssig bleibt */
   light?: boolean;
+  /** Hier liegt ein versteckter Golfball: Platz freihalten */
+  keep?: [x: number, z: number][];
 }
 
 /**
@@ -256,7 +265,7 @@ export function pickScenery(seed: number, index: number): SceneryPick {
 /** Feste Landschaft für Loch Nr. index einer Kampagne: sieht jedes Mal gleich aus */
 export function campaignScenery(themeId: string, index: number): SceneryPick {
   const t = Math.max(0, THEMES.findIndex((x) => x.id === themeId));
-  return { theme: THEMES[t], seed: hash(9001, t, index) };
+  return { theme: THEMES[t], seed: hash(9001, t, index), keep: placesOf(themeId, index) };
 }
 
 export const EDITOR_SCENERY: SceneryPick = { theme: THEMES[0], seed: 1, light: true };

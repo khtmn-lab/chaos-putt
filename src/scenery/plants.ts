@@ -1,6 +1,7 @@
 // Pflanzen und kleine Dinge, die in großer Zahl (instanziert) verteilt werden.
 import * as THREE from 'three';
 import { blob, box, cone, cyl, join, part, roof, tube, type Geo } from './geo';
+import * as yard from './yard';
 
 export interface PropModel {
   /** Farb- und Formvarianten, zufällig gemischt */
@@ -472,6 +473,20 @@ const DEFS = {
   fish: () => ({ variants: [fish(0xf08020, 0xffb050, 0xffffff), fish(0x2a62d0, 0x5aa8f0, 0xffd640), fish(0xffd23a, 0xfff0a0, 0x2a2f38), fish(0xe8508a, 0xffb0c8, 0x7a3fc0)] }),
   jelly: () => ({ variants: [part(blob(0.05, 0, 0, 0, 0, 0), 0xffffff)], glow: jelly(0xc77af0, 0xffd6f5) }),
   turtle: () => ({ variants: [turtle] }),
+  well: () => ({ variants: [yard.well()], shadow: true }),
+  wheelbarrow: () => ({ variants: [yard.wheelbarrow([0x4f9a45, 0xe9606b, 0xffd34d])], shadow: true }),
+  leafbarrow: () => ({ variants: [yard.wheelbarrow([0xd9722b, 0xe8b23a, 0xb33f24])], shadow: true }),
+  scarecrow: () => ({ variants: [yard.scarecrow()], shadow: true }),
+  picnic: () => ({ variants: [yard.picnic(0xd2433f, 0xffffff)], shadow: true }),
+  hanami: () => ({ variants: [yard.picnic(0xe07a9c, 0xfff0f4)], shadow: true }),
+  rowboat: () => ({ variants: [yard.rowboat()], shadow: true }),
+  sled: () => ({ variants: [yard.sled()], shadow: true }),
+  wagon: () => ({ variants: [yard.wagon()], shadow: true }),
+  haycart: () => ({ variants: [yard.haycart()], shadow: true }),
+  cauldron: () => ({ variants: [yard.cauldron()], glow: yard.cauldronGlow(), shadow: true }),
+  anvil: () => ({ variants: [yard.anvil()], shadow: true }),
+  manta: () => ({ variants: [yard.manta()] }),
+  seahorse: () => ({ variants: [yard.seahorse(0xe0783a, 0xffc04a), yard.seahorse(0x9a4fc0, 0xe0a0f0)] }),
   beehive: () => ({ variants: [beehive], shadow: true }),
 } satisfies Record<string, () => PropModel>;
 

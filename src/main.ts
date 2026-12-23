@@ -23,6 +23,7 @@ import { cleanColor, isRoomCode, PRACTICE_HOLE } from './validate';
 import type { ItemType, PlacedItem } from './course/types';
 import { Game, MAX_STROKES, REPLAY_MAX, type ShotRecord, type StatKey } from './game';
 import { campaignScenery, pickScenery } from './scenery';
+import { BALL_PLACES } from './scenery/ball-places';
 import { computeAwards } from './awards';
 import { achievementCount } from './achievements';
 import { loadStats, StatsRecorder } from './stats';
@@ -1633,7 +1634,7 @@ function beginHole(i: number) {
       sfx.play('pickup');
       sfx.play('sparkle');
       toast(`Golfball gefunden: ${foundBalls(course.id).length}/${getCourse(course.id).holes.length}`, true);
-    });
+    }, BALL_PLACES[course.id.replace('campaign:', '')]?.[foundAt]);
   }
   if (isMulti()) game.lineUp(activePlayers().filter((p) => p.id !== myId));
   game.setItems(items);
@@ -2158,6 +2159,7 @@ if (params.has('debug')) Object.assign(window, { cp: {
       THEMES,
       pickScenery,
       campaignScenery,
+      BALL_PLACES,
       courseIds: [...Object.keys(COURSES), ...CAMPAIGNS.map((c) => c.id)],
       getCourse,
       music,
