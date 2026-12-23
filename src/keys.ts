@@ -22,6 +22,7 @@ export const BINDINGS: Binding[] = [
   { key: 'f', label: 'Bananenschale' },
   { key: 'r', label: 'Übungsloch neu starten' },
   { key: 'tab', label: 'Punkte' },
+  { key: 'm', label: 'Stumm' },
   { key: ' ', label: 'Wiederholung überspringen' },
 ];
 

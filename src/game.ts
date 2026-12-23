@@ -19,6 +19,13 @@ import { SURFACES, type Surface } from './course/surfaces';
 import { longRoute, type Route } from './course/route';
 import { NameTags } from './nametags';
 import { SlowMo } from './slowmo';
+import { ambience } from './ambience';
+import { Crossfade } from './crossfade';
+import { Crowd } from './crowd';
+import { resultSound } from './moments';
+import { music } from './music';
+import { groundSpray, type SprayKind } from './spray';
+import { teeSign, type TeeLabel } from './scenery/teesign';
 import { keyOf } from './keys';
 import { AimArrow, Club, LandingRing } from './aiming';
 import { BallDirt, RollMarks } from './marks';
@@ -253,6 +260,7 @@ export class Game {
     dt: number;
     t: number;
     sunk: boolean;
+    stroke: number;
     speed: number;
     dir: THREE.Vector3;
     color: THREE.Color;
@@ -324,6 +332,11 @@ export class Game {
   private dots: THREE.Points;
   private ghosts = new Map<string, Ghost>();
   private tags: NameTags;
+  private fade: Crossfade;
+  private crowd = new Crowd((mood) => this.scenery?.built.people?.react(mood));
+  /** Schild am Abschlag */
+  private sign: ReturnType<typeof teeSign> | null = null;
+  private sprayAt = 0;
   private slowmo = new SlowMo((on) => {
     if (on) sfx.play('suspense');
     this.ev.onSlowmo?.(on);
@@ -381,6 +394,7 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
+    this.fade = new Crossfade(container);
     this.tags = new NameTags(container);
 
     // Spiegelungen nur für die Gegenstände (als scene.environment würde die Wiese ausbleichen)
@@ -930,7 +944,13 @@ export class Game {
     this.tags.hide();
   }
 
-  loadHole(def: HoleDef) {
+  /** label = Aufschrift für das Schild am Abschlag */
+  loadHole(def: HoleDef, label?: TeeLabel) {
+    // altes Loch stehen lassen, bis das neue fertig ist, dann weich überblenden
+    if (this.hole && !this.edit) {
+      this.renderer.render(this.scene, this.camera);
+      this.fade.hold(this.renderer.domElement);
+    }
     this.hidden.clear();
     this.removePodium();
     this.menuMode = false;
@@ -969,6 +989,7 @@ export class Game {
     this.realCup = built.realCup;
     this.holeGroup.add(built.group);
     this.showScenery(def, built);
+    this.showSign(def, label);
     this.holeAnims = [];
     this.fades = [];
     built.group.traverse((o) => {
@@ -1032,6 +1053,19 @@ export class Game {
     this.aimYaw = this.yaw;
     this.cancelCharge();
     for (const g of this.ghosts.values()) g.mesh.visible = false;
+    // Kamera gleich an den Abschlag stellen, statt vom alten Loch herüberzufliegen
+    if (!this.edit) this.updateCamera(1);
+  }
+
+  private showSign(def: HoleDef, label?: TeeLabel) {
+    this.sign?.dispose();
+    this.sign = null;
+    const at = this.scenery?.built.sign;
+    if (!label || !at) return;
+    this.sign = teeSign(label, Math.max(0.5, def.start[1] + 0.35 - at.y));
+    this.sign.group.position.set(at.x, at.y, at.z);
+    this.sign.group.rotation.y = at.yaw;
+    this.holeGroup.add(this.sign.group);
   }
 
   /** Versteckten Golfball in die Landschaft legen (nach loadHole) */
@@ -1050,6 +1084,8 @@ export class Game {
   /** Landschaft für die nächsten Bahnen festlegen (vor loadHole aufrufen) */
   setScenery(look: SceneryPick) {
     this.look = look;
+    music.setLandscape(look.theme.id);
+    ambience.setLandscape(look.theme.id);
   }
 
   /** Landschaft, in der gerade gespielt wird */
@@ -1099,7 +1135,7 @@ export class Game {
   }
 
   private updateBackdrop(t: number) {
-    this.scenery?.built.update(t);
+    this.scenery?.built.update(t, this.replay?.mesh.position ?? this.ballMesh.position);
     this.backdrop.update(t, this.camera.position, !this.fogApplied);
   }
 
@@ -1525,6 +1561,7 @@ export class Game {
     this.emitPowerups();
     this.idle = 0;
     this.slowmo.arm();
+    this.crowd.arm(Math.hypot(this.ball.position.x - this.cup.x, this.ball.position.z - this.cup.z));
     this.pinned.time = 0;
     this.trap = null;
     this.lastRest.copy(this.ball.position);
@@ -1622,7 +1659,7 @@ export class Game {
     const dir = new THREE.Vector3(dx, 0, dz);
     if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
     dir.normalize();
-    this.replay = { mesh, path: shot.path, dt: shot.dt, t: -0.6, sunk: shot.sunk, speed, dir, color: new THREE.Color(color), style, cupDone: false, saved: { yaw: this.yaw, pitch: this.pitch, camDist: this.camDist, spectate: this.spectateId }, onDone };
+    this.replay = { mesh, path: shot.path, dt: shot.dt, t: -0.6, sunk: shot.sunk, stroke: shot.stroke, speed, dir, color: new THREE.Color(color), style, cupDone: false, saved: { yaw: this.yaw, pitch: this.pitch, camDist: this.camDist, spectate: this.spectateId }, onDone };
     this.spectateId = null;
     this.yaw = Math.atan2(-dir.x, -dir.z);
     this.pitch = 0.42;
@@ -1683,6 +1720,10 @@ export class Game {
         if (!r.cupDone) {
           r.cupDone = true;
           sfx.play('cup');
+          if (this.hole) {
+            sfx.play(resultSound(r.stroke, this.hole.par));
+            this.crowd.sunk(r.stroke, this.hole.par, 0.6);
+          }
           playCupEffect(this.fx, r.style.cup, new THREE.Vector3(this.cup.x, this.cup.y + 0.1, this.cup.z));
         }
       }
@@ -2193,6 +2234,7 @@ export class Game {
     // Ins Aus gefallen → zurück zur letzten Ruheposition (+1 Strafschlag)
     if (p.y < -1) {
       if (this.shot) this.shot.oob = true;
+      this.splashDown();
       this.endShot(false);
       this.ev.onStat?.('oob');
       if (this.trap) this.ev.onTrap?.(this.trap);
@@ -2221,6 +2263,9 @@ export class Game {
       this.endShot(true);
       this.ev.onSunk(this.strokes, true);
       sfx.play('cup');
+      const par = this.hole?.par ?? this.strokes;
+      sfx.play(resultSound(this.strokes, par));
+      this.crowd.sunk(this.strokes, par);
       playCupEffect(this.fx, this.styleOf(null).cup, new THREE.Vector3(this.cup.x, this.cup.y + 0.1, this.cup.z));
       return;
     }
@@ -2512,10 +2557,52 @@ export class Game {
     }
 
     this.recordShot(dt);
+    this.crowd.track(Math.abs(p.y - this.cup.y) < 0.5 ? dist : Infinity, this.moving);
+    this.sprayRolling(ground, dt);
 
     if (performance.now() - this.lastSend > 80) this.sendBall();
 
     this.updateArrow(p);
+  }
+
+  /** Mitspieler hat eingelocht: Publikum reagiert */
+  friendSunk(strokes: number) {
+    if (this.hole) this.crowd.sunk(strokes, this.hole.par, 0.5);
+  }
+
+  /** Was der Untergrund hergibt: Belag unter dem Ball, sonst passend zur Landschaft */
+  private sprayKind(ground: Surface | null): SprayKind {
+    if (ground === SURFACES.ice) return 'ice';
+    if (ground === SURFACES.sand) return 'sand';
+    if (ground === SURFACES.oil) return 'oil';
+    if (ground === SURFACES.sticky) return 'sticky';
+    return groundSpray(this.look.theme.id);
+  }
+
+  /** Beim Rollen über Sand, Eis und Co. spritzt es hinter dem Ball */
+  private sprayRolling(ground: Surface | null, dt: number) {
+    const v = this.ball.velocity;
+    const speed = Math.hypot(v.x, v.z);
+    this.sprayAt -= dt;
+    if (!ground || !this.moving || speed < 0.8 || this.sprayAt > 0) return;
+    if (ground !== SURFACES.sand && ground !== SURFACES.ice && ground !== SURFACES.oil && ground !== SURFACES.sticky) return;
+    this.sprayAt = 0.05;
+    this.fx.spray.burst(this.ballFoot(), this.sprayKind(ground), Math.min(0.35, speed * 0.05), v);
+  }
+
+  /** Punkt, an dem der Ball den Boden berührt */
+  private ballFoot() {
+    const p = this.ball.position, n = this.groundNormal;
+    return new THREE.Vector3(p.x - n.x * BALL_R, p.y - n.y * BALL_R + 0.01, p.z - n.z * BALL_R);
+  }
+
+  /** Ball landet neben der Bahn: platscht in Teich, Meer oder Lava, sonst staubt der Boden */
+  private splashDown() {
+    const p = this.ball.position;
+    const liquid = this.scenery?.built.liquidAt(p.x, p.z);
+    this.fx.spray.burst(new THREE.Vector3(p.x, liquid?.y ?? GROUND_Y + 0.05, p.z), liquid?.kind ?? groundSpray(this.look.theme.id), 1.4);
+    if (liquid) sfx.play('splash');
+    else sfx.play('thud', 0.6);
   }
 
   private sendBall() {
@@ -2650,8 +2737,7 @@ export class Game {
       // Geschwindigkeit entlang der Normale umkehren und dämpfen
       this.ball.velocity.y = Math.max(this.ball.velocity.y, -before.y * 0.42);
       sfx.play('thud', Math.min(1, -before.y / 10));
-      const bp = this.ball.position;
-      this.fx.dust(new THREE.Vector3(bp.x, bp.y - BALL_R, bp.z), Math.min(1.5, -before.y / 6));
+      this.fx.spray.burst(this.ballFoot(), this.sprayKind(this.lastGround), Math.min(1.5, -before.y / 6));
       return;
     }
   }

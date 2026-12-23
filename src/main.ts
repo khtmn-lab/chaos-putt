@@ -3,6 +3,8 @@ import { THEMES } from './scenery/themes';
 import { renderEffects, type ActiveEffect } from './hud-effects';
 import { sfx } from './sound';
 import { music } from './music';
+import { ambience } from './ambience';
+import { bindMute } from './mute';
 import './style.css';
 import { CAMPAIGNS, COURSES, DEFAULT_COURSE, getCourse, hasCourse, hardId, isCampaignId, isCustomId, isHardId, type CourseDef } from './course';
 import { fillCampaignSelect, isHardOpen, openCampaign, renderCampaigns, saveCampaignHole, savePracticeHole } from './campaign';
@@ -215,6 +217,7 @@ const settings = new Settings(game, tips);
 document.addEventListener('click', (e) => {
   if ((e.target as HTMLElement).closest('button, .btn, [data-go]')) sfx.play('click', 0.6);
 });
+bindMute((muted) => toast(muted ? 'Ton aus' : 'Ton an', true));
 showMenuScene();
 
 // ---------- Strecken-Editor und eigene Strecken ----------
@@ -427,6 +430,7 @@ function show(screen: Screen) {
   document.body.classList.toggle('editing', screen === 'editor');
   if (screen !== 'editor' && editor.isOpen) editor.close();
   music.play(screen === 'hud' ? 'game' : 'menu');
+  ambience.setActive(screen === 'hud');
   if (screen === 'browse') watchDirectory();
   if (screen === 'home') renderContinue();
   if (screen === 'ball') ballPage.render();
@@ -825,7 +829,10 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
     onAim: (a) => {
       if (inGame && a.hole === holeIndex) game.setAim(a.id, a.yaw, a.power);
     },
-    onScore: (s) => setScore(s.id, s.hole, s.strokes),
+    onScore: (s) => {
+      setScore(s.id, s.hole, s.strokes);
+      if (inGame && phase === 'play' && s.hole === holeIndex && s.strokes < holeMax()) game.friendSunk(s.strokes);
+    },
     onShot: (s) => {
       if (inGame && s.hole === holeIndex && s.shot?.path?.length) holeShots.set(s.id, s.shot);
     },
@@ -1097,7 +1104,7 @@ function beginBuild(round: number) {
   setSpectate(null);
   $('wait-info').hidden = true;
   game.setScenery(sceneryFor(round));
-  game.loadHole(COURSE[round]);
+  game.loadHole(COURSE[round], teeLabel(round));
   game.startBuildPhase();
   game.setItems(items);
   document.body.classList.add('building');
@@ -1150,6 +1157,9 @@ function renderBuild() {
 /** Zählt jeden Anfang eines Lochs, damit nichts Verspätetes ein neu gestartetes Loch beendet */
 let attempt = 0;
 
+/** Aufschrift für das Schild am Abschlag */
+const teeLabel = (i: number) => ({ n: (practice?.hole ?? i) + 1, name: COURSE[i].name, par: COURSE[i].par });
+
 function beginHole(i: number) {
   attempt++;
   if (inGame && i > holeIndex) fillMissing(holeIndex);
@@ -1171,7 +1181,7 @@ function beginHole(i: number) {
   // Fest aufgestellte Gegenstände der Bahn; im Party-Modus bleibt liegen, was die Spieler gebaut haben
   if (!course.party) items = [...(h.items ?? [])];
   game.setScenery(sceneryFor(i));
-  game.loadHole(h);
+  game.loadHole(h, teeLabel(i));
   if (isCampaignId(course.id) && course.theme && !foundBalls(course.id).includes(courseHole())) {
     game.hideBall(campaignScenery(course.theme, courseHole()).seed, () => {
       saveFound(course.id, foundAt);
