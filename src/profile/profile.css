@@ -1,0 +1,51 @@
+/* Rang */
+.rank-badge { flex: none; width: 50px; height: 56px; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.35)); }
+.rank-badge .rim { fill: var(--rim); }
+.rank-badge .face { fill: var(--face); }
+.rank-badge text { fill: var(--sign); font: 700 15px 'Fredoka', sans-serif; }
+.rank-badge.wood { --rim: #4a2c18; --face: #94613a; --sign: #fff1da; }
+.rank-badge.bronze { --rim: #8f5127; --face: #cf8a55; --sign: #5e3115; }
+.rank-badge.silver { --rim: #8b979f; --face: #dfe6ea; --sign: #46535b; }
+.rank-badge.gold { --rim: #c08d1d; --face: #f7d05c; --sign: #7d5608; }
+.rank-card { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: var(--radius); background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); }
+.rank-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.rank-text b { font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 1.25rem; line-height: 1.1; }
+.rank-text small { color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }
+.rank-bar { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.rank-bar i { display: block; height: 100%; border-radius: 4px; background: var(--accent-2); transition: width 0.9s ease-out; }
+.ring { flex: none; width: 62px; height: 62px; }
+.ring circle { fill: none; stroke: rgba(255, 255, 255, 0.14); stroke-width: 5; }
+.ring .part { stroke: var(--ok); stroke-linecap: butt; transform: rotate(-90deg); transform-origin: 50% 50%; }
+.ring text { fill: var(--ink); font: 700 12px 'Fredoka', sans-serif; }
+#rank-gain strong { font-family: 'Fredoka', sans-serif; font-size: 1.5rem; color: var(--accent-2); }
+.slots .rank-badge { width: 21px; height: 24px; filter: none; }
+.slots .name small { display: block; margin-top: -1px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 0.75rem; }
+.profile-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.profile-nav .profile-ball { grid-column: 1 / -1; }
+@media (max-width: 380px) { .profile-nav .action { padding: 16px 8px; font-size: 1.05rem; } }
+
+/* Mehrere eigene Bälle */
+.skin-new { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; border: 2px dashed rgba(255, 255, 255, 0.45); font-size: 1.2rem; line-height: 1; }
+
+/* Profil eines Freundes */
+#friend-body { display: flex; flex-direction: column; gap: 12px; }
+.friend-top { display: flex; align-items: center; justify-content: center; gap: 22px; padding: 6px 0; }
+.friend-top img { width: 96px; height: 96px; filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.35)); }
+.friend-top .nametag { position: static; font-size: 1.25rem; padding: 5px 16px; }
+.friend-top .plate-title { font-size: 0.9rem; }
+.friend-medals { list-style: none; margin: 0; padding: 10px 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 4px 28px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); }
+.friend-medals li { display: grid; grid-template-columns: 26px 1fr auto 52px; align-items: center; gap: 10px; min-height: 36px; font-weight: 800; }
+.friend-medals .medal { width: 26px; height: 26px; }
+.friend-medals .medal.none { opacity: 0.25; --rim: #8b979f; --face: #b7c0c5; --sign: #56636b; }
+.friend-medals .ahead { color: var(--accent-2); }
+.friend-medals small { color: var(--muted); font-weight: 700; text-align: right; }
+button.friend-name { padding: 6px 0; font-weight: 800; text-align: left; }
+button.friend-name:hover { color: var(--accent-2); }
+
+/* Pokalzimmer */
+#trophies { padding: 0; background: #14241c; }
+#trophies::before, #trophies::after { display: none; }
+.sheet.trophies > .trophy-view { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.trophy-view:active { cursor: grabbing; }
+.trophy-view canvas { display: block; }
+.sheet.trophies > .sheet-head { position: absolute; top: 14px; left: 14px; width: auto; }

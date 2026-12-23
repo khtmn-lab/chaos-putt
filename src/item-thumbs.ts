@@ -41,31 +41,49 @@ function getStage() {
   return (stage = { scene, camera: new THREE.PerspectiveCamera(30, W / H, 0.1, 100) });
 }
 
+export interface ItemModel {
+  model: THREE.Object3D;
+  /** Bewegung, t in Sekunden */
+  tick: (t: number) => void;
+  /** Bildausschnitt */
+  center: THREE.Vector3;
+  radius: number;
+}
+
+export function itemModel(mats: SurfaceMaterials, type: ItemType): ItemModel {
+  let model: THREE.Object3D;
+  let tick = (_t: number) => {};
+  if (TERRAIN_ITEMS[type]) model = patchModel(type);
+  else {
+    const built = buildPieces(previewPieces(type), mats);
+    model = built.group;
+    tick = (t) => updateMovers(built.movers, t);
+  }
+  const move = (t: number) => {
+    tick(t);
+    model.traverse((o) => o.userData.update?.(t));
+    // Dampf dünner, sonst sieht man die Maschine nicht
+    model.traverse((o) => o instanceof THREE.Sprite && (o.material.opacity *= 0.3));
+  };
+  move(0.35);
+  const box = new THREE.Box3().setFromObject(model);
+  const frame = FRAME[type];
+  return {
+    model,
+    tick: move,
+    center: frame ? new THREE.Vector3(0, frame[1], 0) : box.getCenter(new THREE.Vector3()),
+    radius: frame?.[0] ?? box.getSize(new THREE.Vector3()).length() / 2,
+  };
+}
+
 /** Bild eines Gegenstands als Data-URL. Zeichnet kurz in eine Ecke der Spielfläche, das nächste Bild überdeckt sie wieder. */
 export function itemThumb(renderer: THREE.WebGLRenderer, mats: SurfaceMaterials, type: ItemType): string {
   const key = `${design().name}/${type}`;
   const known = cache.get(key);
   if (known) return known;
   const { scene, camera } = getStage();
-  let model: THREE.Object3D;
-  if (TERRAIN_ITEMS[type]) model = patchModel(type);
-  else {
-    const built = buildPieces(previewPieces(type), mats);
-    updateMovers(built.movers, 0.3);
-    model = built.group;
-  }
-  model.traverse((o) => o.userData.update?.(0.4));
-  // Dampf dünner, sonst sieht man die Maschine nicht
-  model.traverse((o) => o instanceof THREE.Sprite && (o.material.opacity *= 0.3));
+  const { model, center: c, radius: r } = itemModel(mats, type);
   scene.add(model);
-  const box = new THREE.Box3().setFromObject(model);
-  const c = box.getCenter(new THREE.Vector3());
-  let r = box.getSize(new THREE.Vector3()).length() / 2;
-  const frame = FRAME[type];
-  if (frame) {
-    r = frame[0];
-    c.set(0, frame[1], 0);
-  }
   const dist = (r / Math.sin(THREE.MathUtils.degToRad(15))) * 0.86;
   camera.position.copy(c).add(new THREE.Vector3(0.62, 0.62, 0.9).normalize().multiplyScalar(dist));
   camera.lookAt(c);

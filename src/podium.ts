@@ -74,7 +74,7 @@ export class Podium {
       // Der Dritte landet zuerst, der Sieger zuletzt
       this.balls.push({ mesh: ball, rest, place: p.place, delay: (3 - p.place) * 0.45 });
     });
-    this.tags = this.balls.map((b, i) => ({ id: `podium-${i}`, name: players[i].name, color: players[i].color, pos: new THREE.Vector3() }));
+    this.tags = this.balls.map((b, i) => ({ id: players[i].id, name: players[i].name, color: players[i].color, pos: new THREE.Vector3() }));
   }
 
   update(dt: number, camera: THREE.PerspectiveCamera, fx: Effects) {

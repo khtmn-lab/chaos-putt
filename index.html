@@ -44,6 +44,7 @@
         <button class="action online-only" data-go="code">Mit Code beitreten</button>
         <button class="action" data-go="campaign">Kampagnen</button>
         <button class="action" data-go="solo">Solo</button>
+        <button class="action" data-go="lexicon">Gegenstände</button>
       </nav>
       <p id="offline-note" class="note" hidden>Online-Modus ist nicht verfügbar.</p>
     </section>
@@ -70,11 +71,14 @@
         <button class="btn online-only signed-out" data-go="account">Anmelden</button>
         <button class="btn signed-in" data-go="manage" aria-label="Account verwalten">Verwalten</button>
       </div>
-      <nav class="play-nav">
+      <div id="rank-card" class="rank-card"></div>
+      <nav class="profile-nav">
         <button class="action profile-ball" data-go="ball">
           <img class="my-ball" alt="" />
           <span><span id="profile-name"></span><small>Mein Ball</small></span>
         </button>
+        <button class="action" data-go="plate">Namensschild</button>
+        <button class="action" data-go="trophies">Pokalzimmer</button>
         <button class="action" data-go="stats">Statistik</button>
         <button class="action" data-go="records">Bestenliste</button>
       </nav>
@@ -98,6 +102,79 @@
           <button class="btn">Hinzufügen</button>
         </form>
       </div>
+    </section>
+
+    <!-- Profil eines Freundes -->
+    <section id="friend" class="screen sheet wide hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="friends" aria-label="Zurück">&larr;</button>
+        <h2 id="friend-title"></h2>
+      </div>
+      <p id="friend-note" class="note"></p>
+      <div id="friend-body" hidden>
+        <div class="friend-top">
+          <img id="friend-ball" alt="" />
+          <div id="friend-plate" class="nametag"><span class="plate-text"><span class="plate-name"></span><span class="plate-title"></span></span></div>
+        </div>
+        <div id="friend-rank" class="rank-card"></div>
+        <dl id="friend-shots" class="stat-tiles"></dl>
+        <ul id="friend-medals" class="friend-medals"></ul>
+        <button class="btn btn-large" data-go="trophies" data-friend>Pokalzimmer</button>
+      </div>
+    </section>
+
+    <!-- Namensschild -->
+    <section id="plate" class="screen sheet hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="profile" aria-label="Zurück">&larr;</button>
+        <h2>Namensschild</h2>
+      </div>
+      <div class="field plate-stage"><div id="plate-view" class="nametag"><span class="plate-text"><span class="plate-name"></span><span class="plate-title"></span></span></div></div>
+      <div class="field">
+        <span class="field-label">Farbe</span>
+        <div id="plate-colors" class="colors"></div>
+      </div>
+      <div class="field">
+        <span class="field-label">Rahmen</span>
+        <div id="plate-frames" class="plate-frames"></div>
+      </div>
+      <div class="field">
+        <span class="field-label">Titel</span>
+        <div id="plate-titles" class="plate-titles"></div>
+      </div>
+    </section>
+
+    <!-- Pokalzimmer -->
+    <section id="trophies" class="screen sheet trophies hidden">
+      <div id="trophy-view" class="trophy-view" tabindex="0" role="img" aria-label="Pokalzimmer, umschauen mit Maus oder Pfeiltasten"></div>
+      <div class="sheet-head">
+        <button class="back" data-go="profile" aria-label="Zurück">&larr;</button>
+        <h2>Pokalzimmer</h2>
+      </div>
+    </section>
+
+    <!-- Gegenstände nachschlagen -->
+    <section id="lexicon" class="screen sheet wide hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="play" aria-label="Zurück">&larr;</button>
+        <h2>Gegenstände</h2>
+      </div>
+      <div class="lexicon-stage">
+        <div id="lexicon-view" class="lexicon-view" tabindex="0" role="img" aria-label="3D-Modell, drehbar mit Maus oder Pfeiltasten"></div>
+        <div class="lexicon-info" aria-live="polite"><b id="lexicon-name"></b><p id="lexicon-text"></p></div>
+      </div>
+      <div class="field"><span class="field-label">Zum Aufstellen</span><div id="lexicon-items" class="lexicon-tiles"></div></div>
+      <div class="field"><span class="field-label">Kisten: hilft dir</span><div id="lexicon-good" class="lexicon-tiles"></div></div>
+      <div class="field"><span class="field-label">Kisten: stört dich</span><div id="lexicon-bad" class="lexicon-tiles"></div></div>
+    </section>
+
+    <!-- Was ist neu -->
+    <section id="updates" class="screen sheet hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="home" aria-label="Zurück">&larr;</button>
+        <h2>Was ist neu</h2>
+      </div>
+      <div id="news-list"></div>
     </section>
 
     <!-- Löcher einzeln üben -->
@@ -139,6 +216,7 @@
         <div class="own-row">
           <div id="own-colors" class="colors"></div>
           <input id="own-text" maxlength="3" placeholder="ABC" autocomplete="off" spellcheck="false" aria-label="Buchstaben auf dem Ball" />
+          <button id="own-delete" class="btn">Löschen</button>
         </div>
       </div>
       <div class="field">
@@ -464,6 +542,7 @@
       <div class="sheet-head">
         <button id="settings-back" class="back" aria-label="Zurück">&larr;</button>
         <h2>Einstellungen</h2>
+        <button id="open-news" class="btn">Was ist neu</button>
       </div>
       <div class="tabs" role="tablist">
         <button role="tab" data-tab="sound">Ton</button>
@@ -501,6 +580,7 @@
     <!-- Rundenende -->
     <section id="end" class="screen sheet wide hidden">
       <div class="sheet-head"><h2>Ergebnis</h2></div>
+      <div id="rank-gain" class="rank-card" hidden></div>
       <div id="rewards" class="rewards" hidden></div>
       <div id="awards-wrap" hidden>
         <span class="field-label">Ehrungen</span>

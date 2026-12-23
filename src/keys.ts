@@ -101,6 +101,13 @@ function save() {
   labelKeys();
 }
 
+/** Belegung neu einlesen, wenn sie aus dem Account kam */
+export function reloadKeys() {
+  custom = load();
+  pressed = invert();
+  labelKeys();
+}
+
 /** Texte wie <span data-key=" "> mit der aktuellen Taste füllen */
 export function labelKeys() {
   document.querySelectorAll<HTMLElement>('[data-key]').forEach((el) => (el.textContent = keyLabel(el.dataset.key!)));

@@ -2,19 +2,18 @@
 import './ball-page.css';
 import { achievementCount } from './achievements';
 import { CUP_EFFECTS, cupImage, TRAILS, trailImage, type BallStyle } from './ball-effects';
-import { cleanLetters, DEFAULT_OWN, isOwn, ownId, parseOwn, PATTERNS, type OwnBall, type OwnId } from './own-ball';
+import { cleanLetters, isOwn, ownId, parseOwn, PATTERNS, type OwnBall, type OwnId } from './own-ball';
+import { changeOwn, ownBalls, removeOwn, storedOwn } from './profile/own-list';
+import { localSave } from './profile/standing';
 import { skinPreview } from './skins';
 import { loadStats } from './stats';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-/** Zuletzt gestalteter Ball, auch wenn gerade ein anderes Design gewählt ist */
-export function storedOwn(): OwnId {
-  const id = localStorage.getItem('cp-own');
-  return isOwn(id) ? id : ownId(DEFAULT_OWN);
+export function trailOpen(id: string): boolean {
+  const t = TRAILS.find((x) => x.id === id);
+  return !t || (t.needs <= achievementCount(loadStats()) && (!t.balls || t.balls <= localSave().found));
 }
-
-export const trailOpen = (id: string) => (TRAILS.find((t) => t.id === id)?.needs ?? 0) <= achievementCount(loadStats());
 
 /** Gewählter Stil; ein (nicht mehr) freier Schweif fällt auf den Standard zurück */
 export function storedStyle(): BallStyle {
@@ -55,11 +54,12 @@ export class BallPage {
       input.value = cleanLetters(input.value);
       this.change({ text: input.value });
     };
+    $('own-delete').onclick = () => hooks.own(removeOwn());
   }
 
   private change(part: Partial<OwnBall>) {
     const id = ownId({ ...parseOwn(storedOwn())!, ...part });
-    localStorage.setItem('cp-own', id);
+    changeOwn(id);
     this.hooks.own(id);
   }
 
@@ -67,6 +67,7 @@ export class BallPage {
     const { hooks } = this;
     const own = parseOwn(storedOwn())!;
     $('own').hidden = !isOwn(hooks.skin());
+    $('own-delete').hidden = ownBalls().length < 2;
     const text = $<HTMLInputElement>('own-text');
     if (text.value !== own.text) text.value = own.text;
 
@@ -94,10 +95,12 @@ export class BallPage {
       hooks.style();
     };
     const count = achievementCount(loadStats());
+    const { found } = localSave();
     $('trails').replaceChildren(
       ...TRAILS.map((t) => {
-        const hint = count < t.needs ? `${t.needs} Erfolge` : null;
-        return tile(trailImage(t, hooks.color()), t.name, t.id === style.trail, hint, () => (hint ? hooks.toast(`${t.name}: ${count}/${t.needs} Erfolge`) : set('cp-trail', t.id)));
+        const [have, need, what] = t.balls ? [found, t.balls, 'Golfbälle'] : [count, t.needs, 'Erfolge'];
+        const hint = have < need ? `${need} ${what}` : null;
+        return tile(trailImage(t, hooks.color()), t.name, t.id === style.trail, hint, () => (hint ? hooks.toast(`${t.name}: ${have}/${need} ${what}`) : set('cp-trail', t.id)));
       }),
     );
     $('cup-effects').replaceChildren(...CUP_EFFECTS.map((c) => tile(cupImage(c.id), c.name, c.id === style.cup, null, () => set('cp-cup', c.id))));

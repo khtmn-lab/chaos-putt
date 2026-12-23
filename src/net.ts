@@ -54,6 +54,11 @@ export interface PlayerInfo {
   /** Schweif und Einloch-Effekt, siehe src/ball-effects.ts */
   trail?: string;
   cup?: string;
+  /** Titel und Rahmen des Namensschilds, siehe src/profile/nameplate.ts */
+  title?: string;
+  tag?: string;
+  /** Spielerrang 0 bis 9 */
+  rank?: number;
   /** Id des Accounts, fehlt bei Gästen */
   account?: string;
   /** Wann diese Angaben gesendet wurden */

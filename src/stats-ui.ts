@@ -38,6 +38,11 @@ function card(a: Achievement, s: StatsSave) {
   const done = !!s.done[a.id];
   const li = el('li', done ? 'ach done' : 'ach');
   li.innerHTML = STAR;
+  if (a.secret && !done) {
+    li.append(el('b', '', '???'));
+    li.setAttribute('aria-label', 'Geheimer Erfolg');
+    return li;
+  }
   const body = el('div');
   body.append(el('b', '', a.name), el('span', '', a.text));
   if (!done && a.goal > 1) {

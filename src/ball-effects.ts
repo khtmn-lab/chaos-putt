@@ -13,6 +13,8 @@ export interface TrailDef {
   name: string;
   /** So viele Erfolge braucht man dafür */
   needs: number;
+  /** Oder so viele versteckte Golfbälle */
+  balls?: number;
   /** Form und Farben für das kleine Bild in der Auswahl; null = Spielerfarbe */
   shape: Shape;
   colors: (string | null)[];
@@ -91,6 +93,7 @@ const flutter = (shape: Shape, colors: string[], size: number) => (fx: Effects, 
   spawn(fx, shape, pick(colors), near(at, 0.14), { size: size * (0.7 + Math.random() * 0.6), vel: new THREE.Vector3(rnd(0.7), 0.35 + Math.random() * 0.4, rnd(0.7)), life: 0.9, gravity: 0.9, spin: 12 });
 
 const RAINBOW = ['#ff5c5c', '#ffa63d', '#ffe14d', '#5ee07a', '#4dabff', '#b06bff'];
+const GOLD = ['#ffd54a', '#fff3c0', '#f2b01e'];
 let hue = 0;
 
 export const TRAILS: TrailDef[] = [
@@ -115,6 +118,13 @@ export const TRAILS: TrailDef[] = [
   {
     id: 'rainbow', name: 'Regenbogen', needs: 25, shape: 'dot', colors: RAINBOW,
     emit: (fx, at) => spawn(fx, 'ball', RAINBOW[(hue = (hue + 1) % RAINBOW.length)], at, { size: 0.07, vel: new THREE.Vector3(), life: 0.6, grow: -0.09, opacity: 0.85 }),
+  },
+  {
+    id: 'gold', name: 'Goldspur', needs: 0, balls: 81, shape: 'star', colors: GOLD,
+    emit: (fx, at) => {
+      spawn(fx, 'ball', '#ffc933', at, { size: 0.075, vel: new THREE.Vector3(), life: 0.75, grow: -0.09, opacity: 0.9 });
+      spawn(fx, 'star', pick(GOLD), near(at, 0.16), { size: 0.03 + Math.random() * 0.025, vel: new THREE.Vector3(rnd(0.8), 0.5 + Math.random() * 0.6, rnd(0.8)), life: 1.1, gravity: 1.1, spin: 14 });
+    },
   },
 ];
 

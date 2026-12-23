@@ -16,6 +16,8 @@ interface Hooks {
   /** Eigener Raum, null = in keinem */
   room: () => { code: string; isPublic: boolean; playing: boolean; accounts: (string | undefined)[] } | null;
   join: (code: string) => void;
+  /** Profil eines Freundes öffnen */
+  profile: (f: { id: string; name: string }) => void;
   toast: (msg: string) => void;
 }
 
@@ -187,8 +189,11 @@ export class FriendsOnline {
     list.replaceChildren(
       ...friends.map((f) => {
         const li = document.createElement('li');
-        const name = document.createElement('span');
+        const page = list.id === 'friend-list';
+        const name = document.createElement(page ? 'button' : 'span');
+        name.className = 'friend-name';
         name.textContent = f.name;
+        if (page) name.onclick = () => this.h.profile(f);
         li.append(name);
         if (f.playing) {
           const state = document.createElement('small');

@@ -51,7 +51,7 @@ Vor `room(...)` und `green(...)` muss die Bahn in eine der vier Himmelsrichtunge
 
 ## Accounts und Bestenliste
 
-Ein Account ist freiwillig: **Account (oben rechts) → Anmelden**, nur Name und Passwort. Mit Account liegen Kampagnen-Fortschritt, Medaillen, Ball-Design und Farbe online und sind auf jedem Gerät da. Was vorher ohne Account gespielt wurde, wandert beim Anmelden mit. Gespielt wird immer aus dem localStorage, `src/account/sync.ts` gleicht ab (pro Loch zählt das bessere Ergebnis). Neue Spielstände dort unter `KEYS` eintragen und nach dem Speichern `progressChanged()` aufrufen.
+Ein Account ist freiwillig: **Account (oben rechts) → Anmelden**, nur Name und Passwort. Mit Account liegen Kampagnen-Fortschritt, Medaillen, Ball-Design, Farbe und Einstellungen online und sind auf jedem Gerät da. Was vorher ohne Account gespielt wurde, wandert beim Anmelden mit. Gespielt wird immer aus dem localStorage, `src/account/sync.ts` gleicht ab (pro Loch zählt das bessere Ergebnis). Neue Spielstände dort unter `KEYS` eintragen und nach dem Speichern `progressChanged()` aufrufen.
 
 **Account → Bestenliste** zeigt pro Loch den Rekord und wer ihn hält, für alle Kampagnen und „Klassisch“. Freund wird, wer mit Account in derselben Runde spielt, oder über den Namen unter **Freunde** (oben rechts). Dort steht auch, wer gerade online ist.
 
@@ -139,6 +139,9 @@ Vor jeder Wiederherstellung wird der aktuelle Stand gesichert, gelöscht wird da
   - `backdrop.ts` – Himmel, Horizont, Wolken und Wetter (Schnee, Laub, Blütenblätter, Glühwürmchen)
 - `src/party.ts` – Fallen-Meldungen und Zwischenstand; `src/gadgets.ts` – Physik von Drehscheibe und Rohr, Besitzer-Ring; `src/item-thumbs.ts` – Bilder der Gegenstände für die Auswahl
 - `src/hud-effects.ts` – Symbole für aktive Power-Ups und Anti-Ups
+- `src/profile/` – Spielerrang und Prozent (`standing.ts`, folgt nur aus Statistik, Medaillen und Golfbällen), Namensschild und Titel, eigene Bälle, Profil der Freunde (Migration `20261223200000_friend_profile.sql`), Pokalzimmer.
+- `src/lexicon.ts` – Gegenstände nachschlagen; `src/whats-new.ts` – Liste „Was ist neu“ (neuer Eintrag mit höherer `id` löst den Hinweis aus); `src/dots.ts` – Zeichen je Spielerfarbe; `src/loading.ts` – Ladebildschirm; `src/home-ball.ts` – Ball auf der Startseite.
+- `src/back.ts` – Zurück-Knopf des Browsers. Neue Seiten brauchen nur einen `.back`-Knopf; die Adresse nur über `backButton.setUrl` ändern.
 - `src/game.ts` – Ball, Physik-Schleife, Steuerung, Kamera, Zuschauen.
 - `src/aiming.ts` – Zielpfeil, sichtbarer Schläger, Landepunkt; `src/marks.ts` – Rollspuren und Schmutz am Ball; `src/camera.ts` – Kamera weicht Hindernissen aus, Blick von oben.
 - `src/nametags.ts` – Namen über den Bällen; `src/progress.ts` – Fortschrittsleiste (Weg zum Loch aus `course/route.ts`); `src/slowmo.ts` – wann und wie die Zeitlupe am Loch läuft.

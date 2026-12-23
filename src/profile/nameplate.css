@@ -1,0 +1,25 @@
+/* Namensschild: gilt für die Schilder im Spiel und die Vorschau auf der Seite */
+.nametag { --plate: #fff; }
+.plate-name { color: var(--plate); }
+.plate-text { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.plate-title { font-size: 0.68rem; font-weight: 700; line-height: 1.15; opacity: 0.8; }
+.plate-title:empty { display: none; }
+.nametag:has(.plate-title:not(:empty)) { border-radius: 14px; padding-bottom: 4px; }
+.nametag.frame-line { box-shadow: 0 0 0 2px var(--plate); }
+.nametag.frame-double { box-shadow: 0 0 0 1.5px var(--plate), 0 0 0 3.5px rgba(16, 32, 25, 0.9), 0 0 0 5px var(--plate); }
+.nametag.frame-dashed { outline: 2px dashed var(--plate); outline-offset: -1px; }
+.nametag.frame-glow { box-shadow: 0 0 0 1.5px var(--plate), 0 0 12px 2px var(--plate); }
+.nametag.frame-fill { background: var(--plate); color: #17231c; }
+.nametag.frame-fill .plate-name { color: #17231c; }
+.nametag.frame-wood { background: linear-gradient(#8a5a33, #6d4424); box-shadow: 0 0 0 2px #4a2c15, inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+
+.plate-stage { display: grid; place-items: center; min-height: 120px; }
+.plate-stage .nametag { position: static; font-size: 1.35rem; padding: 5px 18px; will-change: auto; }
+.plate-stage .plate-title { font-size: 0.95rem; }
+.plate-frames, .plate-titles { display: flex; flex-wrap: wrap; gap: 8px; }
+.plate-frame { display: grid; place-items: center; min-width: 96px; height: 52px; padding: 0 12px; border-radius: 12px; border: 2px solid transparent; background: rgba(0, 0, 0, 0.18); }
+.plate-frame .nametag { position: static; color: var(--plate); }
+.plate-frame .nametag.frame-fill { color: #17231c; }
+.plate-pick { padding: 8px 14px; border-radius: 999px; border: 2px solid transparent; background: rgba(0, 0, 0, 0.22); font-weight: 800; }
+.plate-frame:hover, .plate-pick:hover { background: var(--chip); }
+.plate-frame.active, .plate-pick.active { border-color: var(--accent-2); }

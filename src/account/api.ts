@@ -131,6 +131,14 @@ export async function friendScores(course: string): Promise<FriendScore[] | null
   }));
 }
 
+/** Spielstand eines Freundes, null = nicht befreundet oder keine Verbindung */
+export async function friendProfile(id: string): Promise<Record<string, unknown> | null> {
+  if (!supabase || !account) return null;
+  const { data, error } = await supabase.rpc('friend_profile', { p_id: id });
+  if (error) console.warn('Profil:', error.message);
+  return !error && data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
+}
+
 export async function addFriend(name: string): Promise<string | null> {
   if (!supabase) return OFFLINE;
   const { data, error } = await supabase.rpc('add_friend', { p_name_key: nameKey(name) });

@@ -1,5 +1,7 @@
 // Anzeigen für den Chaos-Modus: Meldungen, wer wen erwischt hat, und der Zwischenstand nach jeder Runde.
 
+import { dotBg } from './dots';
+
 export interface PartyPlayer {
   id: string;
   name: string;
@@ -11,7 +13,7 @@ function tag(p: PartyPlayer) {
   el.className = 'who';
   const dot = document.createElement('i');
   dot.className = 'dot';
-  dot.style.background = p.color;
+  dot.style.background = dotBg(p.color);
   el.append(dot, p.name);
   return el;
 }
