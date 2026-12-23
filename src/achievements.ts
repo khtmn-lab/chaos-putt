@@ -58,7 +58,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'twice', name: 'Doppelblitz', text: '2 Holes in One hintereinander', goal: 2, value: max('aceStreak'), secret: true },
   { id: 'clockwork', name: 'Uhrwerk', text: 'Eine Runde lang immer gleich viele Schläge', goal: 1, value: n('evenRounds'), secret: true },
   { id: 'close', name: 'Haarscharf', text: 'Mit einem Schlag Vorsprung gewonnen', goal: 1, value: n('closeWins'), secret: true },
-  { id: 'poke', name: 'Stupser', text: 'Den Ball auf der Startseite 25-mal angestupst', goal: 25, value: n('pokes'), secret: true },
+  { id: 'poke', name: 'Stupser', text: 'Den Ball bei „Mein Ball“ 25-mal angestupst', goal: 25, value: n('pokes'), secret: true },
 ];
 
 /** Neu Erreichtes eintragen und zurückgeben. Einmal Erreichtes bleibt, auch wenn sich Ziele ändern. */

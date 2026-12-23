@@ -52,7 +52,6 @@ import { BallPage, storedStyle } from './ball-page';
 import { BallView } from './ball-view';
 import { BackButton } from './back';
 import { dotBg } from './dots';
-import { HomeBall } from './home-ball';
 import { Lexicon } from './lexicon';
 import { withLoading } from './loading';
 import { NameTags } from './nametags';
@@ -614,7 +613,6 @@ function show(screen: Screen) {
   if (screen === 'profile') rankView.render();
   if (screen === 'updates') renderNews();
   ballView.show(screen === 'ball');
-  homeBall.show(screen === 'home');
   if (screen === 'lexicon') lexicon.show();
   else lexicon.close();
   if (screen !== 'trophies') trophyRoom.close();
@@ -635,9 +633,7 @@ const backButton = new BackButton({
 
 /** Eigenes Pokalzimmer oder das eines Freundes */
 function showTrophies(friend: boolean) {
-  const open = SKINS.filter((x) => UNLOCKS[x.id] && isUnlocked(x.id)).map((x) => x.id);
-  const mine = { save: localSave(), color: myColor, skin: mySkin, balls: [...(localStorage.getItem('cp-own') ? ownBalls() : []), ...open] };
-  trophyRoom.show((friend && friendPage.room) || mine);
+  trophyRoom.show((friend && friendPage.save) || localSave());
 }
 
 document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
@@ -743,7 +739,7 @@ function renderSkins() {
     const open = isUnlocked(skin.id);
     const b = document.createElement('button');
     b.className = `skin${skin.id === mySkin ? ' active' : ''}${open ? '' : ' locked'}`;
-    b.innerHTML = `<span class="skin-ball"><img alt="" src="${skinPreview(skin.id, myColor)}">${open ? '' : medalIcon(UNLOCKS[skin.id]!.medal)}</span><small>${skin.name}</small>`;
+    b.innerHTML = `<span class="skin-ball"><img alt="" src="${skinPreview(skin.id, myColor, 96)}">${open ? '' : medalIcon(UNLOCKS[skin.id]!.medal)}</span><small>${skin.name}</small>`;
     b.title = open ? skin.name : unlockHint(skin.id);
     b.onclick = () => (open ? chooseSkin(skin.id) : toast(unlockHint(skin.id), true));
     box.appendChild(b);
@@ -752,7 +748,7 @@ function renderSkins() {
   owns.forEach((id, i) => {
     const own = document.createElement('button');
     own.className = `skin${isOwn(mySkin) && i === activeOwn() ? ' active' : ''}`;
-    own.innerHTML = `<span class="skin-ball"><img alt="" src="${skinPreview(id, myColor)}"></span><small>${owns.length > 1 ? `Eigener ${i + 1}` : 'Eigener'}</small>`;
+    own.innerHTML = `<span class="skin-ball"><img alt="" src="${skinPreview(id, myColor, 96)}"></span><small>${owns.length > 1 ? `Eigener ${i + 1}` : 'Eigener'}</small>`;
     own.onclick = () => chooseSkin(selectOwn(i));
     box.appendChild(own);
   });
@@ -765,8 +761,7 @@ function renderSkins() {
   }
   ballPage.render();
 }
-const ballView = new BallView($('ball-view'));
-const homeBall = new HomeBall($('home'), () => ({ color: myColor, skin: mySkin }), () => lifetime.addNow('pokes'));
+const ballView = new BallView($('ball-view'), () => lifetime.addNow('pokes'));
 const lexicon = new Lexicon({ thumb: (type) => game.thumb(type), model: (type) => game.itemModel(type) });
 const trophyRoom = new TrophyRoom($('trophy-view'));
 const friendPage = new FriendPage();
@@ -817,8 +812,8 @@ window.addEventListener('cp-progress', refreshUnlocks);
 function renderChip() {
   const src = skinPreview(getSkin(mySkin).id, myColor);
   document.querySelectorAll<HTMLImageElement>('.my-ball').forEach((img) => (img.src = src));
+  $('profile').querySelector<HTMLImageElement>('.my-ball')!.src = skinPreview(getSkin(mySkin).id, myColor, 320);
   ballView.set(myColor, mySkin);
-  homeBall.paint();
   $('chip-name').textContent = nameInput.value.trim() || 'Account';
   $('profile-name').textContent = myName();
 }

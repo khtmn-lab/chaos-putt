@@ -5,7 +5,7 @@ import { dismiss, notify } from './online/notice';
 /** Neueste zuerst. id zählt hoch; ein neuer Eintrag löst den Hinweis aus */
 const NEWS: { id: number; date: string; items: string[] }[] = [
   {
-    id: 2,
+    id: 3,
     date: '23.12.2026',
     items: [
       'Neu zum Aufstellen: Falsches Loch, Boxhandschuh und Rasensprenger',
@@ -14,11 +14,16 @@ const NEWS: { id: number; date: string; items: string[] }[] = [
     ],
   },
   {
+    id: 2,
+    date: '23.12.2026',
+    items: ['Menüs mit mehr Platz und Bildern', 'Pokale für schwere Kampagnen im Pokalzimmer'],
+  },
+  {
     id: 1,
     date: '23.12.2026',
     items: [
       'Spielerrang mit Punkten für jede Runde',
-      'Pokalzimmer mit deinen Medaillen und Bällen',
+      'Pokalzimmer mit deinen Medaillen',
       'Namensschild mit Farbe, Rahmen und Titel',
       'Profile deiner Freunde',
       'Bis zu 6 eigene Bälle',

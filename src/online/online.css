@@ -25,9 +25,9 @@ body.playing #notices, body.editing #notices { display: none; }
 .make-host svg { width: 18px; fill: currentColor; }
 .make-host:hover { background: var(--chip); color: var(--accent-2); }
 .course-info .btn { margin-top: 8px; padding: 9px 16px; }
-.lobby-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; }
+.lobby-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 14px; }
 .btn[aria-pressed='true'] { border-color: var(--ok); color: var(--ok); background: rgba(94, 224, 122, 0.12); }
-.limits { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.sheet .limits { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
 .limits label { grid-row: 1; }
 
 /* ---------- Übungsgrün ---------- */
@@ -38,8 +38,8 @@ body.practicing .power { bottom: 138px; }
 body.practicing #stroke-info, body.practicing #timer, body.practicing #wait-info, body.practicing #effects, body.practicing #board { display: none; }
 
 /* ---------- Freunde online ---------- */
-.online-friends { display: flex; flex-direction: column; gap: 6px; list-style: none; margin: 0; padding: 0; }
-.online-friends li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 5px 5px 5px 14px; border-radius: 12px; background: rgba(0, 0, 0, 0.22); font-weight: 800; }
+.online-friends { display: flex; flex-direction: column; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.online-friends li { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 8px 10px 8px 16px; border-radius: 12px; background: rgba(0, 0, 0, 0.22); font-weight: 800; }
 .online-friends .friend-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .online-friends small { color: var(--muted); font-weight: 700; }
 .online-friends li.on::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); flex: none; }
@@ -55,9 +55,10 @@ body.practicing #stroke-info, body.practicing #timer, body.practicing #wait-info
 }
 
 /* ---------- Lobby erstellen und ändern ---------- */
-.form-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
-.form-cols > div { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-@media (max-width: 620px) { .form-cols { grid-template-columns: 1fr; } }
+.form-cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 20px; align-items: start; }
+.form-cols > div { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+@media (min-width: 721px) { #mode { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 720px) { .form-cols { grid-template-columns: minmax(0, 1fr); gap: 16px; } .form-cols > div { gap: 16px; } }
 
 /* ---------- Bau-Phase einstellen ---------- */
 .item-choice { margin-top: 12px; }

@@ -8,7 +8,6 @@ import { cleanColor } from '../validate';
 import { dressTag, titleName } from './nameplate';
 import { rankCard } from './rank-ui';
 import { doneCount, localSave, medalIn, readSave, type Save } from './standing';
-import type { Room } from './trophies';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const meters = (v: number | undefined) => (v ? `${v.toLocaleString('de-DE', { maximumFractionDigits: 1 })} m` : '–');
@@ -22,12 +21,12 @@ function el(tag: string, className: string, text = '') {
 
 export class FriendPage {
   private request = 0;
-  /** Sein Pokalzimmer, sobald das Profil geladen ist */
-  room: Room | null = null;
+  /** Sein Spielstand fürs Pokalzimmer, sobald das Profil geladen ist */
+  save: Save | null = null;
 
   async show(friend: { id: string; name: string }) {
     const request = ++this.request;
-    this.room = null;
+    this.save = null;
     $('friend-title').textContent = friend.name;
     $('friend-body').hidden = true;
     $('friend-note').hidden = false;
@@ -69,8 +68,7 @@ export class FriendPage {
       }),
     );
     $('friend-medals').replaceChildren(...this.medals(save));
-    const own = data['cp-owns'];
-    this.room = { save, color, skin, balls: [skin, ...(Array.isArray(own) ? own.filter((x): x is string => typeof x === 'string').map((x) => getSkin(x).id) : [])] };
+    this.save = save;
   }
 
   /** Pro Kampagne Medaille und bestes Ergebnis, das eigene daneben */
