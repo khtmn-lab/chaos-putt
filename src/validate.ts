@@ -2,6 +2,8 @@
 // darum wird hier nur durchgelassen, was die erwartete Form hat. null = Nachricht verwerfen.
 import { ITEMS } from './course/items';
 import type { ItemType, PlacedItem, Vec3 } from './course/types';
+import type { Builder, CursorMsg, DocChange, DocMsg, EditMsg, FullMsg } from './editor/cobuild';
+import { LIMITS, sanitizeDoc, sanitizeHole, type CourseDoc } from './editor/format';
 import type { ShotRecord } from './game';
 import type { AimMsg, BallState, LobbyListing, LobbyMeta, PlayerInfo, ScoreMsg, ShotMsg, Stats } from './net';
 import type { HelloMsg, Snapshot, StateMsg } from './online/snapshot';
@@ -57,6 +59,8 @@ export function lobbyMeta(v: unknown): LobbyMeta | undefined {
     rev: isInt(m.rev, 0, 1e6) ? m.rev : 0,
     kicked: ids(m.kicked, 64),
     rounds: ROUNDS.includes(m.rounds as number) ? (m.rounds as number) : undefined,
+    noBump: m.noBump === true || undefined,
+    host: isId(m.host) ? m.host : undefined,
   };
 }
 
@@ -109,11 +113,12 @@ export function startMsg(v: unknown): { participants: string[]; seed?: number; m
   return { participants: m.participants.filter(isId), seed: isInt(m.seed, 0, 0xffffffff) ? m.seed : undefined, meta: lobbyMeta(m.meta) };
 }
 
-export function holeMsg(v: unknown): { index: number; items?: PlacedItem[] } | null {
+export function holeMsg(v: unknown): { index: number; items?: PlacedItem[]; tied?: string[] } | null {
   const m = obj(v);
   if (!isInt(m.index, 0, MAX_HOLE - 1)) return null;
-  if (!Array.isArray(m.items)) return { index: m.index };
-  return { index: m.index, items: m.items.slice(0, MAX_ITEMS).map(placedItem).filter((i): i is PlacedItem => !!i) };
+  const tied = Array.isArray(m.tied) ? ids(m.tied, 32) : undefined;
+  if (!Array.isArray(m.items)) return { index: m.index, tied };
+  return { index: m.index, tied, items: m.items.slice(0, MAX_ITEMS).map(placedItem).filter((i): i is PlacedItem => !!i) };
 }
 
 export function buildMsg(v: unknown): number | null {
@@ -244,6 +249,7 @@ export function snapshot(v: unknown): Snapshot | null {
       return p && isInt(b.strokes, 0, 99) ? { p, strokes: b.strokes } : null;
     }),
     boxes: Array.isArray(s.boxes) ? s.boxes.slice(0, 64).map((b): [number, number] => (Array.isArray(b) && isInt(b[0], 0, 9999) && isNum(b[1], 0, 60) ? [b[0], b[1]] : [0, 0])) : [],
+    playoff: Array.isArray(s.playoff) ? s.playoff.slice(0, 3).map((x) => ids(x, 32)) : undefined,
   };
 }
 
@@ -268,4 +274,62 @@ export function pulseMsg(v: unknown): { id: string; ping: number } | null {
 export function byeMsg(v: unknown): string | null {
   const { id } = obj(v);
   return isId(id) ? id : null;
+}
+
+// ---------- Gemeinsam bauen (src/editor/cobuild.ts) ----------
+
+const MAX_REV = 1e9;
+
+/** key = Schlüssel, unter dem jemand angemeldet ist; muss zur Kennung passen */
+export function builder(v: unknown, key: string): Builder | null {
+  const b = obj(v);
+  if (!isId(b.id) || b.id !== key || !isNum(b.joinedAt, 0, 1e14)) return null;
+  return { id: b.id, name: cleanText(b.name, 16, 'Spieler'), color: cleanColor(b.color), owner: b.owner === true, joinedAt: b.joinedAt, hole: isInt(b.hole, 0, LIMITS.holes - 1) ? b.hole : 0 };
+}
+
+function courseDoc(v: unknown): CourseDoc {
+  const doc = sanitizeDoc(v);
+  return { ...doc, name: cleanText(doc.name, 32, 'Eigene Strecke') };
+}
+
+function docChange(v: unknown): DocChange | null {
+  const c = obj(v);
+  if (!isInt(c.count, 1, LIMITS.holes) || !Array.isArray(c.holes) || c.holes.length > LIMITS.holes) return null;
+  const holes: DocChange['holes'] = [];
+  for (const h of c.holes) {
+    if (!Array.isArray(h) || !isInt(h[0], 0, c.count - 1)) return null;
+    holes.push([h[0], sanitizeHole(h[1], h[0] + 1)]);
+  }
+  if (c.meta == null) return { count: c.count, holes };
+  const { holes: _, ...meta } = courseDoc(c.meta);
+  return { meta, count: c.count, holes };
+}
+
+export function coEdit(v: unknown): EditMsg | null {
+  const m = obj(v);
+  const change = docChange(m.change);
+  return change && isId(m.from) && isId(m.run) && isInt(m.rev, 0, MAX_REV) && isInt(m.seq, 1, 1e14) ? { from: m.from, seq: m.seq, run: m.run, rev: m.rev, change } : null;
+}
+
+export function coDoc(v: unknown): DocMsg | null {
+  const m = obj(v);
+  const change = docChange(m.change);
+  return change && isId(m.by) && isId(m.run) && isInt(m.rev, 1, MAX_REV) && isInt(m.seq, 0, 1e14) ? { run: m.run, rev: m.rev, by: m.by, seq: m.seq, change } : null;
+}
+
+export function coFull(v: unknown): FullMsg | null {
+  const m = obj(v);
+  if (!isId(m.to) || !isId(m.run) || !isInt(m.rev, 0, MAX_REV) || !isInt(m.ack, 0, 1e14) || !Array.isArray(obj(m.doc).holes)) return null;
+  return { to: m.to, run: m.run, rev: m.rev, ack: m.ack, doc: courseDoc(m.doc) };
+}
+
+export function coPulse(v: unknown): { run: string; rev: number } | null {
+  const m = obj(v);
+  return isId(m.run) && isInt(m.rev, 0, MAX_REV) ? { run: m.run, rev: m.rev } : null;
+}
+
+export function coCursor(v: unknown): CursorMsg | null {
+  const m = obj(v);
+  const p = vec(m.p, COORD);
+  return isId(m.id) && isInt(m.hole, 0, LIMITS.holes - 1) && p ? { id: m.id, hole: m.hole, p } : null;
 }

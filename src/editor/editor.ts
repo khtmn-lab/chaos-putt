@@ -7,8 +7,12 @@ import type { Game } from '../game';
 import { editorScenery, THEMES } from '../scenery';
 import { DECO, DECO_SIZE, decoFits, decoPreview } from '../scenery/deco';
 import { sfx } from '../sound';
-import { clampCup, EDITOR_ITEMS, EDITOR_SURFACES, greenInfo, holeToDef, LIMITS, newHole, tidyHole, trackPiece, type CustomCourse, type EdHole, type EdItem } from './format';
+import { onlineAvailable } from '../net';
+import { clampCup, EDITOR_ITEMS, EDITOR_SURFACES, greenInfo, holeToDef, LIMITS, newHole, sanitizeCourse, sanitizeDoc, tidyHole, trackPiece, type CourseDoc, type CustomCourse, type EdHole, type EdItem } from './format';
+import { CoBuild } from './cobuild';
+import { merge3, moved, same } from './merge';
 import { appendPiece, PIECES } from './pieces';
+import { Pointers } from './pointers';
 import { solve, type Solution } from './solver';
 import { publish, saveLocal } from './store';
 import './editor.css';
@@ -46,7 +50,17 @@ export interface EditorHooks {
   exit: () => void;
   test: (c: CustomCourse, hole: number) => void;
   toast: (msg: string) => void;
+  me: () => { id: string; name: string; color: string };
 }
+
+/** Bahnen vor und nach einer eigenen Änderung */
+interface Step {
+  before: string;
+  after?: string;
+}
+
+/** sessionStorage: gemeinsames Bauen läuft nach dem Neuladen weiter, wenn der Besitzer die Strecke wieder öffnet */
+const CO_KEY = 'cp-build';
 
 const HEIGHT_STEP = 0.25;
 /** Ohne Raster rasten Punkte trotzdem auf Viertelmeter ein */
@@ -67,8 +81,13 @@ export class Editor {
   private placing: ItemType | null = null;
   private helpers = new THREE.Group();
   private ghost = new THREE.Group();
-  private undoStack: string[] = [];
-  private redoStack: string[] = [];
+  private undoStack: Step[] = [];
+  private redoStack: Step[] = [];
+  /** Gemeinsam bauen */
+  private co: CoBuild | null = null;
+  private pointers = new Pointers(() => this.hi);
+  /** Oberfläche neu zeichnen, sobald niemand mehr in ein Feld tippt */
+  private stale = false;
   private drag: Drag | null = null;
   private frame = Object.assign(document.createElement('div'), { className: 'ed-frame', hidden: true });
   private lastLive = 0;
@@ -93,6 +112,8 @@ export class Editor {
     this.helpers.renderOrder = 999;
     document.body.append(this.frame);
     window.addEventListener('keydown', (e) => this.onKey(e));
+    // etwas später, sonst verschwindet der Knopf unter dem Klick, der das Feld verlässt
+    root.addEventListener('focusout', () => setTimeout(() => this.stale && this.render(), 300));
   }
 
   get isOpen() {
@@ -104,6 +125,7 @@ export class Editor {
   }
 
   open(c: CustomCourse, hole = 0) {
+    if (this.co && this.c !== c) this.leaveTogether();
     this.c = c;
     this.hi = Math.min(hole, c.holes.length - 1);
     this.sel = null;
@@ -111,7 +133,8 @@ export class Editor {
     this.deco = null;
     this.undoStack = [];
     this.redoStack = [];
-    this.status = c.remoteId ? 'Geteilt' : 'Gespeichert';
+    this.status = this.guest ? '' : c.remoteId ? 'Geteilt' : 'Gespeichert';
+    if (!this.co) this.continueTogether();
     this.resume(true);
   }
 
@@ -119,7 +142,7 @@ export class Editor {
   resume(refocus = false) {
     this.active = true;
     this.game.setEditMode({ down: (e) => this.onDown(e), move: (e, d) => this.onMove(e, d), up: (e) => this.onUp(e) });
-    this.game.scene.add(this.helpers, this.ghost);
+    this.game.scene.add(this.helpers, this.ghost, this.pointers.group);
     this.rebuild();
     if (refocus) this.focusHole();
     this.render();
@@ -133,7 +156,142 @@ export class Editor {
     this.startDeco(null);
     this.game.startBuild(null);
     this.game.setEditMode(null);
-    this.game.scene.remove(this.helpers, this.ghost);
+    this.game.scene.remove(this.helpers, this.ghost, this.pointers.group);
+  }
+
+  // ---------- Gemeinsam bauen ----------
+
+  /** Baue ich an der Strecke von jemand anderem mit? Dann wird hier nichts gespeichert */
+  private get guest() {
+    return !!this.co && !this.co.isOwner;
+  }
+
+  private doc(): CourseDoc {
+    const { name, party, powerups, theme, holes } = this.c;
+    return { name, party, powerups, ...(theme ? { theme } : {}), holes };
+  }
+
+  private connect(code: string, owner: boolean, opened?: () => void) {
+    this.co = new CoBuild(code, { ...this.hooks.me(), owner, joinedAt: Date.now(), hole: this.hi }, {
+      read: () => this.doc(),
+      adopt: (doc) => {
+        this.adopt(doc);
+        opened?.();
+        opened = undefined;
+      },
+      busy: () => !!this.drag?.moved && this.drag.kind !== 'frame',
+      changed: () => {
+        this.pointers.keep(this.co?.others.map((p) => p.id) ?? []);
+        this.renderSoon();
+      },
+      cursor: (m) => {
+        const who = this.co?.people.find((p) => p.id === m.id);
+        if (who) this.pointers.move(m, who);
+      },
+      ended: (why) => {
+        const name = this.co?.owner?.name;
+        this.leaveTogether();
+        this.hooks.toast(why === 'full' ? 'Hier bauen schon genug' : why === 'nobody' ? 'Hier baut gerade niemand' : name ? `${name} hat das Bauen beendet` : 'Das Bauen ist beendet');
+        this.close();
+        this.hooks.exit();
+      },
+    });
+  }
+
+  /** Eigene Strecke für Freunde öffnen */
+  private startTogether() {
+    const code = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
+    this.connect(code, true);
+    sessionStorage.setItem(CO_KEY, JSON.stringify({ course: this.c.id, code }));
+    this.copyTogetherLink();
+    this.render();
+  }
+
+  private continueTogether() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(CO_KEY) ?? 'null') as { course?: string; code?: string } | null;
+      if (onlineAvailable && saved?.code && saved.course === this.c.id) this.connect(saved.code, true);
+    } catch {
+      // dann eben ohne
+    }
+  }
+
+  /** Bei jemandem mitbauen. opened: Strecke ist da und kann gezeigt werden */
+  join(code: string, opened: (c: CustomCourse) => void) {
+    this.leaveTogether();
+    this.c = sanitizeCourse({ id: `build-${code}` });
+    this.hi = 0;
+    this.connect(code, false, () => opened(this.c));
+  }
+
+  leaveTogether() {
+    if (!this.co) return;
+    // zählt nur, wenn man wirklich geht, und nicht beim Neuladen
+    if (this.co.isOwner) sessionStorage.removeItem(CO_KEY);
+    this.co.leave();
+    this.co = null;
+    this.pointers.keep([]);
+  }
+
+  private copyTogetherLink() {
+    if (this.co) this.copyLink(`build=${this.co.code}`);
+  }
+
+  private copyLink(query: string) {
+    navigator.clipboard.writeText(`${location.origin}${location.pathname}?${query}`).then(() => this.hooks.toast('Link kopiert'), () => this.hooks.toast('Kopieren nicht erlaubt'));
+  }
+
+  private save() {
+    if (!this.guest) saveLocal(this.c);
+  }
+
+  /** Neuen gemeinsamen Stand übernehmen, ohne Auswahl und Kamera zu verlieren */
+  private adopt(doc: CourseDoc) {
+    const old = this.doc();
+    if (same(old, doc)) return;
+    const oldHole = this.hole;
+    Object.assign(this.c, { theme: undefined }, doc);
+    if (!this.guest) this.c.dirty = !!this.c.remoteId;
+    const at = moved(old.holes, doc.holes, this.hi);
+    if (at < 0) this.sel = null;
+    this.hi = Math.min(at < 0 ? this.hi : at, doc.holes.length - 1);
+    this.co?.setHole(this.hi);
+    this.save();
+    if (!this.active) return;
+    const h = this.hole;
+    if (at >= 0) this.keepSelection(oldHole, h);
+    if (!same(oldHole, h) || old.theme !== doc.theme || old.powerups !== doc.powerups) this.rebuild(false);
+    this.renderSoon();
+  }
+
+  /** Auswahl nachführen, wenn jemand davor etwas eingefügt oder gelöscht hat */
+  private keepSelection(before: EdHole, after: EdHole) {
+    const s = this.sel;
+    if (!s || s.kind === 'cup') return;
+    if (s.kind === 'seg') {
+      const i = moved(before.segments, after.segments, s.i);
+      this.sel = i < 0 ? null : { kind: 'seg', i };
+      return;
+    }
+    const g = this.group();
+    const follow = (part: Part) => g[part].map((i) => moved(before[part], after[part], i)).filter((i) => i >= 0);
+    this.sel = this.asSelection({ points: follow('points'), items: follow('items'), deco: follow('deco') });
+  }
+
+  /** Neu zeichnen, aber niemandem das Feld wegnehmen, in das gerade getippt wird */
+  private renderSoon() {
+    const el = document.activeElement;
+    if (this.root.contains(el) && (el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) this.stale = true;
+    else this.render();
+  }
+
+  private togetherHtml(btn: (act: string, label: string) => string): string {
+    const co = this.co;
+    if (!co) return onlineAvailable ? '<button class="btn" data-act="together">Gemeinsam bauen</button>' : '';
+    const people = co.others.map((p) => `<button class="ed-person" data-act="hole" data-v="${Math.min(p.hole, this.c.holes.length - 1)}"><i style="background:${p.color}"></i>${esc(p.name)}<span>Bahn ${p.hole + 1}</span></button>`).join('');
+    const waiting = !co.connected ? 'Verbinde …' : this.guest && !co.owner ? 'Besitzer ist gerade weg' : co.others.length ? '' : 'Warte auf Freunde …';
+    return `<div class="ed-box"><span class="ed-label">Gemeinsam bauen</span>${people}${waiting ? `<p class="ed-note">${waiting}</p>` : ''}
+      <div class="ed-row">${btn('together-link', 'Link kopieren')}${this.guest ? '' : btn('together-end', 'Beenden')}</div></div>`;
   }
 
   private focusHole() {
@@ -150,14 +308,14 @@ export class Editor {
   // ---------- Daten ändern ----------
 
   /** Vor jeder Änderung aufrufen (Rückgängig) */
-  private snapshot() {
-    this.undoStack.push(JSON.stringify(this.c.holes));
+  private snapshot(before = JSON.stringify(this.c.holes)) {
+    this.undoStack.push({ before });
     if (this.undoStack.length > 80) this.undoStack.shift();
     this.redoStack = [];
   }
 
   private changed(rebuild = true) {
-    this.status = this.c.remoteId ? 'Geändert' : 'Gespeichert';
+    this.status = this.guest ? '' : this.c.remoteId ? 'Geändert' : 'Gespeichert';
     this.c.dirty = !!this.c.remoteId;
     tidyHole(this.hole, this.hi + 1);
     if (rebuild) {
@@ -165,30 +323,36 @@ export class Editor {
       // beim Aufbau setzen sich Hindernisse auf die neue Bahn
       tidyHole(this.hole, this.hi + 1);
     }
-    saveLocal(this.c);
+    const step = this.undoStack[this.undoStack.length - 1];
+    if (step) step.after ??= JSON.stringify(this.c.holes);
+    this.save();
     this.render();
+    this.co?.flush();
   }
 
   private undo(redo = false) {
     const from = redo ? this.redoStack : this.undoStack;
     const to = redo ? this.undoStack : this.redoStack;
     const s = from.pop();
-    if (!s) return;
-    to.push(JSON.stringify(this.c.holes));
-    this.c.holes = JSON.parse(s);
+    if (!s?.after) return;
+    to.push(s);
+    const [was, target] = (redo ? [s.before, s.after] : [s.after, s.before]).map((x) => JSON.parse(x) as EdHole[]);
+    // nur die eigene Änderung zurücknehmen, nicht was andere inzwischen gebaut haben
+    this.c.holes = this.co ? sanitizeDoc({ holes: merge3(was, this.c.holes, target, true) }).holes : target;
     this.hi = Math.min(this.hi, this.c.holes.length - 1);
+    this.co?.setHole(this.hi);
     this.sel = null;
     this.changed();
   }
 
-  private rebuild() {
+  private rebuild(snap = true) {
     this.stopCheck();
     this.game.editLook = editorScenery(this.c.theme);
     this.game.editLoad(holeToDef(this.hole, this.hi, this.c.powerups));
-    this.snapItems();
+    if (snap) this.snapItems();
     this.decoY = this.hole.deco.map((d) => this.game.groundHeight(d.x, d.z));
     this.drawHelpers();
-    if (this.placing) this.startPlacing(this.placing);
+    if (this.placing && !this.game.building) this.startPlacing(this.placing);
   }
 
   /** Hindernisse nach dem Umbauen wieder auf die Strecke setzen */
@@ -417,9 +581,13 @@ export class Editor {
     return this.group()[part].includes(i);
   }
 
-  private selectGroup(g: Group) {
+  private asSelection(g: Group): Selection {
     const all = (Object.keys(PART_KIND) as Part[]).flatMap((part) => g[part].map((i) => ({ part, i })));
-    this.select(all.length > 1 ? { kind: 'multi', ...g } : all.length ? { kind: PART_KIND[all[0].part], i: all[0].i } : null);
+    return all.length > 1 ? { kind: 'multi', ...g } : all.length ? { kind: PART_KIND[all[0].part], i: all[0].i } : null;
+  }
+
+  private selectGroup(g: Group) {
+    this.select(this.asSelection(g));
   }
 
   private onDown(e: PointerEvent): boolean {
@@ -495,6 +663,7 @@ export class Editor {
 
   private onMove(e: PointerEvent, dragging: boolean) {
     const h = this.hole;
+    this.showPointer(e);
     if (this.deco) {
       this.moveDeco(e);
       return;
@@ -528,6 +697,13 @@ export class Editor {
     const p = this.game.pickPlane(e.clientX, e.clientY, from[1]);
     if (p) p.set(this.snap(p.x), p.y, this.snap(p.z));
     this.drawGhost(p);
+  }
+
+  /** Den anderen zeigen, wo ich gerade bin */
+  private showPointer(e: PointerEvent) {
+    if (!this.co?.others.length) return;
+    const p = this.game.pick(e.clientX, e.clientY)?.point ?? this.game.pickPlane(e.clientX, e.clientY, this.hole.points[0][1]);
+    if (p) this.co.cursor([p.x, p.y, p.z]);
   }
 
   /** Ausgewählte Teile zur Maus schieben. false = geht dort nicht, dann bleibt alles, wo es zuletzt passte */
@@ -605,6 +781,7 @@ export class Editor {
       if (d.moved) this.selectFrame(d.add);
       else if (e.type === 'pointerup') this.onClick(e);
     } else if (d?.moved) this.changed();
+    this.co?.flush();
   }
 
   private addPoint(e: PointerEvent) {
@@ -709,8 +886,7 @@ export class Editor {
       this.hooks.toast(err);
       return;
     }
-    this.undoStack.push(before);
-    this.redoStack = [];
+    this.snapshot(before);
     this.sel = null;
     sfx.play('pop', 0.5);
     this.changed();
@@ -826,6 +1002,7 @@ export class Editor {
     this.startPlacing(null);
     this.startDeco(null);
     this.hi = i;
+    this.co?.setHole(i);
     this.sel = null;
     this.rebuild();
     this.focusHole();
@@ -921,6 +1098,7 @@ export class Editor {
 
   private render() {
     if (!this.active) return;
+    this.stale = false;
     const c = this.c;
     const h = this.hole;
     const s = this.sel;
@@ -1017,7 +1195,8 @@ export class Editor {
         <div class="ed-row">${c.holes.length < LIMITS.holes ? btn('copy-hole', 'Bahn verdoppeln') : ''}${c.holes.length > 1 ? btn('del-hole', 'Bahn löschen', 'danger') : ''}</div>
         <div class="ed-foot">
           <button class="btn btn-primary" data-act="test">Bahn ${this.hi + 1} testen</button>
-          <button class="btn" data-act="share" ${this.busy ? 'disabled' : ''}>${c.remoteId ? 'Online aktualisieren' : 'Online teilen'}</button>
+          ${this.togetherHtml(btn)}
+          ${this.guest ? '' : `<button class="btn" data-act="share" ${this.busy ? 'disabled' : ''}>${c.remoteId ? 'Online aktualisieren' : 'Online teilen'}</button>`}
           ${c.remoteId ? '<button class="btn" data-act="copy-link">Link zur Strecke kopieren</button>' : ''}
           <p class="ed-note">${esc(this.status)}</p>
         </div>
@@ -1228,8 +1407,17 @@ export class Editor {
         this.share();
         return;
       case 'copy-link':
-        if (this.c.remoteId)
-          navigator.clipboard.writeText(`${location.origin}${location.pathname}?course=${this.c.remoteId}`).then(() => this.hooks.toast('Link kopiert'));
+        if (this.c.remoteId) this.copyLink(`course=${this.c.remoteId}`);
+        return;
+      case 'together':
+        this.startTogether();
+        return;
+      case 'together-link':
+        this.copyTogetherLink();
+        return;
+      case 'together-end':
+        this.leaveTogether();
+        this.render();
         return;
     }
   }

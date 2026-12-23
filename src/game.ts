@@ -19,6 +19,7 @@ import { SURFACES, type Surface } from './course/surfaces';
 import { longRoute, type Route } from './course/route';
 import { NameTags } from './nametags';
 import { itemModel, itemThumb } from './item-thumbs';
+import { Preload, type Ready } from './preload';
 import { SlowMo } from './slowmo';
 import { GhostMotion } from './online/motion';
 import { colorTexture, ownerRing, spinBall, TubeRide } from './gadgets';
@@ -30,6 +31,7 @@ import { spaceOf } from './reverb';
 import { wallSound } from './wall-sounds';
 import { music } from './music';
 import { groundSpray, type SprayKind, wallSpray } from './spray';
+import { Post } from './gfx/post';
 import { teeSign, type TeeLabel } from './scenery/teesign';
 import { keyOf } from './keys';
 import { AimArrow, Club, LandingRing, LastAim } from './aiming';
@@ -203,6 +205,8 @@ function freeGeometry(o: THREE.Object3D) {
 
 export class Game {
   renderer: THREE.WebGLRenderer;
+  private post: Post;
+  private plants = 1;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(60, 1, 0.05, 500);
   world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
@@ -237,6 +241,19 @@ export class Game {
   private scenery: { key: string; def: HoleDef; built: Scenery } | null = null;
   private hemi = new THREE.HemisphereLight();
   private terrain: THREE.Object3D | null = null;
+  /** Das nächste Loch, schon im Voraus gebaut */
+  private next = new Preload({
+    build: (def, look) => {
+      const now = this.look.theme.id;
+      setDesign(look.theme.id);
+      const built = buildHole(def, this.surfaceMats);
+      setDesign(now);
+      return built;
+    },
+    done: ({ built, scenery }) => {
+      for (const g of [built.group, scenery.group]) void this.renderer.compileAsync(g, this.camera, this.scene).catch(() => {});
+    },
+  });
   private hidden = new HiddenBall(this.scene);
   private fx = new Effects();
   /** gespiegelte Steuerung für so viele Schläge */
@@ -412,6 +429,8 @@ export class Game {
   private drag: 'none' | 'look' | 'charge' | 'edit' = 'none';
   private dragPointer = -1;
   paused = false;
+  /** Stoßen Bälle zusammen? (Einstellung der Lobby) */
+  bumps = true;
   /** Empfindlichkeit aus den Einstellungen (1 = normal) */
   lookSpeed = 1;
   aimSpeed = 1;
@@ -432,6 +451,7 @@ export class Game {
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.post = new Post(this.renderer);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
@@ -1028,7 +1048,7 @@ export class Game {
   loadHole(def: HoleDef, label?: TeeLabel) {
     // altes Loch stehen lassen, bis das neue fertig ist, dann weich überblenden
     if (this.hole && !this.edit) {
-      this.renderer.render(this.scene, this.camera);
+      this.draw();
       this.fade.hold(this.renderer.domElement);
     }
     this.hidden.clear();
@@ -1057,7 +1077,8 @@ export class Game {
     });
     this.holeGroup.clear();
 
-    const built = buildHole(def, this.surfaceMats);
+    const ready = this.edit ? null : this.next.take(def, this.look);
+    const built = ready?.built ?? buildHole(def, this.surfaceMats);
     for (const b of built.bodies) this.world.addBody(b);
     this.holeBodies = built.bodies;
     this.baseSurfaces = built.surfaceOf;
@@ -1070,7 +1091,7 @@ export class Game {
     else this.indexItems();
     this.realCup = built.realCup;
     this.holeGroup.add(built.group);
-    this.showScenery(def, built);
+    this.showScenery(def, built, ready);
     this.showSign(def, label);
     this.holeAnims = [];
     this.fades = [];
@@ -1191,7 +1212,12 @@ export class Game {
     return this.look.theme.id;
   }
 
-  private showScenery(def: HoleDef, built: BuiltHole) {
+  /** Dieses Loch kommt als Nächstes: schon bauen, während noch gespielt wird (nach loadHole) */
+  preload(def: HoleDef, look: SceneryPick) {
+    this.next.start(def, look);
+  }
+
+  private showScenery(def: HoleDef, built: BuiltHole, ready: Ready | null) {
     const look = this.edit ? this.editLook : this.look;
     const key = `${look.theme.id}|${look.seed}|${!!look.light}`;
     // Bau-Phase und Runde danach nutzen dieselbe Landschaft: nicht neu bauen
@@ -1199,8 +1225,10 @@ export class Game {
     if (!old || old.key !== key) this.applyLook(look);
     if (!old || old.key !== key || old.def !== def) {
       old?.built.dispose();
-      this.scenery = { key, def, built: buildScenery(def, built, look) };
-    }
+      this.scenery = { key, def, built: ready?.scenery ?? buildScenery(def, built, look) };
+      this.scenery.built.enter();
+      this.scenery.built.setDensity(this.plants);
+    } else ready?.scenery.dispose();
     this.holeGroup.add(this.scenery!.built.group);
     this.terrain = this.scenery!.built.terrain;
   }
@@ -1208,6 +1236,7 @@ export class Game {
   private applyLook(look: SceneryPick) {
     const t = look.theme;
     this.backdrop.set(look);
+    this.post.setTheme(t.id);
     (this.scene.background as THREE.Color).setHex(t.sky.horizon);
     const fog = this.scene.fog as THREE.Fog;
     fog.color.setHex(t.sky.horizon);
@@ -1316,6 +1345,7 @@ export class Game {
    * einmal getrennt haben (gemeinsamer Start), und ohne Physik-Körper, damit nichts auseinander drückt.
    */
   private collideGhosts() {
+    if (!this.bumps) return;
     const me = this.ball.position;
     const v = this.ball.velocity;
     const now = performance.now();
@@ -1385,7 +1415,7 @@ export class Game {
 
   /** Von einem Mitspieler getroffen: Rückstoß übernehmen */
   receiveHit(dv: [number, number, number]) {
-    if (!this.hole || this.sunk || this.buildPhase) return;
+    if (!this.bumps || !this.hole || this.sunk || this.buildPhase) return;
     const v = this.ball.velocity;
     v.x += dv[0];
     v.y += Math.max(0, dv[1]);
@@ -1463,6 +1493,22 @@ export class Game {
     if (this.moving && !this.sunk && this.held === 'banana' && this.bananaReady) return 'banana';
     if (this.moving && !this.sunk && this.held === 'brake' && this.brakeReady) return 'brake';
     return this.canShoot() ? 'aim' : null;
+  }
+
+  /** Bild zeichnen, samt Leuchten, Schatten in Ecken und Farbstimmung */
+  private draw() {
+    this.post.focus = this.podium ? this.camera.position.distanceTo(this.podium.group.position) + 2 : 0;
+    this.post.render(this.scene, this.camera, (this.scene.fog as THREE.Fog).far);
+  }
+
+  setEffects(on: boolean) {
+    this.post.setEnabled(on);
+  }
+
+  /** Pflanzendichte, 1 = normal */
+  setPlants(k: number) {
+    this.plants = k;
+    this.scenery?.built.setDensity(k);
   }
 
   setShadows(on: boolean) {
@@ -1896,7 +1942,7 @@ export class Game {
       this.camera.position.set(c.x + Math.sin(this.menuAngle) * 15, 8, c.z + Math.cos(this.menuAngle) * 15);
       this.camera.lookAt(c.x, 0, c.z);
       this.updateBackdrop(now());
-      this.renderer.render(this.scene, this.camera);
+      this.draw();
       return;
     }
 
@@ -1909,7 +1955,7 @@ export class Game {
       const el = this.renderer.domElement;
       this.tags.update(this.podium.tags, this.camera, el.clientWidth, el.clientHeight, Infinity);
       this.updateBackdrop(t);
-      this.renderer.render(this.scene, this.camera);
+      this.draw();
       return;
     }
 
@@ -1921,7 +1967,7 @@ export class Game {
       updateMovers(this.movers, t);
       this.updateCamera(dt);
       this.updateBackdrop(now());
-      this.renderer.render(this.scene, this.camera);
+      this.draw();
       return;
     }
 
@@ -1998,7 +2044,8 @@ export class Game {
     for (const f of this.fades) f(this.replay?.mesh.position ?? this.ballMesh.position, this.camera.position, dt);
     this.updateTags();
     this.updateBackdrop(t);
-    this.renderer.render(this.scene, this.camera);
+    this.draw();
+    if ((!this.moving || this.sunk) && this.drag === 'none') this.next.work();
   }
 
   /** Noch nicht gerechnete Zeit, immer kleiner als ein Takt */

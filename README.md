@@ -26,6 +26,8 @@ Gegenstände (rein zufällig): Mauer, Bumper, Drehmühle, Schanze, Booster, Tram
 
 Im Multiplayer spielen alle jedes Loch gleichzeitig, weiter geht es erst, wenn alle fertig sind. Pro Loch gibt es 2 Minuten, danach zählen 10 Schläge. Wer fertig ist, schaut den anderen zu (Q/E wechselt den Spieler).
 
+**Stechen:** Liegen am Ende mehrere gleichauf vorn, spielen nur sie noch ein Loch (höchstens drei), die anderen schauen zu. Es zählt nicht zur Gesamtzahl (`src/online/playoff.ts`). Der Host kann in der Lobby Rempeln ausschalten und die Leitung mit dem Kronen-Knopf abgeben.
+
 Fällt der Ball von der Bahn, kommt er zurück an die letzte Stelle (+1 Strafschlag). Nach 10 Schlägen ist das Loch vorbei.
 
 ## Kampagnen
@@ -83,7 +85,11 @@ Unter **Strecken** sucht man nach Name, Landschaft und Anzahl der Bahnen.
 
 Strecken werden automatisch im Browser gespeichert. **Online teilen** lädt sie in Supabase hoch (Tabelle `courses`, Migration in `supabase/migrations/`). Danach erscheint sie bei allen unter „Von anderen geteilt“, lässt sich per Link (`?course=<id>`) weitergeben und unter „Lobby erstellen“ → „Eigene Strecke“ mit Freunden spielen. Ändern oder löschen kann die Online-Kopie nur der Browser, der sie hochgeladen hat (geheimer Schlüssel im localStorage).
 
-Code: `src/editor/` (`format.ts` Datenformat und Umwandlung in normale Bahnen, `editor.ts` Editor, `courses.ts` Streckenliste, `store.ts` Speichern lokal und online).
+**Gemeinsam bauen** öffnet die eigene Strecke für bis zu drei Freunde, der Link (`?build=<code>`) führt sie direkt in den Editor. Alle sehen die Zeiger der anderen, Rückgängig nimmt nur eigene Änderungen zurück. Gespeichert wird beim Besitzer, sein Browser hat den gültigen Stand und führt gleichzeitige Änderungen zusammen (`cobuild.ts`, `merge.ts`).
+
+Geteilte Strecken ohne Party-Modus haben eine Bestenliste unter Freunden (**Rekorde**, Tabelle `course_scores`, Migration `20261223200000_course_scores.sql`). Ein Ergebnis gilt für die Bahn, wie sie gerade gebaut ist: Wird sie umgebaut, beginnt sie von vorn.
+
+Code: `src/editor/` (`format.ts` Datenformat und Umwandlung in normale Bahnen, `editor.ts` Editor, `courses.ts` Streckenliste, `store.ts` Speichern lokal und online, `records.ts` Bestenliste).
 
 ## Lokal starten
 
@@ -104,7 +110,7 @@ Wer die Verbindung verliert oder neu lädt, bekommt den Stand der Runde von eine
 
 ## Backups
 
-Jede Nacht um 3:17 Uhr UTC sichert die Datenbank Accounts, Spielstände, Freundschaften, Strecken und Runden (Migration `20261222230000_backups.sql`, geplant mit `pg_cron`). Aufbewahrt werden 14 Tage lang alle Stände, danach 8 Wochen lang die vom Montag. Die Sicherungen enthalten auch Passwort-Hashes. Sie liegen im Schema `private` derselben Datenbank, sind also über die API nicht erreichbar und gehören nie in dieses öffentliche Repo. Geht das ganze Supabase-Projekt verloren, sind sie mit weg.
+Jede Nacht um 3:17 Uhr UTC sichert die Datenbank Accounts, Spielstände, Freundschaften, Strecken samt Ergebnissen und Runden (Migration `20261222230000_backups.sql`, geplant mit `pg_cron`). Aufbewahrt werden 14 Tage lang alle Stände, danach 8 Wochen lang die vom Montag. Die Sicherungen enthalten auch Passwort-Hashes. Sie liegen im Schema `private` derselben Datenbank, sind also über die API nicht erreichbar und gehören nie in dieses öffentliche Repo. Geht das ganze Supabase-Projekt verloren, sind sie mit weg.
 
 Bedienung im SQL-Editor von Supabase:
 
@@ -155,6 +161,7 @@ Vor jeder Wiederherstellung wird der aktuelle Stand gesichert, gelöscht wird da
 - `src/aiming.ts` – Zielpfeil, sichtbarer Schläger, Landepunkt; `src/marks.ts` – Rollspuren, Schmutz am Ball und nasse Spur; `src/camera.ts` – Kamera weicht Hindernissen aus, Blick von oben.
 - `src/clubs.ts` – Schläger zum Aussuchen (neuer Schläger = Eintrag in `CLUBS`); `src/rim.ts` – Kreisen am Lochrand; `src/shake.ts` – Kamera wackelt bei Explosionen.
 - `src/nametags.ts` – Namen über den Bällen; `src/progress.ts` – Fortschrittsleiste (Weg zum Loch aus `course/route.ts`); `src/slowmo.ts` – wann und wie die Zeitlupe am Loch läuft.
+- `src/preload.ts` – baut das nächste Loch schon während des Spielens in kleinen Stücken.
 - `src/net.ts` – Räume über Supabase Realtime, öffentliche Lobby-Liste, Runden speichern.
 - `src/online/` – Wiederverbinden, Zuschauen, Verbindungsanzeige, Übungsgrün, Freunde online, Hinweis auf neue Version.
 - `src/main.ts` – Menüs, Lobby, Ablauf, Timer, Punkte.

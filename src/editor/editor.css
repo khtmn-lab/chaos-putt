@@ -60,3 +60,6 @@ body.editing #shade { opacity: 0; }
 @media (max-width: 620px) { .ed-panel { width: auto; right: 12px; top: auto; max-height: 55vh; } .ed-help { display: none; } }
 
 .ed-frame { position: fixed; z-index: 5; pointer-events: none; border: 2px solid var(--accent-2); border-radius: 4px; background: rgba(227, 196, 126, 0.16); }
+.ed-person { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 9px; background: rgba(0, 0, 0, 0.22); font-weight: 800; font-size: 0.88rem; text-align: left; }
+.ed-person i { flex: none; width: 12px; height: 12px; border-radius: 50%; }
+.ed-person span { margin-left: auto; color: var(--muted); }

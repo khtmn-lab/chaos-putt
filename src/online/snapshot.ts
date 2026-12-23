@@ -19,6 +19,8 @@ export interface Snapshot {
   balls: Record<string, { p: [number, number, number]; strokes: number }>;
   /** Überraschungskisten: wie oft schon neu erschienen, und Sekunden bis zum nächsten Mal (0 = steht da) */
   boxes: [number, number][];
+  /** Stechen: wer in welchem Extra-Loch spielt */
+  playoff?: string[][];
 }
 
 export interface HelloMsg {

@@ -19,6 +19,7 @@ import { holeKey } from './fear-hole';
 import { Editor } from './editor/editor';
 import { CourseBrowser, fillCourseSelect } from './editor/courses';
 import { courseToDef, type CustomCourse } from './editor/format';
+import { hasCourseRecords, saveCourseBest } from './editor/records';
 import { countPlay, ensureCourse, loadLocal, publish, registerLocal, saveLocal } from './editor/store';
 import { CLASSIC } from './course/classic';
 import { normalId } from './course/campaign';
@@ -37,6 +38,7 @@ import { coursePreview } from './previews';
 import { ProgressBar } from './progress';
 import { keyOf } from './keys';
 import { Settings } from './settings';
+import { forceFestival } from './scenery/festival';
 import { Tips } from './tips';
 import { Feed, Standings } from './party';
 import { TrapScore } from './traps';
@@ -68,12 +70,14 @@ import { FriendsOnline } from './online/friends';
 import { notify } from './online/notice';
 import { Practice } from './online/practice';
 import { Roster } from './online/roster';
+import { Playoff } from './online/playoff';
 import { myId, rememberKick, savedAt, savedRoom, saveRoom, wasKicked, type SavedRoom } from './online/session';
 import { RoomSync, type Snapshot } from './online/snapshot';
 import { BUILD, watchVersion } from './online/version';
 import { limitHoles, limitText, LobbyForm } from './online/lobby-form';
 import {
   getDirectory,
+  hostFirst,
   onlineAvailable,
   randomRoomCode,
   Room,
@@ -114,7 +118,11 @@ const scores = new Map<string, number[]>();
 /** Fallen-Punkte: abgezogene Schläge für Gegenstände, die andere erwischt haben */
 const traps = new TrapScore();
 /** Schläge insgesamt, abzüglich Fallen-Punkte */
-const totalOf = (id: string) => (scores.get(id) ?? []).reduce((a, b) => a + (b ?? 0), 0) - traps.bonus(id);
+const totalOf = (id: string) => playoff.regular(scores.get(id) ?? []).reduce((a, b) => a + (b ?? 0), 0) - traps.bonus(id);
+/** Stechen bei Gleichstand, siehe src/online/playoff.ts */
+const playoff = new Playoff();
+/** Für die Reihenfolge am Ende: Gesamtzahl, bei Gleichstand entscheidet das Stechen */
+const rankOf = (id: string) => totalOf(id) + playoff.penalty(id, scores);
 /** Aktueller Modus/Kurs */
 let course: CourseDef = getCourse(DEFAULT_COURSE);
 let COURSE = course.holes;
@@ -129,6 +137,7 @@ function setCourse(id: string | undefined, override?: CourseDef, rounds?: number
     COURSE[COURSE.length - 1] = { ...course.holes[0], final: true };
   } else COURSE = course.holes;
   if (room) COURSE = limitHoles(COURSE, roundMeta);
+  playoff.reset(COURSE.length);
 }
 /** Rundenzahl eines Party-Kurses: gewählt, wo man wählen darf */
 const roundsOf = (c: CourseDef, chosen?: number) => (c.party?.choose && chosen) || (c.party?.rounds ?? 0);
@@ -171,6 +180,8 @@ let spectating: string | null = null;
 const ballsBy = new Map<string, { p: [number, number, number]; strokes: number }>();
 /** Läuft eine Runde, bei der ich nicht mitspiele? */
 const isWatching = () => inGame && !participants.includes(myId);
+/** Spielt dieser Spieler im laufenden Loch mit? Im Stechen nur, wer gleichauf vorn liegt */
+const isPlaying = (id: string) => participants.includes(id) && playoff.plays(id, holeIndex);
 
 // ---------- Verbindung ----------
 const links = new Links();
@@ -246,7 +257,7 @@ const game = new Game($('stage'), myColor, {
   },
   // nur wenn jemand zuschaut oder schon fertig ist
   onAim: (yaw, power) => {
-    if (inGame && room && players.some((p) => p.id !== myId && (!participants.includes(p.id) || scores.get(p.id)?.[holeIndex] != null))) room.sendAim({ id: myId, hole: holeIndex, yaw, power });
+    if (inGame && room && players.some((p) => p.id !== myId && (!isPlaying(p.id) || scores.get(p.id)?.[holeIndex] != null))) room.sendAim({ id: myId, hole: holeIndex, yaw, power });
   },
   onBallMove: (p) => (practice.active ? practice.moved(p) : room?.sendBall({ id: myId, hole: holeIndex, p, strokes: myStrokes })),
   onSunk: (n, inCup) => (practice.active ? practice.holed() : holeDone(n, inCup ? 'cup' : 'max')),
@@ -272,7 +283,7 @@ const game = new Game($('stage'), myColor, {
   onFun: (text) => toast(text, true),
   onStat: addStat,
   onTrap: (item) => {
-    if (!inGame || item.owner === myId || !participants.includes(item.owner)) return;
+    if (!inGame || playoff.isExtra(holeIndex) || item.owner === myId || !participants.includes(item.owner)) return;
     room?.sendTrap({ id: myId, caught: traps.add(myId, item.owner), hit: { owner: item.owner, type: item.type } });
     const owner = players.find((p) => p.id === item.owner);
     if (owner) {
@@ -323,12 +334,14 @@ let testing: { course: CustomCourse; hole: number } | null = null;
 
 const editor = new Editor(game, $('editor'), {
   exit: () => {
+    stopTest();
     showMenuScene();
     show('courses');
     courseBrowser.show();
   },
   test: (c, hole) => testCourse(c, hole),
   toast: (msg) => toast(msg, true),
+  me: () => ({ id: myId, name: myName(), color: myColor }),
 });
 
 const lobbyForm = new LobbyForm();
@@ -341,6 +354,11 @@ const courseBrowser = new CourseBrowser($('courses'), {
     lobbyForm.create(`${myName()}s Lobby`);
     selectMode('mode', 'mode-custom', id, true);
   },
+  records: (id) => {
+    show('records');
+    setBack('records', 'courses');
+    recordsPage.showShared(id).catch((e) => toast((e as Error).message, true));
+  },
   author: () => myName(),
   toast: (msg) => toast(msg, true),
 });
@@ -349,6 +367,14 @@ function openEditor(c: CustomCourse, hole = 0) {
   leaveRoom();
   show('editor');
   editor.open(c, hole);
+}
+
+/** Über einen Link bei jemandem mitbauen */
+function joinBuild(code: string) {
+  if (!requireName(() => joinBuild(code))) return;
+  show('home');
+  toast('Verbinde …', true);
+  editor.join(code, (c) => openEditor(c));
 }
 
 /** Bahn aus dem Editor allein ausprobieren */
@@ -360,15 +386,20 @@ function testCourse(c: CustomCourse, hole: number) {
   toast('Esc: zurück zum Editor', true);
 }
 
-function backToEditor() {
+function stopTest() {
   if (!testing) return;
-  const { course: c, hole } = testing;
   testing = null;
   endReplay();
   inGame = false;
   phase = 'play';
   game.startBuild(null);
   setSpectate(null);
+}
+
+function backToEditor() {
+  if (!testing) return;
+  const { course: c, hole } = testing;
+  stopTest();
   show('editor');
   editor.open(c, hole);
 }
@@ -426,7 +457,7 @@ const openSkins = () => new Set(SKINS.map((s) => s.id).filter(isUnlocked));
 /** Medaillen dieser Runde und neu freigeschaltete Ball-Designs am Rundenende */
 function renderRewards(strokes: number[]) {
   const box = $('rewards');
-  const complete = COURSE.every((_, i) => strokes[i] != null);
+  const complete = playoff.regular(COURSE).every((_, i) => strokes[i] != null);
   box.hidden = !isCampaignId(course.id) || !complete;
   if (box.hidden) return;
   const medal = medalFor(course, strokes.reduce((a, b) => a + b, 0));
@@ -482,7 +513,10 @@ function playCampaign(id: string, run: number[]) {
 /** Ein einzelnes Loch wird geübt: seine Nummer im Kurs */
 let drill: { hole: number } | null = null;
 /** Kurs und Nummer, aus denen ein Loch der Runde stammt */
-const sourceOf = (i = holeIndex): HoleSource => course.sources?.[i] ?? { course: course.id, hole: testing?.hole ?? drill?.hole ?? i, theme: course.theme };
+const sourceOf = (i = holeIndex): HoleSource => {
+  const hole = playoff.source(i, gameSeed);
+  return course.sources?.[hole] ?? { course: course.id, hole: testing?.hole ?? drill?.hole ?? hole, theme: course.theme };
+};
 /** Nur beim Üben und bei der Testfahrt aus dem Editor darf man von vorn anfangen */
 const canRestart = () => inGame && (!!drill || !!testing);
 
@@ -544,6 +578,8 @@ function show(screen: Screen) {
   document.body.classList.toggle('playing', screen === 'hud');
   document.body.classList.toggle('editing', screen === 'editor');
   if (screen !== 'editor' && editor.isOpen) editor.close();
+  // Bei der Testfahrt (hud) bauen die anderen weiter
+  if (screen !== 'editor' && screen !== 'hud') editor.leaveTogether();
   music.play(screen === 'hud' ? 'game' : 'menu');
   ambience.setActive(screen === 'hud');
   if (screen === 'browse') watchDirectory();
@@ -844,6 +880,7 @@ function segmented(id: string): () => string {
 }
 const getVisibility = segmented('visibility');
 const getMaxPlayers = segmented('max-players');
+const getBumps = segmented('bumps');
 
 // Modus-Auswahl (Lobby erstellen und Solo) aus der Kursliste aufbauen, dazu "Eigene Strecke" mit Auswahlliste
 const previewImage = (id: string) => {
@@ -937,6 +974,7 @@ $('create-confirm').onclick = async () => {
     isPublic: getVisibility() === 'public',
     maxPlayers: Number(getMaxPlayers()),
     ...lobbyForm.limits,
+    noBump: getBumps() === 'off' || undefined,
     rounds: getCourse(mode).party?.choose ? getRounds() : undefined,
   };
   if (lobbyForm.editing) {
@@ -999,7 +1037,8 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
       sync.stop();
       void startGame(ids, seed);
     },
-    onHole: (i, list) => {
+    onHole: (i, list, tied) => {
+      if (inGame && tied && i === COURSE.length && i > holeIndex) addPlayoff(tied);
       if (!inGame || i >= COURSE.length || (phase === 'play' && i <= holeIndex)) return;
       if (list) items = list;
       beginHole(i);
@@ -1126,8 +1165,10 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
 
 /** list = wer laut Server da ist; wer mitten in der Runde wegbricht, bleibt noch kurz dabei */
 function updatePlayers(list: PlayerInfo[]) {
-  const next = roster.update(list, (id) => inGame && id !== myId && participants.includes(id));
+  const wasHost = players[0]?.id === myId;
+  const next = hostFirst(roster.update(list, (id) => inGame && id !== myId && participants.includes(id)), room?.meta?.host);
   for (const g of players) if (!next.some((p) => p.id === g.id)) game.removeGhost(g.id);
+  if (!wasHost && players.length && room?.isHost && room.meta?.host === myId) toast('Du bist jetzt Host', true);
   players = next;
   onRoomChanged();
 }
@@ -1176,6 +1217,9 @@ function publishListing() {
   }
 }
 
+/** Zeichen für „Leitung abgeben“ */
+const CROWN = '<svg viewBox="0 0 20 16" aria-hidden="true"><path d="M2 13h16l1-10-5 4-4-6-4 6-5-4z"/></svg>';
+
 function renderLobby() {
   if (!room) return;
   const meta = room.meta;
@@ -1198,7 +1242,7 @@ function renderLobby() {
     slots.push(
       `<li class="${p.id === myId ? 'me' : ''}"><span class="dot" style="background:${dotBg(p.color)}"></span><span class="name">${escapeHtml(p.name)}${titleName(p.title) ? `<small>${titleName(p.title)}</small>` : ''}</span>${p.rank === undefined ? '' : rankBadge(p.rank)}${signalIcon(linkOf(p.id))}${p.build && p.build < newest ? '<span class="tag old">Alte Version</span>' : ''}${
         i === 0 ? '<span class="tag">Host</span>' : p.ready ? '<span class="ready">Bereit</span>' : ''
-      }${room.isHost && p.id !== myId ? `<button class="kick${kickAsk === p.id ? ' sure' : ''}" data-kick="${escapeHtml(p.id)}" aria-label="${escapeHtml(p.name)} entfernen">${kickAsk === p.id ? 'Entfernen?' : '×'}</button>` : ''}</li>`,
+      }${room.isHost && p.id !== myId ? `<button class="make-host" data-host="${escapeHtml(p.id)}" title="Zum Host machen" aria-label="${escapeHtml(p.name)} zum Host machen">${CROWN}</button><button class="kick${kickAsk === p.id ? ' sure' : ''}" data-kick="${escapeHtml(p.id)}" aria-label="${escapeHtml(p.name)} entfernen">${kickAsk === p.id ? 'Entfernen?' : '×'}</button>` : ''}</li>`,
     );
   }
   $('lobby-players').innerHTML = slots.join('');
@@ -1235,6 +1279,14 @@ function renderLobby() {
   const limits = limitText(meta);
   if (limits) $('course-summary').append(document.createElement('br'), limits);
 }
+
+// Leitung der Lobby mit einem Klick abgeben
+$('lobby-players').addEventListener('click', (e) => {
+  const id = (e.target as HTMLElement).closest<HTMLElement>('[data-host]')?.dataset.host;
+  if (!room?.isHost || !room.meta || !id || !room.players.some((p) => p.id === id)) return;
+  void room.claimMeta({ ...room.meta, host: id });
+  updatePlayers(room.players);
+});
 
 /** Spieler, bei dem der Host schon einmal auf × gedrückt hat */
 let kickAsk: string | null = null;
@@ -1276,6 +1328,7 @@ $('practice').onclick = () => {
   for (const id of ['spectate', 'wait-info', 'replay', 'progress']) $(id).hidden = true;
   $('hole-info').textContent = 'Übungsgrün';
   setSpectate(null);
+  game.bumps = !room.meta?.noBump;
   practice.start(room.code);
   renderLobby();
 };
@@ -1409,6 +1462,7 @@ async function startGame(ids: string[], seed = newSeed(), override?: CourseDef, 
   if (!override && !from && mode && mode.startsWith('custom:') && (!room || room.isHost)) countPlay(mode);
   gameReady = false;
   setCourse(mode, override, room ? roundMeta?.rounds : soloRounds);
+  game.bumps = !room || !roundMeta?.noBump;
   clearRecords();
   if (room) playedWith(activePlayers().map((p) => p.account));
   inGame = true;
@@ -1471,6 +1525,7 @@ function snapshot(): Snapshot | null {
     caught: traps.all(),
     balls,
     boxes: game.boxes,
+    playoff: playoff.extra.length ? playoff.extra : undefined,
   };
 }
 
@@ -1481,6 +1536,7 @@ async function restore(s: Snapshot) {
   if (s.phase === 'end') {
     // Runde ging ohne mich zu Ende
     if (same) {
+      takePlayoff(s);
       takeScores(s, scores.get(myId) ?? []);
       finish();
     }
@@ -1501,6 +1557,7 @@ function takeScores(s: Snapshot, mine: (number | null)[]) {
 }
 
 function enterRound(s: Snapshot, mine: (number | null)[]) {
+  takePlayoff(s);
   if (s.hole >= COURSE.length) return;
   // Bin ich schon an derselben Stelle, bleiben Ball und Kamera, wie sie sind
   const here = phase === s.phase && gameReady && (phase === 'build' ? buildRound : holeIndex) === s.hole;
@@ -1584,14 +1641,14 @@ function myRecord(): number[] {
 function fillMissing(hole: number) {
   if (!isMulti()) return;
   for (const id of participants) {
-    if (scores.get(id)?.[hole] != null) continue;
+    if (scores.get(id)?.[hole] != null || !playoff.plays(id, hole)) continue;
     if (id === myId) {
       myDone = true;
       gaveUp.add(hole);
       room?.sendScore({ id, hole, strokes: COURSE[hole]?.maxStrokes ?? MAX_STROKES });
     }
     setScore(id, hole, COURSE[hole]?.maxStrokes ?? MAX_STROKES);
-    if (id === myId && isCampaignId(course.id)) saveCampaignHole(course.id, hole, myRecord(), !room);
+    if (id === myId && isCampaignId(course.id) && !playoff.isExtra(hole)) saveCampaignHole(course.id, hole, myRecord(), !room);
   }
 }
 
@@ -1604,6 +1661,16 @@ function advance(next: number) {
     room?.nextHole(next);
     beginHole(next);
   }
+}
+
+/** Stechen: ein Loch anhängen, das nur diese Spieler spielen */
+function addPlayoff(ids: string[]) {
+  playoff.extra.push(ids);
+  COURSE = [...COURSE, COURSE[course.party ? playoff.base - 1 : playoff.source(COURSE.length, gameSeed)]];
+}
+
+function takePlayoff(s: Snapshot) {
+  for (const ids of (s.playoff ?? []).slice(playoff.extra.length)) if (COURSE.length < 18) addPlayoff(ids);
 }
 
 /** Landschaft für ein Loch oder eine Runde: fest (Kampagne, eigene Strecke) oder gemischt */
@@ -1714,7 +1781,7 @@ let attempt = 0;
 /** Aufschrift für das Schild am Abschlag */
 const teeLabel = (i: number) => {
   const from = sourceOf(i);
-  return { n: isBonusId(course.id) ? 10 : (drill?.hole ?? i) + 1, name: COURSE[i].name, par: COURSE[i].par, best: testing ? [] : bestOf(from.course, from.hole) };
+  return { n: isBonusId(course.id) ? 10 : (drill?.hole ?? playoff.source(i, gameSeed)) + 1, name: COURSE[i].name, par: COURSE[i].par, best: testing ? [] : bestOf(from.course, from.hole) };
 };
 
 /** Bestwerte des laufenden Lochs: stehen oben, bis der erste Schlag fällt */
@@ -1722,9 +1789,9 @@ let holeBest = '';
 function showHoleInfo() {
   if (!inGame || phase !== 'play') return;
   const h = COURSE[holeIndex];
-  const best = myStrokes || isWatching() ? '' : holeBest;
-  $('hole-info').textContent = `${isBonusId(course.id) ? 'Geheimes Loch' : drill ? `Loch ${drill.hole + 1}` : `${course.party ? 'Runde' : 'Loch'} ${holeIndex + 1}/${COURSE.length}`} · Par ${h.par}${best}`;
-  const medals = isCampaignId(course.id) && !drill && !isWatching();
+  const best = myStrokes || !isPlaying(myId) ? '' : holeBest;
+  $('hole-info').textContent = `${isBonusId(course.id) ? 'Geheimes Loch' : drill ? `Loch ${drill.hole + 1}` : playoff.isExtra(holeIndex) ? 'Stechen' : `${course.party ? 'Runde' : 'Loch'} ${holeIndex + 1}/${COURSE.length}`} · Par ${h.par}${best}`;
+  const medals = isCampaignId(course.id) && !drill && !isWatching() && !playoff.isExtra(holeIndex);
   renderChance($('medal-chance'), medals ? medalChance(course, myRecord(), myDone ? null : myStrokes) : null);
 }
 
@@ -1746,7 +1813,8 @@ function beginHole(i: number) {
   document.body.classList.remove('building');
   $('build').hidden = true;
   holeIndex = i;
-  myDone = isWatching();
+  const playing = isPlaying(myId);
+  myDone = !playing;
   skipPause = null;
   myStrokes = 0;
   advancing = false;
@@ -1764,7 +1832,7 @@ function beginHole(i: number) {
     const now = attempt;
     void loadRecords(from.course).then(() => attempt === now && inGame && phase === 'play' && game.relabel(showBest(i)));
   }
-  if (isCampaignId(from.course) && from.theme && !foundBalls(from.course).includes(from.hole)) {
+  if (isCampaignId(from.course) && from.theme && !playoff.isExtra(i) && !foundBalls(from.course).includes(from.hole)) {
     game.hideBall(campaignScenery(from.theme, from.hole).seed, () => {
       saveFound(from.course, from.hole);
       sfx.play('pickup');
@@ -1774,13 +1842,15 @@ function beginHole(i: number) {
       if (localSave().found === ALL_BALLS) announce('Neuer Schweif', 'Goldspur');
     }, BALL_PLACES[from.course.replace('campaign:', '')]?.[from.hole]);
   }
-  if (isMulti()) game.lineUp(activePlayers().filter((p) => p.id !== myId));
+  if (isMulti()) game.lineUp(activePlayers().filter((p) => p.id !== myId && isPlaying(p.id)));
   game.setItems(items);
   game.setPowerups(gameSeed + i * 7919);
   gameReady = true;
-  if (isWatching()) game.forceFinish();
+  if (!drill && !testing && COURSE[i + 1]) game.preload(COURSE[i + 1], sceneryFor(i + 1));
+  if (!playing) game.forceFinish();
   $('stroke-info').textContent = strokesText(0);
-  $('stroke-info').hidden = isWatching();
+  $('stroke-info').hidden = !playing;
+  if (playoff.isExtra(i)) toast('Stechen!');
   $('timer').hidden = !isMulti() || participants.length < 2;
   $('wait-info').hidden = true;
   renderBoard();
@@ -1794,13 +1864,16 @@ function holeDone(strokes: number, how: 'cup' | 'max' | 'time' = 'cup') {
   if (how !== 'cup') gaveUp.add(holeIndex);
   setScore(myId, holeIndex, strokes);
   const from = sourceOf();
-  const ranked = !testing && isRanked(from.course);
-  if (isCampaignId(from.course)) {
+  // Ein Stechen zählt nur für den Sieg
+  const extra = playoff.isExtra(holeIndex);
+  const ranked = !testing && !extra && isRanked(from.course);
+  if (!extra && isCampaignId(from.course)) {
     if (drill || course.mix) savePracticeHole(from.course, from.hole, myRecord()[holeIndex]);
     else saveCampaignHole(from.course, from.hole, myRecord(), !room);
   } else if (ranked) saveBest(from.course, from.hole, myRecord()[holeIndex]);
+  else if (!testing && hasCourseRecords(course)) saveCourseBest(course, holeIndex, myRecord()[holeIndex]);
   if (!testing) lifetime.hole(strokes, par, how === 'cup', game.themeId, holeMax(), ranked ? holeKey(from.course, from.hole) : undefined);
-  const isRecord = how === 'cup' && ranked && beatsRecord(from.course, from.hole, strokes);
+  const isRecord = how === 'cup' && !testing && beatsRecord(from.course, from.hole, strokes);
   showHoleInfo();
   room?.sendScore({ id: myId, hole: holeIndex, strokes });
   const best = game.getBestShot();
@@ -1840,7 +1913,7 @@ function holeDone(strokes: number, how: 'cup' | 'max' | 'time' = 'cup') {
 
 /** Wer hat das aktuelle Loch noch nicht beendet? */
 function stillPlaying() {
-  return activePlayers().filter((p) => p.id !== myId && scores.get(p.id)?.[holeIndex] == null);
+  return activePlayers().filter((p) => p.id !== myId && isPlaying(p.id) && scores.get(p.id)?.[holeIndex] == null);
 }
 
 function updateWaiting() {
@@ -1848,7 +1921,7 @@ function updateWaiting() {
   const left = stillPlaying();
   const info = $('wait-info');
   info.hidden = left.length === 0;
-  info.textContent = isWatching() ? 'Du schaust zu' : left.length === 1 ? `Warte auf ${left[0].name} …` : `Warte auf ${left.length} Spieler …`;
+  info.textContent = !isPlaying(myId) ? 'Du schaust zu' : left.length === 1 ? `Warte auf ${left[0].name} …` : `Warte auf ${left.length} Spieler …`;
   if (spectating && !left.some((p) => p.id === spectating)) setSpectate(left[0]?.id ?? null);
   else if (!spectating && left.length) setSpectate(left[0].id);
 }
@@ -1882,7 +1955,7 @@ setInterval(() => {
     return;
   }
   if (leads() && !advancing) {
-    const allDone = activePlayers().every((p) => scores.get(p.id)?.[holeIndex] != null);
+    const allDone = activePlayers().every((p) => !isPlaying(p.id) || scores.get(p.id)?.[holeIndex] != null);
     // Sicherheitsnetz, falls jemand hängt: kurz nach Ablauf der Zeit trotzdem weiter
     if (allDone || elapsed > holeTime() + 8) {
       advancing = true;
@@ -1892,8 +1965,15 @@ setInterval(() => {
         if (holeIndex + 1 < COURSE.length) {
           advance(holeIndex + 1);
         } else {
-          room.finish();
           fillMissing(holeIndex);
+          const tied = playoff.next(activePlayers().map((p) => p.id), totalOf, scores);
+          if (tied) {
+            addPlayoff(tied);
+            room.nextHole(hole + 1, course.party ? items : undefined, tied);
+            beginHole(hole + 1);
+            return;
+          }
+          room.finish();
           finish();
         }
       };
@@ -1950,7 +2030,7 @@ setInterval(() => {
     return;
   }
   progress.update(
-    activePlayers().map((p) => {
+    activePlayers().filter((p) => isPlaying(p.id)).map((p) => {
       const mine = p.id === myId;
       const done = mine ? myDone : scores.get(p.id)?.[holeIndex] != null;
       return { id: p.id, name: p.name, color: p.color, me: mine, left: done ? 0 : game.distanceLeft(mine ? undefined : p.id) };
@@ -2024,13 +2104,14 @@ function finish() {
   setSpectate(null);
   if (room) updatePlayers(room.players);
   publishListing();
-  const mine = scores.get(myId) ?? [];
+  const mine = playoff.regular(scores.get(myId) ?? []);
   if (room && played) saveRound(room.code, myName(), mine, traps.bonus(myId));
-  const totals = participants.map(totalOf);
+  const totals = participants.map(rankOf);
   const rivals = participants.filter((id) => id !== myId).map(totalOf);
-  if (played) lifetime.round({ strokes: mine, pars: COURSE.map((h) => h.par), players: participants.length, won: totalOf(myId) <= Math.min(...totals), party: !!course.party, lead: Math.min(...rivals) - totalOf(myId) });
+  // Vorsprung ohne Stechen: bei Gleichstand 0
+  if (played) lifetime.round({ strokes: mine, pars: COURSE.map((h) => h.par), players: participants.length, won: rankOf(myId) <= Math.min(...totals), party: !!course.party, lead: Math.min(...rivals) - totalOf(myId) });
   show('end');
-  startCeremony(game, activePlayers(), totalOf);
+  startCeremony(game, activePlayers(), rankOf);
   renderBoard();
   renderRewards(mine);
   rankView.end(played);
@@ -2112,13 +2193,13 @@ $('stage').addEventListener('pointerdown', (e) => {
 function renderAwards() {
   const ids = participants.length ? participants : [myId];
   const list = ids.map((id) => players.find((p) => p.id === id) ?? (id === myId ? me() : null)).filter((p): p is PlayerInfo => !!p);
-  const awards = computeAwards(list, scores, statsBy, COURSE);
+  const awards = computeAwards(list, new Map([...scores].map(([id, s]) => [id, playoff.regular(s)])), statsBy, playoff.regular(COURSE));
   // Sieger zuerst: wenigste Schläge insgesamt (nur mit mehreren Spielern)
   const cards: { title: string; detail: string; winners: PlayerInfo[]; champion?: boolean }[] = [];
   if (list.length > 1) {
-    const totals = list.map((p) => ({ p, t: totalOf(p.id) }));
+    const totals = list.map((p) => ({ p, t: rankOf(p.id) }));
     const min = Math.min(...totals.map((x) => x.t));
-    cards.push({ title: 'Turniersieger', detail: strokesText(min), winners: totals.filter((x) => x.t === min).map((x) => x.p), champion: true });
+    cards.push({ title: 'Turniersieger', detail: strokesText(min) + (playoff.extra.length ? ' · Stechen' : ''), winners: totals.filter((x) => x.t === min).map((x) => x.p), champion: true });
   }
   cards.push(...awards);
   $('awards-wrap').hidden = cards.length === 0;
@@ -2175,18 +2256,18 @@ function scoreCell(strokes: number, par: number) {
 function renderBoard() {
   // Spalte nur zeigen, wenn es Fallen-Punkte gibt
   const anyTrap = players.some((p) => traps.bonus(p.id) > 0);
-  const head = `<tr><th></th>${COURSE.map((_, i) => `<th>${i + 1}</th>`).join('')}${anyTrap ? '<th>Fallen</th>' : ''}<th>Gesamt</th></tr>`;
-  const par = `<tr class="par"><td>Par</td>${COURSE.map((h) => `<td>${h.par}</td>`).join('')}${anyTrap ? '<td></td>' : ''}<td>${COURSE.reduce((a, h) => a + h.par, 0)}</td></tr>`;
+  const head = `<tr><th></th>${COURSE.map((_, i) => (playoff.isExtra(i) ? '<th title="Stechen">S</th>' : `<th>${i + 1}</th>`)).join('')}${anyTrap ? '<th>Fallen</th>' : ''}<th>Gesamt</th></tr>`;
+  const par = `<tr class="par"><td>Par</td>${COURSE.map((h) => `<td>${h.par}</td>`).join('')}${anyTrap ? '<td></td>' : ''}<td>${playoff.regular(COURSE).reduce((a, h) => a + h.par, 0)}</td></tr>`;
   const rows = (participants.length ? players.filter((p) => participants.includes(p.id)) : players)
     .map((p) => {
       const s = scores.get(p.id) ?? [];
-      return { p, s, total: totalOf(p.id), trap: traps.bonus(p.id), done: s.filter((x) => x != null).length };
+      return { p, s, total: totalOf(p.id), rank: rankOf(p.id), trap: traps.bonus(p.id), done: playoff.regular(s).filter((x) => x != null).length };
     })
-    .sort((a, b) => b.done - a.done || a.total - b.total)
+    .sort((a, b) => b.done - a.done || a.rank - b.rank)
     .map(
       ({ p, s, total, trap }) =>
         `<tr${p.id === myId ? ' class="me"' : ''}><td><span class="dot" style="background:${dotBg(p.color)}"></span>${escapeHtml(p.name)}</td>${COURSE.map(
-          (h, i) => `<td>${s[i] != null ? scoreCell(s[i], h.par) : i === holeIndex && inGame ? '·' : ''}</td>`,
+          (h, i) => `<td>${s[i] != null ? scoreCell(s[i], h.par) : i === holeIndex && inGame && isPlaying(p.id) ? '·' : ''}</td>`,
         ).join('')}${anyTrap ? `<td>${trap ? `−${trap}` : ''}</td>` : ''}<td><b>${total}</b></td></tr>`,
     )
     .join('');
@@ -2303,8 +2384,13 @@ if (isRoomCode(linkCode) && onlineAvailable) {
 
 // Link auf eine geteilte Strecke (?course=<id>)
 const linkCourse = params.get('course');
+// Einladung zum gemeinsamen Bauen (?build=<code>)
+const linkBuild = params.get('build');
 if (!isRoomCode(linkCode) || !onlineAvailable) {
-  if (linkCourse && /^[0-9a-f-]{36}$/i.test(linkCourse)) {
+  if (linkBuild && /^[a-z0-9]{12}$/.test(linkBuild) && onlineAvailable) {
+    backButton.setUrl(location.pathname);
+    joinBuild(linkBuild);
+  } else if (linkCourse && /^[0-9a-f-]{36}$/i.test(linkCourse)) {
     show('courses');
     courseBrowser.show(linkCourse);
     backButton.setUrl(location.pathname);
@@ -2318,6 +2404,7 @@ if (params.has('debug')) Object.assign(window, { cp: {
       pickScenery,
       campaignScenery,
       BALL_PLACES,
+      festival: forceFestival,
       courseIds: [...Object.keys(COURSES).filter((id) => !COURSES[id].mix), ...CAMPAIGNS.map((c) => c.id)],
       getCourse,
       music,

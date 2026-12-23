@@ -1,6 +1,7 @@
 // Spielstand zwischen Browser und Account abgleichen. Das Spiel liest und schreibt immer nur localStorage,
 // dadurch läuft ohne Account und ohne Verbindung alles genauso.
 import { supabase } from '../net';
+import { COURSE_BEST } from '../editor/records';
 import { mergeStats, STATS_KEY } from '../stats-data';
 
 /** Woher der lokale Stand kommt: ohne Account gespielt, noch nicht hochgeladen, oder schon abgeglichen */
@@ -49,7 +50,7 @@ const KEYS: Record<string, Merge> = {
   'cp-owns': (l, r, state) => (state === 'guest' ? [...new Set([...(Array.isArray(r) ? r : []), ...(Array.isArray(l) ? l : [])])].slice(0, 6) : state === 'dirty' ? (l ?? r) : (r ?? l)),
 };
 /** Einstellungen, die auf jedem Gerät gleich sind. Neue Einstellung = Eintrag hier und `reload` in settings.ts */
-export const SETTINGS = ['cp-volume', 'cp-music', 'cp-ambience', 'cp-look', 'cp-aim', 'cp-ui-size', 'cp-shadows', 'cp-resolution', 'cp-shake', 'cp-tips', 'cp-keys'];
+export const SETTINGS = ['cp-volume', 'cp-music', 'cp-ambience', 'cp-look', 'cp-aim', 'cp-ui-size', 'cp-shadows', 'cp-resolution', 'cp-shake', 'cp-plants', 'cp-effects', 'cp-tips', 'cp-keys'];
 /** Einfache Texte: hier gilt der zuletzt gewählte Wert */
 const PREFS = ['cp-skin', 'cp-color', 'cp-own', 'cp-trail', 'cp-cup', 'cp-club', 'cp-tone', 'cp-title', 'cp-tag', ...SETTINGS];
 
@@ -163,7 +164,7 @@ async function run(): Promise<boolean> {
 }
 
 function clearLocal() {
-  for (const key of [...Object.keys(KEYS), OWNER, DIRTY]) localStorage.removeItem(key);
+  for (const key of [...Object.keys(KEYS), COURSE_BEST, OWNER, DIRTY]) localStorage.removeItem(key);
 }
 
 export function startSync(id: string): Promise<boolean> {
