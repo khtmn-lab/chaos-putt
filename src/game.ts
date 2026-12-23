@@ -29,12 +29,14 @@ import { playFriendSunk, playSunk } from './cup-sounds';
 import { spaceOf } from './reverb';
 import { wallSound } from './wall-sounds';
 import { music } from './music';
-import { groundSpray, type SprayKind } from './spray';
+import { groundSpray, type SprayKind, wallSpray } from './spray';
 import { Post } from './gfx/post';
 import { teeSign, type TeeLabel } from './scenery/teesign';
 import { keyOf } from './keys';
-import { AimArrow, Club, LandingRing } from './aiming';
-import { BallDirt, RollMarks } from './marks';
+import { AimArrow, Club, LandingRing, LastAim } from './aiming';
+import { BallDirt, RollMarks, WetTrail } from './marks';
+import { RimRide, tryRim } from './rim';
+import { Shake } from './shake';
 import { freePath, liftAboveGround, overview } from './camera';
 import { Podium, type PodiumPlayer } from './podium';
 import { emitTrail, playCupEffect, trailSpeed, type BallStyle } from './ball-effects';
@@ -62,6 +64,12 @@ const SHADOW_HALF = 14;
 const SHADOW_SIZE = 2048;
 const SUN_DIR = new THREE.Vector3(6, 12, 4);
 export const MAX_STROKES = 10;
+/** Nach dem Einlochen fährt die Kamera so lange einmal um die Fahne (Sekunden) */
+export const CUP_LAP = 4;
+/** Eine Fahrt durchs Rohr dauert mindestens so lange, damit man aus Sicht des Balls etwas sieht (Sekunden) */
+const TUBE_VIEW = 1.3;
+/** So nah an der Sichtlinie verdeckt ein anderer Ball die Sicht (Meter) */
+const IN_THE_WAY = 0.24;
 
 /** Strecken-Editor: Linksklicks und Mausbewegungen gehen an den Editor */
 export interface EditHooks {
@@ -157,6 +165,8 @@ interface Ghost {
   motion: GhostMotion;
   /** Letzte Meldung, wohin der Mitspieler zielt */
   aim: { yaw: number; power: number; at: number } | null;
+  /** 0 = normal, 1 = durchsichtig, weil er beim Zielen im Weg ist */
+  fade: number;
 }
 
 /** Aufgestellter Gegenstand mit allem, was für ihn gebaut wurde */
@@ -210,6 +220,8 @@ export class Game {
   private anims: ((t: number) => void)[] = [];
   /** Animationen der Bahn selbst (Fahne) */
   private holeAnims: ((t: number) => void)[] = [];
+  /** Fahnenstange wackeln lassen */
+  private shakeFlag: ((x: number, z: number, strength: number) => void) | null = null;
   /** Bauwerke, die durchsichtig werden, wenn sie den Ball verdecken */
   private fades: ((ball: THREE.Vector3, camera: THREE.Vector3, dt: number) => void)[] = [];
   /** Prüft je Tunnel der Bahn, ob der Ball darin ist (Hall) */
@@ -340,6 +352,16 @@ export class Game {
   private landing = new LandingRing();
   private marks = new RollMarks();
   private dirt = new BallDirt(BALL_R);
+  private lastAim = new LastAim();
+  private wet = new WetTrail();
+  /** Ball kreist gerade am Lochrand; höchstens einmal pro Schlag */
+  private rim: RimRide | null = null;
+  private rimUsed = false;
+  readonly shake = new Shake();
+  /** Zeit seit dem Einlochen, für die Runde um die Fahne */
+  private lap = 0;
+  /** Taste G: 0 = normal, 1 = Kamera dicht über dem Boden */
+  private low = 0;
   private sentAim = { yaw: 0, power: 0, at: 0 };
   /** Kraft des letzten Schlags (0..1) */
   lastPower = 0;
@@ -487,7 +509,7 @@ export class Game {
     this.scene.add(this.ballMesh);
 
     this.ballMesh.add(this.dirt.mesh);
-    this.scene.add(this.aimArrow.mesh, this.club.group, this.ghostArrow.mesh, this.ghostClub.group, this.landing.mesh, this.marks.mesh);
+    this.scene.add(this.aimArrow.mesh, this.club.group, this.ghostArrow.mesh, this.ghostClub.group, this.landing.mesh, this.marks.mesh, this.lastAim.mesh, this.wet.marks.mesh);
     // Farbige Punkte für die Ansicht von oben, dort sind die Bälle selbst zu klein
     this.dots = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 16, sizeAttenuation: false, vertexColors: true, map: dotTexture(), transparent: true, depthTest: false, fog: false }));
     this.dots.frustumCulled = false;
@@ -1021,6 +1043,8 @@ export class Game {
     // Neue Landschaft = neues Design: aufgestellte Gegenstände darin neu bauen (unten, sobald die Strecke steht)
     const rebuild = setDesign((this.edit ? this.editLook : this.look).theme.id) ? [...this.placed.values()].map((p) => p.item) : [];
     if (rebuild.length) this.clearItems();
+    // beim Üben desselben Lochs bleibt der letzte Schlag sichtbar
+    if (this.hole !== def) this.lastAim.clear();
     this.hole = def;
     for (const b of this.holeBodies) this.world.removeBody(b);
     this.holeBodies = [];
@@ -1053,6 +1077,7 @@ export class Game {
     this.inTunnel = [];
     built.group.traverse((o) => {
       if (typeof o.userData.fade === 'function') this.fades.push(o.userData.fade);
+      if (typeof o.userData.shake === 'function') this.shakeFlag = o.userData.shake;
       if (typeof o.userData.inside === 'function') this.inTunnel.push(o.userData.inside);
       if (typeof o.userData.update === 'function') this.holeAnims.push(o.userData.update);
     });
@@ -1085,7 +1110,12 @@ export class Game {
     this.marks.clear();
     this.dirt.clear();
     this.groundNormal.set(0, 1, 0);
+    this.wet.clear();
+    this.lastAim.hide();
+    this.shake.reset();
     this.peek = 0;
+    this.low = 0;
+    this.lap = 0;
     this.camFree = 1;
     this.setTopView(false);
     this.ghostArrow.hide();
@@ -1119,7 +1149,13 @@ export class Game {
     if (!this.edit) this.updateCamera(1);
   }
 
+  /** Aufschrift am Abschlag erneuern, z.B. wenn die Rekorde geladen sind */
+  relabel(label: TeeLabel) {
+    if (this.hole) this.showSign(this.hole, label);
+  }
+
   private showSign(def: HoleDef, label?: TeeLabel) {
+    this.sign?.group.removeFromParent();
     this.sign?.dispose();
     this.sign = null;
     const at = this.scenery?.built.sign;
@@ -1213,6 +1249,7 @@ export class Game {
     this.trap = null;
     this.moving = false;
     this.tube = null;
+    this.rim = null;
     this.spinTime = 0;
     this.dirt.clear();
     // nichts vom letzten Flug mitnehmen (Ölspur, Raketenrauch, Zonen)
@@ -1233,7 +1270,7 @@ export class Game {
       const mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 20, 14), ballMaterial(color, skin, 0.9));
       mesh.castShadow = true;
       this.scene.add(mesh);
-      g = { mesh, target: new THREE.Vector3(), vel: new THREE.Vector3(), hitAt: 0, armed: false, waiting: false, look: `${color}|${skin}`, color, name: '', aim: null, motion: new GhostMotion() };
+      g = { mesh, target: new THREE.Vector3(), vel: new THREE.Vector3(), hitAt: 0, armed: false, waiting: false, look: `${color}|${skin}`, color, name: '', aim: null, motion: new GhostMotion(), fade: 0 };
       this.ghosts.set(id, g);
     } else if (pos && g.look !== `${color}|${skin}`) {
       g.look = `${color}|${skin}`;
@@ -1318,6 +1355,24 @@ export class Game {
     }
   }
 
+  /** Beim Zielen werden Bälle durchsichtig, die zwischen Kamera und Ball oder in Schussrichtung liegen */
+  private fadeGhosts(dt: number) {
+    const aiming = this.canShoot() && !this.spectateId && !this.build && !this.edit;
+    const ball = this.ballMesh.position;
+    const ahead = new THREE.Vector3(ball.x - Math.sin(this.aimYaw) * 2.5, ball.y, ball.z - Math.cos(this.aimYaw) * 2.5);
+    const views = [new THREE.Line3(this.camera.position, ball), new THREE.Line3(ball, ahead)];
+    const near = new THREE.Vector3();
+    for (const g of this.ghosts.values()) {
+      if (!g.mesh.visible) continue;
+      const p = g.mesh.position;
+      const blocks = aiming && views.some((l) => l.closestPointToPoint(p, true, near).distanceTo(p) < IN_THE_WAY);
+      g.fade += ((blocks ? 1 : 0) - g.fade) * Math.min(1, dt * 9);
+      const mat = g.mesh.material as THREE.Material;
+      mat.opacity = 0.9 - 0.72 * g.fade;
+      mat.depthWrite = g.fade < 0.3;
+    }
+  }
+
   /** Schweife der Mitspieler */
   private ghostTrails(dt: number) {
     this.ghostTrailAt += dt;
@@ -1374,7 +1429,7 @@ export class Game {
   /** Namen über den Bällen der Mitspieler */
   private updateTags() {
     if (this.build || this.replay) return this.tags.hide();
-    const targets = [...this.ghosts].filter(([, g]) => g.mesh.visible && g.name).map(([id, g]) => ({ id, name: g.name, color: g.color, pos: g.mesh.position }));
+    const targets = [...this.ghosts].filter(([, g]) => g.mesh.visible && g.name && g.fade < 0.5).map(([id, g]) => ({ id, name: g.name, color: g.color, pos: g.mesh.position }));
     const el = this.renderer.domElement;
     this.tags.update(targets, this.camera, el.clientWidth, el.clientHeight, (this.scene.fog as THREE.Fog).far);
   }
@@ -1586,6 +1641,8 @@ export class Game {
 
   private shoot(power: number) {
     this.lastPower = power;
+    if (!sfx.silent) this.lastAim.set(this.aimYaw, power);
+    this.rimUsed = false;
     this.club.hit();
     this.ev.onAim?.(this.aimYaw, -1);
     // Leichter Ball: schon wenig Kraft bringt ihn gut ins Rollen
@@ -1816,7 +1873,13 @@ export class Game {
   /** Explosion an einer Stelle zeigen (z.B. Mine eines Mitspielers, Bombe) */
   explodeAt(pos: Vec3, scale = 1) {
     this.fx.explode(new THREE.Vector3(...pos), scale);
+    this.rattle(new THREE.Vector3(...pos), scale);
     sfx.play('boom', scale);
+  }
+
+  /** Kamera wackelt, je näher die Explosion, desto mehr */
+  private rattle(at: THREE.Vector3, strength: number) {
+    if (!sfx.silent) this.shake.add(strength, this.camera.position.distanceTo(at));
   }
 
   // ---------- Spielschleife ----------
@@ -1895,7 +1958,8 @@ export class Game {
       for (const g of this.ghosts.values()) g.mesh.visible = false;
       this.updateReplay(dt);
     } else if (this.hole && !this.sunk && !this.buildPhase) {
-      this.simulate(dt * slow, t);
+      // im Rohr läuft der eigene Ball langsamer, damit die Fahrt nicht nur aufblitzt
+      this.simulate(dt * slow * (this.tube ? Math.min(1, this.tube.duration / TUBE_VIEW) : 1), t);
       if (!this.sunk) {
         this.checkSlowmo();
         // Zwischen den letzten beiden Takten anzeigen: ein Bild fällt fast nie genau auf einen
@@ -1912,6 +1976,8 @@ export class Game {
 
     for (const g of this.ghosts.values()) g.motion.apply(g.mesh.position, g.vel, now());
     if (!this.replay) this.ghostTrails(dt);
+    this.fadeGhosts(dt);
+    if (this.wet.update(dt * slow) && this.ballMesh.visible && !this.sunk) this.fx.spray.burst(this.ballMesh.position.clone(), 'drops', 0.06);
     // Nebelbank: dichter Nebel, Himmel verschwindet
     const fogOn = this.fogShots > 0 && !this.build && !this.sunk;
     if (fogOn !== this.fogApplied) {
@@ -1946,7 +2012,7 @@ export class Game {
     this.updateLanding();
     this.updateDots();
     this.updateCamera(dt);
-    this.hidden.update(t);
+    this.hidden.update(t, this.sunk || this.menuMode || this.paused || this.replay ? null : this.ballMesh.position);
     for (const f of this.fades) f(this.replay?.mesh.position ?? this.ballMesh.position, this.camera.position, dt);
     this.updateTags();
     this.updateBackdrop(t);
@@ -1999,6 +2065,7 @@ export class Game {
     this.prevPos.copy(this.ball.position);
     this.prevQuat.set(q.x, q.y, q.z, q.w);
     if (this.tube) return this.rideTube(this.tube);
+    if (this.rim) return this.rideRim(this.rim);
     const touching = new Set<CANNON.Body>();
     const start = this.ball.velocity.clone();
     // Eigene feste Teilschritte: cannon bricht sonst bei langsamen Rechnern Teilschritte ab
@@ -2035,6 +2102,7 @@ export class Game {
     this.ball.angularVelocity.set(vel.z / BALL_R, 0, -vel.x / BALL_R);
     if (done) {
       this.tube = null;
+      this.ballMesh.visible = !this.edit;
       // Boden kann hier höher liegen als am Eingang (Rampe, Halfpipe): nie darunter herauskommen
       this.raycaster.set(pos.clone().add(new THREE.Vector3(0, 0.7, 0)), new THREE.Vector3(0, -1, 0));
       const floor = this.raycaster.intersectObjects(this.placeable, false)[0];
@@ -2047,6 +2115,30 @@ export class Game {
     this.airTime = 0;
     this.recordShot(TICK);
     if (performance.now() - this.lastSend > 80) this.sendBall();
+  }
+
+  /** Ball kreist am Lochrand, danach fällt er oder springt heraus */
+  private rideRim(rim: RimRide) {
+    const s = rim.step(TICK);
+    this.ball.position.set(s.x, s.y, s.z);
+    this.ball.velocity.set(s.vx, 0, s.vz);
+    this.ball.angularVelocity.set(s.vz / BALL_R, 0, -s.vx / BALL_R);
+    const speed = Math.hypot(s.vx, s.vz);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(s.vz, 0, -s.vx).divideScalar(speed), (speed * TICK) / BALL_R).multiply(this.prevQuat);
+    this.ball.quaternion.set(q.x, q.y, q.z, q.w);
+    this.airTime = 0;
+    this.recordShot(TICK);
+    if (performance.now() - this.lastSend > 80) this.sendBall();
+    if (!s.end) return;
+    this.rim = null;
+    if (s.end === 'drop') this.sinkBall();
+    else {
+      // auf den Rand gehoben und weggerollt, mit dem Tempo, das nach der Runde übrig ist
+      const d = Math.hypot(s.x - this.cup.x, s.z - this.cup.z);
+      const k = (CUP_R + 0.02) / d;
+      this.ball.position.set(this.cup.x + (s.x - this.cup.x) * k, this.cup.y + BALL_R + 0.005, this.cup.z + (s.z - this.cup.z) * k);
+      this.ball.velocity.set(s.vx * 0.75, 0.35, s.vz * 0.75);
+    }
   }
 
   // ---------- Panzer ----------
@@ -2068,6 +2160,7 @@ export class Game {
         this.slowTime = 0;
         this.cancelCharge();
         this.fx.explode(ball, 0.35);
+        this.rattle(ball, 0.6);
         sfx.play('boom', 0.45);
         this.ev.onFun?.('Volltreffer!');
         this.ev.onStat?.('tank');
@@ -2354,6 +2447,22 @@ export class Game {
     this.cat = null;
   }
 
+  /** Ball ist drin */
+  private sinkBall() {
+    this.sunk = true;
+    this.inCup = true;
+    this.lap = 0;
+    this.slowmo.sunk();
+    this.moving = false;
+    this.aimArrow.hide();
+    this.endShot(true);
+    this.ev.onSunk(this.strokes, true);
+    const par = this.hole?.par ?? this.strokes;
+    playSunk(this.styleOf(null).tone, this.strokes, par);
+    this.crowd.sunk(this.strokes, par);
+    playCupEffect(this.fx, this.styleOf(null).cup, new THREE.Vector3(this.cup.x, this.cup.y + 0.1, this.cup.z));
+  }
+
   private updateBall(dt: number) {
     const p = this.ball.position;
     const v = this.ball.velocity;
@@ -2371,11 +2480,12 @@ export class Game {
     // Ins Aus gefallen → zurück zur letzten Ruheposition (+1 Strafschlag)
     if (p.y < -1) {
       if (this.shot) this.shot.oob = true;
-      this.splashDown();
+      const wet = this.splashDown() === 'water';
       this.endShot(false);
       this.ev.onStat?.('oob');
       if (this.trap) this.ev.onTrap?.(this.trap);
       this.placeBall(this.lastRest.clone());
+      if (wet && !sfx.silent) this.wet.soak();
       if (this.angel) {
         this.angel = false;
         this.emitPowerups();
@@ -2398,19 +2508,14 @@ export class Game {
     const inCup = this.realCup
       ? dist < CUP_R && p.y < this.cup.y - BALL_R * 0.4
       : dist < CUP_R - BALL_R * 0.3 && Math.abs(p.y - (this.cup.y + BALL_R)) < 0.2 && horiz < 5;
-    if (inCup) {
-      this.sunk = true;
-      this.inCup = true;
-      this.slowmo.sunk();
-      this.moving = false;
-      this.aimArrow.hide();
-      this.endShot(true);
-      this.ev.onSunk(this.strokes, true);
-      const par = this.hole?.par ?? this.strokes;
-      playSunk(this.styleOf(null).tone, this.strokes, par);
-      this.crowd.sunk(this.strokes, par);
-      playCupEffect(this.fx, this.styleOf(null).cup, new THREE.Vector3(this.cup.x, this.cup.y + 0.1, this.cup.z));
-      return;
+    if (inCup) return this.sinkBall();
+    if (this.realCup && !this.rimUsed && this.shotFx !== 'magnet' && this.moving) {
+      this.rim = tryRim(this.cup, p, v, BALL_R);
+      if (this.rim) {
+        this.rimUsed = true;
+        sfx.play('rim');
+        return;
+      }
     }
     // Fahnenstange: schnelle oder fliegende Bälle prallen ab, langsame Putts fallen daneben ins Loch
     {
@@ -2422,7 +2527,9 @@ export class Game {
         if (vn < 0) {
           v.x -= 1.45 * vn * nx;
           v.z -= 1.45 * vn * nz;
+          this.rimUsed = true;
           sfx.play('pole', Math.min(1, -vn / 5));
+          if (!sfx.silent) this.shakeFlag?.(-nx, -nz, THREE.MathUtils.clamp(-vn / 4, 0.25, 1));
         }
         p.x = this.cup.x + nx * (POLE_R + BALL_R + 0.002);
         p.z = this.cup.z + nz * (POLE_R + BALL_R + 0.002);
@@ -2515,6 +2622,7 @@ export class Game {
           kick();
           this.rocketTimer = 2.2;
           this.fx.explode(z.center.clone(), 1);
+          this.rattle(z.center, 1);
           sfx.play('boom');
           if (!sfx.silent) setTimeout(() => sfx.play('rocket'), 120);
           this.ev.onFun?.('Ab in die Stratosphäre!');
@@ -2541,6 +2649,7 @@ export class Game {
         v.set(Math.cos(a) * 4.5, 5, Math.sin(a) * 4.5);
         kick();
         this.fx.explode(z.center.clone(), 0.6);
+        this.rattle(z.center, 0.7);
         sfx.play('boom', 0.7);
         this.ev.onFun?.('Falsche Kiste!');
         this.ev.onStat?.('mine');
@@ -2773,12 +2882,13 @@ export class Game {
   }
 
   /** Ball landet neben der Bahn: platscht in Teich, Meer oder Lava, sonst staubt der Boden */
-  private splashDown() {
+  private splashDown(): SprayKind | undefined {
     const p = this.ball.position;
     const liquid = this.scenery?.built.liquidAt(p.x, p.z);
     this.fx.spray.burst(new THREE.Vector3(p.x, liquid?.y ?? GROUND_Y + 0.05, p.z), liquid?.kind ?? groundSpray(this.look.theme.id), 1.4);
     if (liquid) sfx.play('splash');
     else sfx.play('thud', 0.6);
+    return liquid?.kind;
   }
 
   private sendBall() {
@@ -2797,11 +2907,16 @@ export class Game {
   }
 
   private updateArrow(p: CANNON.Vec3) {
-    if (!this.canShoot()) return this.aimArrow.hide();
+    if (!this.canShoot()) {
+      this.lastAim.hide();
+      return this.aimArrow.hide();
+    }
     const at = new THREE.Vector3(p.x, p.y, p.z);
     const yaw = this.aimYaw + this.aimWobble;
     const n = this.groundNormal;
     this.aimArrow.show(at, yaw, this.power, new THREE.Vector3(n.x, n.y, n.z));
+    this.lastAim.show(this.ballFoot(), new THREE.Vector3(n.x, n.y, n.z));
+    this.club.setStyle(this.styleOf(null).club);
     if (this.drag === 'charge') this.club.aim(at, yaw, this.power);
     this.sendAim(yaw);
   }
@@ -2826,6 +2941,7 @@ export class Game {
       return;
     }
     this.ghostArrow.show(g.mesh.position, a.yaw, a.power);
+    this.ghostClub.setStyle(this.styleOf(this.spectateId).club);
     if (a.power > 0) this.ghostClub.aim(g.mesh.position, a.yaw, a.power);
     else this.ghostClub.hide();
   }
@@ -2842,6 +2958,7 @@ export class Game {
     const n = new THREE.Vector3(this.groundNormal.x, this.groundNormal.y, this.groundNormal.z);
     this.marks.roll(id, new THREE.Vector3(p.x, p.y, p.z).addScaledVector(n, -BALL_R), n);
     if (id) this.dirt.roll(id, moved);
+    if (this.moving && !sfx.silent) this.wet.roll(moved, new THREE.Vector3(p.x, p.y, p.z).addScaledVector(n, -BALL_R), n, !!id);
   }
 
   /** Punkte in Spielerfarbe für die Ansicht von oben */
@@ -2896,6 +3013,11 @@ export class Game {
       if (this.shot) this.shot.walls++;
       this.ev.onStat?.('wall');
       const loud = Math.min(1, -vn / 6);
+      // harter Treffer: Späne, Eis oder Funken fliegen von der Bande weg
+      if (-vn > 2.6) {
+        const at = new THREE.Vector3(this.ball.position.x - n.x * BALL_R, this.ball.position.y, this.ball.position.z - n.z * BALL_R);
+        this.fx.spray.burst(at, movers || mill ? 'sparks' : wallSpray(this.look.theme.id), THREE.MathUtils.clamp((-vn - 1.6) / 6, 0.2, 1.1), { x: -n.x * 5, z: -n.z * 5 });
+      }
       if (movers || mill) sfx.play('clang', loud);
       else if (surf === SURFACES.bumper) sfx.play('bonk', loud);
       else sfx.play(wallSound(this.themeId), loud);
@@ -2957,25 +3079,38 @@ export class Game {
   private updateCamera(dt: number) {
     const ghost = this.spectateId ? this.ghosts.get(this.spectateId) : undefined;
     if (this.topView && !this.replay && !this.freecam && !this.build) return this.updateTopView(dt);
+    if (this.tube && !this.replay && !this.freecam && !ghost && !this.edit) return this.updateTubeView(dt);
     let target = this.replay ? this.replay.mesh.position : this.build || this.edit ? this.buildTarget : this.freecam ? this.freecam : ghost && ghost.mesh.visible ? ghost.mesh.position : this.ballMesh.position;
     const own = target === this.ballMesh.position;
     const eased = this.updatePeek(dt, own);
     if (eased) target = target.clone().lerp(this.cup, eased);
+    const low = this.updateLow(dt, own);
+    // eingelocht: eine ruhige Runde um die Fahne
+    const lap = own && this.inCup && !this.build && !this.edit;
+    if (lap) {
+      this.lap += dt;
+      target = this.cup;
+    }
+    const round = lap ? THREE.MathUtils.smootherstep(this.lap / CUP_LAP, 0, 1) : 0;
+    const yaw = this.yaw + round * Math.PI * 2;
+    const pitch = lap ? THREE.MathUtils.lerp(this.pitch, 0.42, Math.min(1, this.lap)) : this.pitch;
     // Zeitlupe: näher heran
     const zoom = own ? this.slowmo.amount : 0;
     let dist = this.camDist * (1 - 0.35 * zoom);
     // Fahne im Blick: feste Entfernung, unterwegs etwas höher
     if (eased) dist = THREE.MathUtils.lerp(dist, 3.6, eased) + Math.sin(eased * Math.PI) * Math.min(14, this.ballMesh.position.distanceTo(this.cup) * 0.25);
+    if (lap) dist = THREE.MathUtils.lerp(dist, 2.9, Math.min(1, this.lap));
     const fov = 60 - 14 * zoom;
     if (this.camera.fov !== fov) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
     const desired = new THREE.Vector3(
-      target.x + Math.sin(this.yaw) * dist * Math.cos(this.pitch),
-      target.y + dist * Math.sin(this.pitch) + 0.3,
-      target.z + Math.cos(this.yaw) * dist * Math.cos(this.pitch),
+      target.x + Math.sin(yaw) * dist * Math.cos(pitch),
+      target.y + dist * Math.sin(pitch) + 0.3,
+      target.z + Math.cos(yaw) * dist * Math.cos(pitch),
     );
+    if (low) desired.lerp(this.lowSpot(target), low);
     if (!this.build && !this.edit && !this.freecam) {
       // Weg versperrt: näher an den Ball. Schnell heran, langsam wieder zurück
       const eye = new THREE.Vector3(target.x, target.y + 0.2, target.z);
@@ -2984,10 +3119,11 @@ export class Game {
       if (this.camFree < 0.999) desired.lerpVectors(eye, desired, this.camFree);
       liftAboveGround(desired, (x, z) => this.scenery!.built.heightAt(x, z));
     }
-    this.camera.position.lerp(desired, Math.min(1, dt * (eased ? 14 : 8)));
-    this.camera.lookAt(target.x, target.y + 0.2, target.z);
+    this.camera.position.lerp(desired, Math.min(1, dt * (eased || low ? 14 : 8)));
+    this.camera.lookAt(target.x, target.y + 0.2 - 0.12 * low, target.z);
     // nach dem Bierfass schwankt die Kamera ein wenig
     if (this.mirror > 0) this.camera.rotateZ(Math.sin(performance.now() / 600) * 0.06);
+    this.shake.apply(this.camera, dt);
     // Sonne (und Schatten) wandern mit, damit auch lange Bahnen Schatten haben
     this.placeSun(target);
   }
@@ -2997,6 +3133,41 @@ export class Game {
     const on = own && this.keys.has('v') && this.drag !== 'charge' && !this.paused && !this.sunk && !this.buildPhase && !this.menuMode;
     this.peek = own ? THREE.MathUtils.clamp(this.peek + (on ? dt : -dt) / 0.6, 0, 1) : 0;
     return THREE.MathUtils.smoothstep(this.peek, 0, 1);
+  }
+
+  /** Taste G gehalten: Kamera geht hinter dem Ball in die Hocke, so sieht man das Gefälle */
+  private updateLow(dt: number, own: boolean): number {
+    const on = own && this.keys.has('g') && this.canShoot() && this.drag !== 'charge' && !this.paused;
+    this.low = own ? THREE.MathUtils.clamp(this.low + (on ? dt : -dt) / 0.4, 0, 1) : 0;
+    return THREE.MathUtils.smoothstep(this.low, 0, 1);
+  }
+
+  /** Platz dicht über der Bahn hinter dem Ball. Ist dahinter eine Bande, bleibt die Kamera davor */
+  private lowSpot(ball: THREE.Vector3): THREE.Vector3 {
+    const n = this.groundNormal;
+    const back = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    if (n.y > 0.3) back.y = -(back.x * n.x + back.z * n.z) / n.y;
+    const eye = ball.clone().setY(ball.y + 0.07);
+    const to = eye.clone().addScaledVector(back, 1.25);
+    const free = freePath(eye, to, this.holeBodies, [], 0.35);
+    return eye.lerp(to, free).setY(ball.y + back.y * 1.25 * free + 0.07);
+  }
+
+  /** Fahrt durchs Rohr aus der Sicht des Balls */
+  private updateTubeView(dt: number) {
+    const v = this.ball.velocity;
+    const ahead = new THREE.Vector3(v.x, v.y, v.z).normalize();
+    this.ballMesh.visible = false;
+    if (this.camera.fov !== 88) {
+      this.camera.fov = 88;
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.position.copy(this.ballMesh.position).addScaledVector(ahead, -0.05);
+    this.camera.lookAt(this.ballMesh.position.clone().addScaledVector(ahead, 1));
+    // beim Herauskommen schaut die Kamera schon in Fahrtrichtung
+    this.yaw = Math.atan2(-v.x, -v.z);
+    this.shake.apply(this.camera, dt);
+    this.placeSun(this.ballMesh.position);
   }
 
   /** Ganze Bahn von oben */

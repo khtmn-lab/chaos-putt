@@ -30,9 +30,11 @@ export type SoundName =
   | 'belt'
   | 'wobble'
   | 'sparkle'
+  | 'glimmer'
   | 'click'
   | 'roll'
   | 'pole'
+  | 'rim'
   | 'suspense'
   | 'screech'
   | 'tube'
@@ -226,6 +228,11 @@ const SOUNDS: Record<SoundName, Synth> = {
   pole: (c, o, t, s) => {
     [1250, 2900, 4400].forEach((f, i) => tone(c, o, t, 'sine', f, f * 0.99, 0.5 - i * 0.12, (0.2 - i * 0.05) * s));
   },
+  // Kreisen am Lochrand: hohles Rattern, das schneller wird
+  rim: (c, o, t, s) => {
+    for (let i = 0, at = 0; i < 9; i++, at += 0.075 - i * 0.004) tone(c, o, t + at, 'triangle', 330 + (i % 2) * 70, 240, 0.05, (0.34 - i * 0.02) * s);
+    noise(c, o, t, 0.55, 0.14 * s, 'bandpass', 700, 1100, 4);
+  },
   // Trampolin
   boing: (c, o, t, s) => {
     const osc = tone(c, o, t, 'sine', 180, 180, 0.5, 0.6 * s);
@@ -340,6 +347,8 @@ const SOUNDS: Record<SoundName, Synth> = {
   },
   // Überraschungskiste glitzert / Einsammeln
   sparkle: (c, o, t, s) => [1568, 2093, 2637, 3136].forEach((f, i) => tone(c, o, t + i * 0.04, 'sine', f, f * 1.01, 0.18, 0.12 * s)),
+  // Versteckter Golfball in der Nähe
+  glimmer: (c, o, t, s) => [2637, 3520].forEach((f, i) => tone(c, o, t + i * 0.07, 'sine', f, f, 0.28, 0.035 * s, 0.01)),
   // Menü-Knöpfe
   click: (c, o, t, s) => tone(c, o, t, 'triangle', 1200, 800, 0.04, 0.25 * s),
   roll: (c, o, t, s) => noise(c, o, t, 0.1, 0.05 * s, 'lowpass', 400),
