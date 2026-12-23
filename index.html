@@ -93,6 +93,7 @@
         <button class="action" data-go="trophies">Pokalzimmer</button>
         <button class="action" data-go="stats">Statistik</button>
         <button class="action" data-go="records">Bestenliste</button>
+        <button class="action" id="open-tech" data-go="tech" hidden>Technik</button>
       </nav>
     </section>
 
@@ -299,6 +300,17 @@
         <p id="delete-error" class="error" role="alert"></p>
         <button class="btn btn-danger btn-large">Account und Spielstand endgültig löschen</button>
       </form>
+    </section>
+
+    <!-- Technik, nur für den Betreiber -->
+    <section id="tech" class="screen sheet hidden">
+      <div class="sheet-head">
+        <button class="back" data-go="profile" aria-label="Zurück">&larr;</button>
+        <h2>Technik</h2>
+      </div>
+      <div id="tech-limits"></div>
+      <span class="field-label">Abstürze</span>
+      <div id="tech-crashes"></div>
     </section>
 
     <!-- Bestenliste -->

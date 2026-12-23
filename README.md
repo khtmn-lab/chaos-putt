@@ -131,6 +131,16 @@ Vor jeder Wiederherstellung wird der aktuelle Stand gesichert, gelöscht wird da
 - Neue Tabellen und Funktionen in Supabase sind gesperrt, bis die Migration sie mit `grant` freigibt. Hilfsfunktionen für Begrenzungen liegen im Schema `private`.
 - Accounts entstehen nur über die Edge Function `signup`, nicht über das Supabase-Dashboard. Passwort ändern und Account löschen laufen über `account`, beides nur mit dem aktuellen Passwort.
 
+## Technik
+
+Die Migration `20261223210000_watch.sql` sammelt Abstürze und den Verbrauch des kostenlosen Supabase-Tarifs. Gemeldet werden Fehlertext, Stelle im Code, Bahn und Browser, aber kein Name, Account oder Raumcode (`src/watch/`). Die Zahl der Nachrichten zählen die Browser selbst, sie ist also eine Schätzung.
+
+Zu sehen ist beides im Spiel unter **Profil → Technik**, aber nur für Accounts in `private.admins`. Sie bekommen auch einen Hinweis, sobald ein Limit zu 75 % voll ist oder ein neuer Absturz vorliegt. Eintragen im SQL-Editor von Supabase, Name in Kleinbuchstaben:
+
+```sql
+insert into private.admins select id from public.profiles where name_key = 'name';
+```
+
 ## Aufbau
 
 - `src/course/` – alles rund um Bahnen:
@@ -163,6 +173,7 @@ Vor jeder Wiederherstellung wird der aktuelle Stand gesichert, gelöscht wird da
 - `src/nametags.ts` – Namen über den Bällen; `src/progress.ts` – Fortschrittsleiste (Weg zum Loch aus `course/route.ts`); `src/slowmo.ts` – wann und wie die Zeitlupe am Loch läuft.
 - `src/preload.ts` – baut das nächste Loch schon während des Spielens in kleinen Stücken.
 - `src/net.ts` – Räume über Supabase Realtime, öffentliche Lobby-Liste, Runden speichern.
+- `src/watch/` – Abstürze melden, Nachrichten zählen, Seite „Technik“.
 - `src/online/` – Wiederverbinden, Zuschauen, Verbindungsanzeige, Übungsgrün, Freunde online, Hinweis auf neue Version.
 - `src/main.ts` – Menüs, Lobby, Ablauf, Timer, Punkte.
 
