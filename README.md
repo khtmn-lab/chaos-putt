@@ -12,6 +12,8 @@ Physik-Minigolf für dich und deine Freunde, direkt im Browser. Alle spielen gle
 | Schlagen | linke Maustaste halten: nach unten = Kraft, seitlich = Richtung; loslassen = Schlag | |
 | Schlag abbrechen | Rechtsklick beim Aufladen | Esc |
 | Menü (Verlassen) | Menü-Button oben | Esc |
+| Loch zeigen | | V halten |
+| Zuschauen von oben | Knopf „Von oben“ | T |
 | Zoom | Mausrad | |
 | Punkte-Tabelle | | Tab |
 
@@ -60,8 +62,12 @@ Registrieren läuft über die Edge Function `supabase/functions/signup` (ohne JW
 Auf der Startseite unter **Strecken** baut man eigene Strecken und spielt die Strecken anderer.
 
 - **Klick ins Leere** hängt einen Punkt an die Strecke, **Punkt ziehen** verschiebt ihn, **R/F** oder die Knöpfe ändern die Höhe, **Entf** löscht. Ist der Startpunkt ausgewählt, kommt der neue Punkt vor den Start.
-- **Klick auf die Strecke** wählt einen Abschnitt: flach oder Halfpipe, mit oder ohne Banden, Untergrund (Rasen, Eis, Sand, Kleber, Öl). „Punkt in der Mitte einfügen“ teilt den Abschnitt.
-- **Hindernisse**: Gegenstand wählen, mit Linksklick abstellen, Q/E dreht, Esc beendet. Aufgestellte Hindernisse anklicken zum Drehen oder Entfernen.
+- **Klick auf die Strecke** wählt einen Abschnitt: flach oder Halfpipe, mit oder ohne Banden, Untergrund (Rasen, Eis, Sand, Kleber, Öl), Lücke zum Drüberspringen oder Brücke auf Pfosten, unter der die Bahn durchführen kann (etwa 2 m Höhenunterschied). „Punkt einfügen“ teilt den Abschnitt.
+- **Stücke** hängen Kurven, Sprung, Halfpipe, Hügel oder Brücke fertig ans Ende (`pieces.ts`).
+- **Hindernisse**: Gegenstand wählen, mit Linksklick abstellen, Q/E dreht, Esc beendet. Aufgestellte Hindernisse anklicken zum Drehen, Entfernen oder für Tempo und Stärke (`TUNABLE` in `src/course/items.ts`).
+- **Deko**: Bäume, Laternen, Schilder und mehr neben die Bahn stellen (Auswahl in `src/scenery/deco.ts`), nur fürs Auge.
+- **Raster**: Punkte rasten auf 1 oder 2 m ein. **Landschaft**: fest gewählt oder zufällig.
+- **Prüfen** (neben Par): Ein Prüf-Ball spielt die Bahn mit der echten Physik, zeigt seinen Weg und schlägt das Par vor (`solver.ts`). Findet er keinen Weg, zeigt ein roter Ring, wo er hängen bleibt.
 - Start ist immer der erste Punkt, das Grün mit dem Loch hängt automatisch am letzten Punkt.
 - Bis zu 9 Bahnen pro Strecke, Par und Breite pro Bahn, optional Party-Modus (Bahn 1 mehrere Runden mit Gegenständen) und Überraschungskisten. Strg+Z macht rückgängig.
 - **Bahn testen** spielt die Bahn sofort allein, Esc führt zurück in den Editor.
@@ -130,6 +136,7 @@ Vor jeder Wiederherstellung wird der aktuelle Stand gesichert, gelöscht wird da
   - `backdrop.ts` – Himmel, Horizont, Wolken und Wetter (Schnee, Laub, Blütenblätter, Glühwürmchen)
 - `src/hud-effects.ts` – Symbole für aktive Power-Ups und Anti-Ups
 - `src/game.ts` – Ball, Physik-Schleife, Steuerung, Kamera, Zuschauen.
+- `src/aiming.ts` – Zielpfeil, sichtbarer Schläger, Landepunkt; `src/marks.ts` – Rollspuren und Schmutz am Ball; `src/camera.ts` – Kamera weicht Hindernissen aus, Blick von oben.
 - `src/nametags.ts` – Namen über den Bällen; `src/progress.ts` – Fortschrittsleiste (Weg zum Loch aus `course/route.ts`); `src/slowmo.ts` – wann und wie die Zeitlupe am Loch läuft.
 - `src/net.ts` – Räume über Supabase Realtime, öffentliche Lobby-Liste, Runden speichern.
 - `src/main.ts` – Menüs, Lobby, Ablauf, Timer, Punkte.

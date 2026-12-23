@@ -49,6 +49,9 @@ export interface PlayerInfo {
   joinedAt: number;
   /** Ball-Design, siehe src/skins.ts */
   skin?: string;
+  /** Schweif und Einloch-Effekt, siehe src/ball-effects.ts */
+  trail?: string;
+  cup?: string;
   /** Id des Accounts, fehlt bei Gästen */
   account?: string;
   /** Wann diese Angaben gesendet wurden */
@@ -78,6 +81,14 @@ export interface BallState {
   t?: number;
 }
 
+/** Zielen eines Spielers, damit Zuschauer mitfiebern können. power -1 = gerade geschlagen */
+export interface AimMsg {
+  id: string;
+  hole: number;
+  yaw: number;
+  power: number;
+}
+
 export interface ShotMsg {
   id: string;
   hole: number;
@@ -105,6 +116,7 @@ type Handlers = {
   onHit?: (target: string, dv: [number, number, number]) => void;
   onFinish: () => void;
   onBall: (s: BallState) => void;
+  onAim?: (a: AimMsg) => void;
   onScore: (s: ScoreMsg) => void;
   /** Bester Schlag eines Spielers im Loch (für die Wiederholung) */
   onShot?: (s: ShotMsg) => void;
@@ -182,6 +194,7 @@ export class Room {
       .on('broadcast', { event: 'hit' }, this.on(check.hitMsg, (m) => this.h.onHit?.(m.target, m.dv)))
       .on('broadcast', { event: 'finish' }, () => this.h.onFinish())
       .on('broadcast', { event: 'ball' }, this.on(check.ballMsg, (m) => this.isOther(m.id) && this.h.onBall(m)))
+      .on('broadcast', { event: 'aim' }, this.on(check.aimMsg, (m) => this.isOther(m.id) && this.h.onAim?.(m)))
       .on('broadcast', { event: 'score' }, this.on(check.scoreMsg, (m) => this.isOther(m.id) && this.h.onScore(m)))
       .on('broadcast', { event: 'shot' }, this.on(check.shotMsg, (m) => this.isOther(m.id) && this.h.onShot?.(m)))
       .on('broadcast', { event: 'replay' }, this.on(check.replayMsg, (m) => this.h.onReplay?.(m.hole, m.id)))
@@ -288,6 +301,10 @@ export class Room {
 
   sendBall(s: BallState) {
     this.send('ball', { ...s, t: Date.now() });
+  }
+
+  sendAim(a: AimMsg) {
+    this.send('aim', a);
   }
 
   sendScore(s: ScoreMsg) {

@@ -4,8 +4,8 @@ import { renderEffects, type ActiveEffect } from './hud-effects';
 import { sfx } from './sound';
 import { music } from './music';
 import './style.css';
-import { COURSES, DEFAULT_COURSE, getCourse, hasCourse, isCampaignId, isCustomId, type CourseDef } from './course';
-import { fillCampaignSelect, renderCampaigns, saveCampaignHole } from './campaign';
+import { CAMPAIGNS, COURSES, DEFAULT_COURSE, getCourse, hasCourse, isCampaignId, isCustomId, type CourseDef } from './course';
+import { fillCampaignSelect, openCampaign, renderCampaigns, saveCampaignHole } from './campaign';
 import { friendScores, getAccount, onAccount, playedWith } from './account/api';
 import { progressChanged, saveBest } from './account/sync';
 import { initAccount, isRanked, Records, records } from './account/ui';
@@ -20,10 +20,20 @@ import type { ItemType, PlacedItem } from './course/types';
 import { Game, MAX_STROKES, REPLAY_MAX, type ShotRecord, type StatKey } from './game';
 import { campaignScenery, pickScenery } from './scenery';
 import { computeAwards } from './awards';
+import { achievementCount } from './achievements';
+import { loadStats, StatsRecorder } from './stats';
+import { announce, StatsPage } from './stats-ui';
+import { endCeremony, startCeremony } from './ceremony';
+import { coursePreview } from './previews';
 import { ProgressBar } from './progress';
+import { keyOf } from './keys';
 import { Settings } from './settings';
 import { Tips } from './tips';
 import { TrapScore } from './traps';
+import { TRAILS } from './ball-effects';
+import { BallPage, storedOwn, storedStyle } from './ball-page';
+import { BallView } from './ball-view';
+import { isOwn } from './own-ball';
 import { DEFAULT_SKIN, getSkin, SKINS, skinPreview, type SkinId } from './skins';
 import { isUnlocked, medalFor, medalIcon, medalLimit, UNLOCKS, unlockHint } from './medals';
 import { Links, PULSE_EVERY, signalIcon, type Quality } from './online/links';
@@ -51,7 +61,7 @@ import {
 const COLORS = ['#ff4d6d', '#4dabff', '#ffd23f', '#5ee07a', '#c77dff', '#ff8c42', '#ffffff', '#3de0d0'];
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const SCREENS = ['home', 'play', 'campaign', 'ball', 'account', 'manage', 'records', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor'] as const;
+const SCREENS = ['home', 'play', 'campaign', 'ball', 'account', 'manage', 'records', 'stats', 'browse', 'create', 'solo', 'code', 'lobby', 'hud', 'end', 'courses', 'editor'] as const;
 let paused = false;
 type Screen = (typeof SCREENS)[number];
 
@@ -64,6 +74,7 @@ function storedSkin(): SkinId {
   return isUnlocked(id) ? id : DEFAULT_SKIN;
 }
 let mySkin = storedSkin();
+let myStyle = storedStyle();
 const nameInput = $<HTMLInputElement>('name');
 nameInput.value = localStorage.getItem('cp-name') ?? '';
 const tips = new Tips($('tip'));
@@ -158,8 +169,17 @@ const statsBy = new Map<string, Stats>();
 const holeShots = new Map<string, ShotRecord>();
 let replayDone: (() => void) | null = null;
 
+/** Dauerhafte Statistik; Testfahrten aus dem Editor zählen nicht */
+const lifetime = new StatsRecorder((list) => {
+  sfx.play('sparkle');
+  for (const a of list) announce('Erfolg', a.name);
+  const count = achievementCount(loadStats());
+  for (const t of TRAILS) if (t.needs > count - list.length && t.needs <= count) announce('Neuer Schweif', t.name);
+});
+
 function addStat(key: StatKey, amount = 1) {
   if (!inGame) return;
+  if (!testing && key !== 'longest' && key !== 'air') lifetime.add(key, amount);
   if (key === 'longest') myStats[key] = Math.max(myStats[key] ?? 0, amount);
   else myStats[key] = +((myStats[key] ?? 0) + amount).toFixed(2);
 }
@@ -177,10 +197,18 @@ const game = new Game($('stage'), myColor, {
     if (n > 0) tips.learn('shot');
     if (n > 0) tips.learn('charge');
     $('stroke-info').textContent = strokesText(n);
+    if (n > 0) {
+      $('power-mark').hidden = false;
+      $('power-mark').style.left = `${game.lastPower * 100}%`;
+    }
   },
   onPower: (p) => {
     $('power-fill').style.width = `${p * 100}%`;
     document.body.classList.toggle('charging', p > 0);
+  },
+  // nur wenn jemand zuschaut oder schon fertig ist
+  onAim: (yaw, power) => {
+    if (inGame && room && players.some((p) => p.id !== myId && (!participants.includes(p.id) || scores.get(p.id)?.[holeIndex] != null))) room.sendAim({ id: myId, hole: holeIndex, yaw, power });
   },
   onBallMove: (p) => (practice.active ? practice.moved(p) : room?.sendBall({ id: myId, hole: holeIndex, p, strokes: myStrokes })),
   onSunk: (n, inCup) => (practice.active ? practice.holed() : holeDone(n, inCup ? 'cup' : 'max')),
@@ -211,6 +239,7 @@ const game = new Game($('stage'), myColor, {
     if (owner) toast(`${ITEMS[item.type].name} von ${owner.name}!`, true);
     renderBoard();
   },
+  onShotEnd: (shot) => inGame && !testing && lifetime.shot(shot),
   onSlowmo: (on) => document.body.classList.toggle('slowmo', on),
 });
 
@@ -223,6 +252,7 @@ function removeItem(id: string) {
 
 const practice = new Practice(() => game, (s) => room?.sendBall({ id: myId, ...s }));
 
+game.styleOf = (id) => (id ? (players.find((p) => p.id === id) ?? {}) : myStyle);
 const settings = new Settings(game, tips);
 // Klick-Geräusch für alle Knöpfe
 document.addEventListener('click', (e) => {
@@ -342,6 +372,16 @@ function renderRewards(strokes: number[]) {
   refreshUnlocks();
 }
 
+/** Startseite: Knopf zur zuletzt angefangenen Kampagne */
+function renderContinue() {
+  const open = openCampaign();
+  const button = $('continue');
+  button.hidden = !open;
+  if (!open) return;
+  $('continue-where').textContent = `${open.course.name} · Loch ${open.run.length + 1}`;
+  button.onclick = () => requireName(() => button.click()) && playCampaign(open.course.id, open.run);
+}
+
 function playCampaign(id: string, run: number[]) {
   soloMode = id;
   leaveRoom();
@@ -352,6 +392,7 @@ function playCampaign(id: string, run: number[]) {
 // ---------- Navigation ----------
 
 function show(screen: Screen) {
+  if (screen !== 'end') endCeremony();
   setPaused(false);
   if (screen !== 'hud') {
     practice.stop();
@@ -366,12 +407,15 @@ function show(screen: Screen) {
   if (screen !== 'editor' && editor.isOpen) editor.close();
   music.play(screen === 'hud' ? 'game' : 'menu');
   if (screen === 'browse') watchDirectory();
+  if (screen === 'home') renderContinue();
+  if (screen === 'ball') ballPage.render();
+  ballView.show(screen === 'ball');
 }
 
 document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
   el.addEventListener('click', () => {
     const target = el.dataset.go as Screen;
-    if (!['home', 'ball', 'account', 'manage', 'records'].includes(target) && !requireName(() => el.click())) return;
+    if (!['home', 'ball', 'account', 'manage', 'records', 'stats'].includes(target) && !requireName(() => el.click())) return;
     if (target === 'home' || target === 'ball') afterName = null;
     if (target === 'create') lobbyForm.create(`${myName()}s Lobby`);
     show(target);
@@ -379,8 +423,9 @@ document.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
     if (target === 'campaign') showCampaigns();
     // Von mehreren Seiten erreichbar: Zurück führt dorthin, wo man herkam
     const from = el.classList.contains('back') ? null : el.closest('.screen');
-    if (from && (target === 'records' || target === 'account')) $(target).querySelector<HTMLElement>('.back')!.dataset.go = from.id;
+    if (from && (target === 'records' || target === 'account' || target === 'stats')) $(target).querySelector<HTMLElement>('.back')!.dataset.go = from.id;
     if (target === 'records') recordsPage.show();
+    if (target === 'stats') statsPage.show(from?.id === 'ball' ? 'achievements' : undefined);
     if (target === 'account') $<HTMLInputElement>('account-name').focus();
     if (target === 'create' || target === 'solo') refreshCustomSelects();
     if (target === 'code') $<HTMLInputElement>('code-input').focus();
@@ -422,7 +467,7 @@ $('ball-done').onclick = () => {
 };
 
 function me(lobby?: LobbyMeta): PlayerInfo {
-  return { id: myId, name: myName(), color: myColor, skin: mySkin, account: getAccount()?.id, joinedAt: Date.now(), build: BUILD || undefined, lobby };
+  return { id: myId, name: myName(), color: myColor, skin: mySkin, ...myStyle, account: getAccount()?.id, joinedAt: Date.now(), build: BUILD || undefined, lobby };
 }
 
 // ---------- Profil ----------
@@ -462,8 +507,32 @@ function renderSkins() {
     b.onclick = () => (open ? chooseSkin(skin.id) : toast(unlockHint(skin.id), true));
     box.appendChild(b);
   }
+  const own = document.createElement('button');
+  own.className = `skin${isOwn(mySkin) ? ' active' : ''}`;
+  own.innerHTML = `<span class="skin-ball"><img alt="" src="${skinPreview(storedOwn(), myColor)}"></span><small>Eigener</small>`;
+  own.onclick = () => chooseSkin(storedOwn());
+  box.appendChild(own);
+  ballPage.render();
 }
+const ballView = new BallView($('ball-view'));
+const ballPage = new BallPage({
+  color: () => myColor,
+  skin: () => mySkin,
+  colors: COLORS,
+  own: chooseSkin,
+  style: () => {
+    progressChanged();
+    applyStyle();
+  },
+  toast: (msg) => toast(msg, true),
+});
 renderSkins();
+
+function applyStyle() {
+  myStyle = storedStyle();
+  ballPage.render();
+  void room?.updateMe(myStyle);
+}
 
 function chooseSkin(id: SkinId) {
   localStorage.setItem('cp-skin', id);
@@ -482,6 +551,7 @@ function applySkin(id: SkinId) {
 /** Nach jeder Änderung am gespeicherten Fortschritt: Auswahl neu zeichnen, gesperrtes Design ablegen */
 function refreshUnlocks() {
   applySkin(storedSkin());
+  applyStyle();
 }
 // kommt, wenn der Fortschritt aus dem Account übernommen wurde
 window.addEventListener('cp-progress', refreshUnlocks);
@@ -489,13 +559,14 @@ window.addEventListener('cp-progress', refreshUnlocks);
 /** Eigener Ball auf der Startseite und groß auf „Mein Ball“ */
 function renderChip() {
   $<HTMLImageElement>('chip-ball').src = skinPreview(getSkin(mySkin).id, myColor);
-  $<HTMLImageElement>('ball-preview').src = skinPreview(getSkin(mySkin).id, myColor, 240);
+  ballView.set(myColor, mySkin);
   $('chip-name').textContent = nameInput.value.trim() || 'Mein Ball';
 }
 renderChip();
 
 // ---------- Account und Bestenliste ----------
 
+const statsPage = new StatsPage();
 const recordsPage = new Records((msg) => toast(msg, true));
 initAccount({
   name: () => nameInput.value.trim(),
@@ -515,6 +586,7 @@ window.addEventListener('cp-progress', () => {
   game.setBallColor(myColor, mySkin);
   renderColors();
   refreshUnlocks();
+  renderContinue();
   if (!$('campaign').classList.contains('hidden')) showCampaigns();
 });
 
@@ -586,6 +658,11 @@ const getVisibility = segmented('visibility');
 const getMaxPlayers = segmented('max-players');
 
 // Modus-Auswahl (Lobby erstellen und Solo) aus der Kursliste aufbauen, dazu "Eigene Strecke" mit Auswahlliste
+const previewImage = (id: string) => {
+  const src = coursePreview(id);
+  return src ? `<img class="mode-image" alt="" src="${src}">` : '';
+};
+
 function renderModes(id: string, selectId: string, campaignId?: string) {
   const box = $(id);
   const selects: Record<string, HTMLSelectElement> = { custom: $<HTMLSelectElement>(selectId) };
@@ -594,10 +671,10 @@ function renderModes(id: string, selectId: string, campaignId?: string) {
     Object.values(COURSES)
       .map(
         (c, i) =>
-          `<button data-value="${c.id}" class="${i === 0 ? 'active' : ''}"><b>${escapeHtml(c.name)}</b><small>${escapeHtml(c.description)}</small></button>`,
+          `<button data-value="${c.id}" class="${i === 0 ? 'active' : ''}">${previewImage(c.id)}<b>${escapeHtml(c.name)}</b><small>${escapeHtml(c.description)}</small></button>`,
       )
       .join('') +
-    (campaignId ? '<button data-value="campaign"><b>Kampagne</b></button>' : '') +
+    (campaignId ? `<button data-value="campaign">${previewImage(CAMPAIGNS[0].id)}<b>Kampagne</b></button>` : '') +
     '<button data-value="custom"><b>Eigene Strecke</b></button>';
   box.querySelectorAll('button').forEach((b) =>
     b.addEventListener('click', () => {
@@ -611,6 +688,12 @@ const getMode = renderModes('mode', 'mode-custom', 'mode-campaign');
 const getSoloMode = renderModes('solo-mode', 'solo-custom');
 
 fillCampaignSelect($<HTMLSelectElement>('mode-campaign'));
+// Das Bild am Knopf „Kampagne“ zeigt die ausgewählte Landschaft
+$('mode-campaign').addEventListener('change', (e) => {
+  const src = coursePreview((e.target as HTMLSelectElement).value);
+  const img = $('mode').querySelector<HTMLImageElement>('[data-value="campaign"] img');
+  if (img && src) img.src = src;
+});
 
 function refreshCustomSelects() {
   fillCourseSelect($<HTMLSelectElement>('mode-custom'), true);
@@ -760,6 +843,9 @@ async function joinRoom(code: string, meta?: LobbyMeta) {
       const done = scores.get(s.id)?.[s.hole] != null;
       game.setGhost(s.id, p.color, s.hole === holeIndex && !done ? s.p : null, p.skin, p.name, s.t && s.t / 1000);
       if (spectating === s.id) renderSpectate();
+    },
+    onAim: (a) => {
+      if (inGame && a.hole === holeIndex) game.setAim(a.id, a.yaw, a.power);
     },
     onScore: (s) => setScore(s.id, s.hole, s.strokes),
     onShot: (s) => {
@@ -1107,9 +1193,10 @@ async function startGame(ids: string[], seed = newSeed(), override?: CourseDef, 
   statsBy.clear();
   items = [];
   openBefore = openSkins();
+  lifetime.startRound();
   game.setBallColor(myColor, mySkin);
   if (run.length) scores.set(myId, [...run]);
-  if (from) enterRound(from, comeback?.game?.seed === seed ? comeback.game.scores[myId] : []);
+  if (from) enterRound(from, comeback?.game?.seed === seed ? (comeback.game.scores[myId] ?? []) : []);
   else beginHole(run.length);
 }
 
@@ -1271,6 +1358,12 @@ function advance(next: number) {
   }
 }
 
+/** Landschaft für ein Loch oder eine Runde: fest (Kampagne, eigene Strecke) oder gemischt */
+function sceneryFor(i: number) {
+  // Testfahrt: so, wie die Bahn später in der ganzen Strecke aussieht
+  return course.theme ? campaignScenery(course.theme, testing ? testing.hole : i) : pickScenery(gameSeed, i);
+}
+
 function beginBuild(round: number) {
   if (round > holeIndex) fillMissing(holeIndex);
   endReplay();
@@ -1283,7 +1376,7 @@ function beginBuild(round: number) {
   advancing = false;
   setSpectate(null);
   $('wait-info').hidden = true;
-  game.setScenery(pickScenery(gameSeed, round));
+  game.setScenery(sceneryFor(round));
   game.loadHole(COURSE[round]);
   game.startBuildPhase();
   game.setItems(items);
@@ -1360,7 +1453,7 @@ function beginHole(i: number) {
   const h = COURSE[i];
   // Fest aufgestellte Gegenstände der Bahn; im Party-Modus bleibt liegen, was die Spieler gebaut haben
   if (!course.party) items = [...(h.items ?? [])];
-  game.setScenery(course.theme ? campaignScenery(course.theme, i) : pickScenery(gameSeed, i));
+  game.setScenery(sceneryFor(i));
   game.loadHole(h);
   if (isMulti()) game.lineUp(activePlayers().filter((p) => p.id !== myId));
   game.setItems(items);
@@ -1385,6 +1478,7 @@ function holeDone(strokes: number, how: 'cup' | 'max' | 'time' = 'cup') {
   setScore(myId, holeIndex, strokes);
   if (isCampaignId(course.id)) saveCampaignHole(course.id, holeIndex, myRecord(), !room);
   else if (!testing && isRanked(course.id)) saveBest(course.id, holeIndex, myRecord()[holeIndex]);
+  if (!testing) lifetime.hole(strokes, par, how === 'cup', game.themeId);
   const oldRecord = friendRecords[holeIndex];
   const isRecord = how === 'cup' && oldRecord != null && strokes < oldRecord;
   if (isRecord) friendRecords[holeIndex] = strokes;
@@ -1570,6 +1664,7 @@ function renderSpectate() {
   if (!p) return;
   $('spectate-name').innerHTML = `<span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}`;
   $('spectate-strokes').textContent = strokesText(liveStrokes.get(p.id) ?? 0);
+  $('spec-top').setAttribute('aria-pressed', String(game.isTopView));
 }
 
 function cycleSpectate(dir: number) {
@@ -1580,10 +1675,16 @@ function cycleSpectate(dir: number) {
 }
 $('spec-prev').onclick = () => cycleSpectate(-1);
 $('spec-next').onclick = () => cycleSpectate(1);
+function toggleTopView() {
+  game.toggleTopView();
+  renderSpectate();
+}
+$('spec-top').onclick = toggleTopView;
 window.addEventListener('keydown', (e) => {
   if (!spectating || paused || game.situation === 'freecam') return;
-  if (e.key === 'q' || e.key === 'Q') cycleSpectate(-1);
-  if (e.key === 'e' || e.key === 'E') cycleSpectate(1);
+  if (keyOf(e) === 'q') cycleSpectate(-1);
+  if (keyOf(e) === 'e') cycleSpectate(1);
+  if (keyOf(e) === 't') toggleTopView();
 });
 
 function finish() {
@@ -1600,7 +1701,10 @@ function finish() {
   publishListing();
   const mine = scores.get(myId) ?? [];
   if (room && played) saveRound(room.code, myName(), mine, traps.bonus(myId));
+  const totals = participants.map(totalOf);
+  if (played) lifetime.round({ strokes: mine, pars: COURSE.map((h) => h.par), players: participants.length, won: totalOf(myId) <= Math.min(...totals), party: !!course.party });
   show('end');
+  startCeremony(game, activePlayers(), totalOf);
   renderBoard();
   renderRewards(mine);
   if (played) {
@@ -1656,7 +1760,7 @@ function showReplay(id: string, onDone?: () => void): boolean {
     const fn = replayDone;
     replayDone = null;
     fn?.();
-  });
+  }, { trail: p.trail, cup: p.cup });
   return true;
 }
 
@@ -1666,7 +1770,7 @@ function endReplay() {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (e.key === ' ' && game.replaying && !paused) {
+  if (keyOf(e) === ' ' && game.replaying && !paused) {
     e.preventDefault();
     game.stopReplay();
   }
@@ -1730,6 +1834,13 @@ function scoreName(diff: number) {
   return names[diff] ?? (diff < 0 ? `${-diff} unter Par!` : `+${diff}`);
 }
 
+/** Wie auf der Scorekarte: Kreis = unter Par, Kasten = über Par, doppelt ab zwei Schlägen Abstand */
+function scoreCell(strokes: number, par: number) {
+  const d = strokes - par;
+  if (!d) return String(strokes);
+  return `<span class="mark ${d < 0 ? 'under' : 'over'}${strokes === 1 ? ' ace' : Math.abs(d) > 1 ? ' two' : ''}">${strokes}</span>`;
+}
+
 function renderBoard() {
   // Spalte nur zeigen, wenn es Fallen-Punkte gibt
   const anyTrap = players.some((p) => traps.bonus(p.id) > 0);
@@ -1744,7 +1855,7 @@ function renderBoard() {
     .map(
       ({ p, s, total, trap }) =>
         `<tr${p.id === myId ? ' class="me"' : ''}><td><span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}</td>${COURSE.map(
-          (_, i) => `<td>${s[i] ?? (i === holeIndex && inGame ? '·' : '')}</td>`,
+          (h, i) => `<td>${s[i] != null ? scoreCell(s[i], h.par) : i === holeIndex && inGame ? '·' : ''}</td>`,
         ).join('')}${anyTrap ? `<td>${trap ? `−${trap}` : ''}</td>` : ''}<td><b>${total}</b></td></tr>`,
     )
     .join('');
@@ -1824,7 +1935,8 @@ window.addEventListener('keydown', (e) => {
     else if (!game.cancelCharge()) setPaused(true);
     return;
   }
-  if (e.key === 'Tab' && inGame && !paused) {
+  if (keyOf(e) === 'v' && inGame && !paused && game.situation === 'aim') tips.learn('peek');
+  if (keyOf(e) === 'tab' && inGame && !paused) {
     e.preventDefault();
     tips.learn('board');
     $('board').classList.toggle('hidden');
@@ -1855,6 +1967,8 @@ if (params.has('debug')) Object.assign(window, { cp: {
       loadHole: beginHole,
       THEMES,
       pickScenery,
+      campaignScenery,
+      courseIds: [...Object.keys(COURSES), ...CAMPAIGNS.map((c) => c.id)],
       getCourse,
       music,
       sfx,

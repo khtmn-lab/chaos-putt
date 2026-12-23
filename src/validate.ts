@@ -3,7 +3,7 @@
 import { ITEMS } from './course/items';
 import type { ItemType, PlacedItem, Vec3 } from './course/types';
 import type { ShotRecord } from './game';
-import type { BallState, LobbyListing, LobbyMeta, PlayerInfo, ScoreMsg, ShotMsg, Stats } from './net';
+import type { AimMsg, BallState, LobbyListing, LobbyMeta, PlayerInfo, ScoreMsg, ShotMsg, Stats } from './net';
 import type { HelloMsg, Snapshot, StateMsg } from './online/snapshot';
 import type { Caught, TrapMsg } from './traps';
 
@@ -66,6 +66,8 @@ export function playerInfo(v: unknown, key: string): PlayerInfo | null {
     name: cleanText(p.name, 16, 'Spieler'),
     color: cleanColor(p.color),
     skin: isId(p.skin) ? p.skin : undefined,
+    trail: isId(p.trail) ? p.trail : undefined,
+    cup: isId(p.cup) ? p.cup : undefined,
     account: typeof p.account === 'string' && UUID.test(p.account) ? p.account : undefined,
     joinedAt: p.joinedAt,
     at: isNum(p.at, 0, 1e14) ? p.at : 0,
@@ -136,6 +138,11 @@ export function ballMsg(v: unknown): BallState | null {
   const p = vec(b.p, COORD);
   if (!isId(b.id) || !isInt(b.hole, PRACTICE_HOLE, MAX_HOLE - 1) || !p || !isInt(b.strokes, 0, 99)) return null;
   return { id: b.id, hole: b.hole, p, strokes: b.strokes, t: isNum(b.t, 0, 1e14) ? b.t : undefined };
+}
+
+export function aimMsg(v: unknown): AimMsg | null {
+  const a = obj(v);
+  return isId(a.id) && isInt(a.hole, 0, MAX_HOLE - 1) && isNum(a.yaw, -1e4, 1e4) && isNum(a.power, -1, 1) ? { id: a.id, hole: a.hole, yaw: a.yaw, power: a.power } : null;
 }
 
 export function scoreMsg(v: unknown): ScoreMsg | null {
