@@ -30,6 +30,7 @@ import { spaceOf } from './reverb';
 import { wallSound } from './wall-sounds';
 import { music } from './music';
 import { groundSpray, type SprayKind, wallSpray } from './spray';
+import { Post } from './gfx/post';
 import { teeSign, type TeeLabel } from './scenery/teesign';
 import { keyOf } from './keys';
 import { AimArrow, Club, LandingRing, LastAim } from './aiming';
@@ -203,6 +204,8 @@ function freeGeometry(o: THREE.Object3D) {
 
 export class Game {
   renderer: THREE.WebGLRenderer;
+  private post: Post;
+  private plants = 1;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(60, 1, 0.05, 500);
   world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
@@ -432,6 +435,7 @@ export class Game {
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.post = new Post(this.renderer);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
@@ -1024,7 +1028,7 @@ export class Game {
   loadHole(def: HoleDef, label?: TeeLabel) {
     // altes Loch stehen lassen, bis das neue fertig ist, dann weich überblenden
     if (this.hole && !this.edit) {
-      this.renderer.render(this.scene, this.camera);
+      this.draw();
       this.fade.hold(this.renderer.domElement);
     }
     this.hidden.clear();
@@ -1196,6 +1200,7 @@ export class Game {
     if (!old || old.key !== key || old.def !== def) {
       old?.built.dispose();
       this.scenery = { key, def, built: buildScenery(def, built, look) };
+      this.scenery.built.setDensity(this.plants);
     }
     this.holeGroup.add(this.scenery!.built.group);
     this.terrain = this.scenery!.built.terrain;
@@ -1204,6 +1209,7 @@ export class Game {
   private applyLook(look: SceneryPick) {
     const t = look.theme;
     this.backdrop.set(look);
+    this.post.setTheme(t.id);
     (this.scene.background as THREE.Color).setHex(t.sky.horizon);
     const fog = this.scene.fog as THREE.Fog;
     fog.color.setHex(t.sky.horizon);
@@ -1459,6 +1465,22 @@ export class Game {
     if (this.moving && !this.sunk && this.held === 'banana' && this.bananaReady) return 'banana';
     if (this.moving && !this.sunk && this.held === 'brake' && this.brakeReady) return 'brake';
     return this.canShoot() ? 'aim' : null;
+  }
+
+  /** Bild zeichnen, samt Leuchten, Schatten in Ecken und Farbstimmung */
+  private draw() {
+    this.post.focus = this.podium ? this.camera.position.distanceTo(this.podium.group.position) + 2 : 0;
+    this.post.render(this.scene, this.camera, (this.scene.fog as THREE.Fog).far);
+  }
+
+  setEffects(on: boolean) {
+    this.post.setEnabled(on);
+  }
+
+  /** Pflanzendichte, 1 = normal */
+  setPlants(k: number) {
+    this.plants = k;
+    this.scenery?.built.setDensity(k);
   }
 
   setShadows(on: boolean) {
@@ -1892,7 +1914,7 @@ export class Game {
       this.camera.position.set(c.x + Math.sin(this.menuAngle) * 15, 8, c.z + Math.cos(this.menuAngle) * 15);
       this.camera.lookAt(c.x, 0, c.z);
       this.updateBackdrop(now());
-      this.renderer.render(this.scene, this.camera);
+      this.draw();
       return;
     }
 
@@ -1905,7 +1927,7 @@ export class Game {
       const el = this.renderer.domElement;
       this.tags.update(this.podium.tags, this.camera, el.clientWidth, el.clientHeight, Infinity);
       this.updateBackdrop(t);
-      this.renderer.render(this.scene, this.camera);
+      this.draw();
       return;
     }
 
@@ -1917,7 +1939,7 @@ export class Game {
       updateMovers(this.movers, t);
       this.updateCamera(dt);
       this.updateBackdrop(now());
-      this.renderer.render(this.scene, this.camera);
+      this.draw();
       return;
     }
 
@@ -1994,7 +2016,7 @@ export class Game {
     for (const f of this.fades) f(this.replay?.mesh.position ?? this.ballMesh.position, this.camera.position, dt);
     this.updateTags();
     this.updateBackdrop(t);
-    this.renderer.render(this.scene, this.camera);
+    this.draw();
   }
 
   /** Noch nicht gerechnete Zeit, immer kleiner als ein Takt */
