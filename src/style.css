@@ -74,7 +74,6 @@ input::placeholder { color: rgba(255, 255, 255, 0.35); }
 .action-primary:hover { background: linear-gradient(135deg, #38b06a, #57c27c); border-color: transparent; }
 .home-nav .action-primary, .play-nav .action-primary { margin-bottom: 7px; }
 .play-nav .action-primary { padding: 18px; font-size: 1.25rem; }
-.sheet > .ball-preview { width: 96px; height: 96px; filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.35)); }
 
 /* ---------- Sheets (Unterseiten) ---------- */
 .sheet > * { width: min(460px, 100%); }
@@ -172,7 +171,7 @@ tr.me td { color: var(--accent-2); }
 
 /* ---------- Einstellungen ---------- */
 /* feste Höhe oben, damit die Reiter beim Wechseln nicht springen */
-#settings::before { margin-top: 8vh; }
+#settings::before, #stats::before { margin-top: 8vh; }
 .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
 .tabs button { padding: 10px; border-radius: 10px; font-weight: 800; color: var(--muted); }
 .tabs button:hover { color: var(--ink); }
@@ -214,6 +213,7 @@ tr.me td { color: var(--accent-2); }
 
 .segmented.stacked { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
 .segmented.stacked button { justify-content: center; }
+.mode-image { width: 100%; aspect-ratio: 5 / 2; object-fit: cover; border-radius: 8px; margin-bottom: 4px; }
 
 /* ---------- Bau-Phase ---------- */
 #build { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); width: min(720px, 94%); pointer-events: auto; background: var(--panel); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 10px; }

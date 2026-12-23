@@ -1,0 +1,26 @@
+/* Statistik */
+.stat-tiles { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.stat-tile { padding: 14px 16px; border-radius: var(--radius); background: var(--panel); backdrop-filter: blur(14px); border: 1px solid var(--line); display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2px; }
+.stat-tile dt { color: var(--muted); font-weight: 700; font-size: 0.9rem; }
+.stat-tile dd { margin: 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 1.45rem; line-height: 1.2; overflow-wrap: anywhere; }
+
+/* Erfolge */
+.ach-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.ach { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
+.ach > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ach b { font-family: 'Fredoka', sans-serif; font-weight: 600; }
+.ach span { color: var(--muted); font-weight: 700; font-size: 0.85rem; }
+.ach.done { border-color: var(--accent-2); }
+.ach-star { flex: none; width: 34px; height: 34px; fill: rgba(255, 255, 255, 0.16); }
+.ach.done .ach-star, #news .ach-star { fill: #f7d05c; }
+.ach-bar { margin-top: 6px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.ach-bar i { display: block; height: 100%; background: var(--accent-2); }
+#ach-count { margin-left: 6px; font-variant-numeric: tabular-nums; }
+
+/* Meldung bei neuem Erfolg */
+#news { position: fixed; left: 14px; bottom: 14px; z-index: 6; display: flex; align-items: center; gap: 10px; padding: 9px 18px 9px 12px; border-radius: 14px; background: var(--panel-solid); border: 1px solid var(--accent-2); pointer-events: none; opacity: 0; transform: translateY(16px); transition: opacity 0.25s, transform 0.25s; zoom: var(--ui, 1); }
+#news.show { opacity: 1; transform: none; }
+#news div { display: flex; flex-direction: column; }
+#news small { color: var(--muted); font-weight: 700; }
+#news b { font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 1.1rem; }
+@media (prefers-reduced-motion: reduce) { #news { transform: none; } }
