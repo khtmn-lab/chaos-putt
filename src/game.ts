@@ -2877,10 +2877,9 @@ export class Game {
         if (!inJet(local.x, local.z, t, z.strength ?? 0) || this.shield.blocks(item)) continue;
         caught(false);
         sprayBall(z, p, v, dt);
-        if (!isPinned) {
-          kick();
-          this.cancelCharge();
-        }
+        // auch einen Ball, der schon lange liegt; der Strahl ist gleich vorbei, er kann ihn also nicht festhalten
+        kick();
+        this.cancelCharge();
         if (this.sprayedAt < t - 1 || this.sprayedAt > t) {
           sfx.play('splash', 0.5);
           this.fx.spray.burst(new THREE.Vector3(p.x, p.y, p.z), 'drops', 0.8);
