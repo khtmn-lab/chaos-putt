@@ -36,10 +36,14 @@ const mergeCampaign: Merge = (l, r, state) => {
   return { best: mergeBest(l?.best, r?.best), total: lower(l?.total, r?.total) ?? undefined, run };
 };
 
+/** Gesammeltes bleibt gesammelt */
+const union: Merge = (a, b) => [...new Set([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])])].filter(Number.isInteger).sort((x, y) => x - y);
+
 /** Was im Account liegt: localStorage-Schlüssel (JSON) und wie zwei Stände zusammenkommen */
 const KEYS: Record<string, Merge> = {
   'cp-campaigns': perCourse(mergeCampaign),
   'cp-best': perCourse(mergeBest),
+  'cp-found': perCourse(union),
   [STATS_KEY]: mergeStats,
 };
 /** Einfache Texte: hier gilt der zuletzt gewählte Wert */

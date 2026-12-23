@@ -1,4 +1,4 @@
-import { gap, go, green, hole, left, right, room, roomRight, thing } from './kit';
+import { finale, gap, go, green, hole, left, right, room, roomRight, thing } from './kit';
 
 /** Sommerwiese: der sanfte Einstieg. Mühlen, Hügel, Bumper und ein erster Sprung. */
 export const MEADOW = () => [
@@ -42,15 +42,15 @@ export const MEADOW = () => [
     4.2,
     [
       go(8, { on: [thing('booster', 6)] }),
-      go(8, { up: 2.4 }),
-      right(90, 6),
-      go(7, { bridge: true }),
-      right(90, 6),
-      go(8, { up: -2.4 }),
+      go(11, { up: 2.4, walls: true }),
+      right(90, 6, { walls: true }),
+      go(7, { bridge: true, walls: true }),
+      right(90, 6, { walls: true }),
+      go(11, { up: -2.4 }),
       right(90, 5),
       go(4),
       roomRight(7, 7, 4.5, { on: [thing('pin', 3, 1.5), thing('pin', 4.5, -1.8), thing('pin', 5.6, 0.4)], shift: 0 }),
-      go(2),
+      finale('windmill', 11),
       green(4.5, 5),
     ],
     { boxes: true },

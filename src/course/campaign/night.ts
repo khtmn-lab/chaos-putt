@@ -1,4 +1,4 @@
-import { gap, go, green, hole, left, right, room, roomLeft, roomRight, thing } from './kit';
+import { finale, gap, go, green, hole, left, right, room, roomLeft, roomRight, thing } from './kit';
 
 /** Zauberwald bei Nacht: Magnete, Trampoline, Strudel. Das verrückte Finale. */
 export const NIGHT = () => [
@@ -61,7 +61,7 @@ export const NIGHT = () => [
       go(3, { pipe: true }),
       go(5, { on: [thing('gate', 2.5, 0, { size: 2, speed: 0.3 })] }),
       roomLeft(8, 8, 5, { on: [thing('pin', 2.6, -1.5), thing('pin', 2.6, 1.8), thing('pin', 5, 0, { size: 0.45 }), thing('pin', 6.6, 2.2)] }),
-      go(4),
+      finale('giantTree'),
       green(6, 6, [4, 1.3]),
     ],
     { boxes: true },

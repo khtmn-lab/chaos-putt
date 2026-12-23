@@ -5,7 +5,7 @@ import { CLASSIC } from './classic';
 import type { CourseDef } from './types';
 
 export * from './types';
-export { CAMPAIGNS, isCampaignId } from './campaign';
+export { CAMPAIGNS, HARD_CAMPAIGNS, hardId, isCampaignId, isHardId } from './campaign';
 
 /** Alle spielbaren Modi. Neuer Modus = neue Datei + hier eintragen. */
 export const COURSES: Record<string, CourseDef> = {

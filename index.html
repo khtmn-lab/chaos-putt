@@ -54,7 +54,20 @@
         <h2>Kampagnen</h2>
         <button class="btn" data-go="records">Bestenliste</button>
       </div>
+      <div class="tabs" id="campaign-level" role="tablist">
+        <button role="tab" data-hard="" aria-selected="true">Normal</button>
+        <button role="tab" data-hard="1" aria-selected="false">Schwer</button>
+      </div>
       <ul id="campaign-list" class="campaign-list"></ul>
+    </section>
+
+    <!-- Löcher einzeln üben -->
+    <section id="drill" class="screen sheet wide hidden">
+      <div class="sheet-head">
+        <button class="back" id="drill-back" aria-label="Zurück">&larr;</button>
+        <h2 id="drill-title"></h2>
+      </div>
+      <ul id="drill-list" class="practice-list"></ul>
     </section>
 
     <!-- Mein Ball -->
@@ -298,6 +311,7 @@
         </div>
       </div>
       <button id="solo-start" class="btn btn-primary btn-large">Starten</button>
+      <button id="solo-practice" class="btn btn-large" hidden>Üben</button>
     </section>
 
     <!-- Mit Code beitreten -->
@@ -413,6 +427,7 @@
       <div class="sheet-head"><h2 id="pause-title">Pause</h2></div>
       <div class="pause-actions">
         <button id="resume" class="btn btn-primary btn-large">Weiterspielen</button>
+        <button id="restart-hole" class="btn btn-large" hidden>Loch neu starten</button>
         <button id="pause-settings" class="btn btn-large">Einstellungen</button>
         <button id="leave-game" class="btn btn-large btn-danger">Lobby verlassen</button>
       </div>

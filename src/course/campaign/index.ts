@@ -2,7 +2,9 @@
 import type { CourseDef, HoleDef } from '../types';
 import { AUTUMN } from './autumn';
 import { DESERT } from './desert';
+import { HARD } from './hard';
 import { ISLAND } from './island';
+import { buildHard } from './kit';
 import { MEADOW } from './meadow';
 import { NIGHT } from './night';
 import { REEF } from './reef';
@@ -12,10 +14,13 @@ import { WINTER } from './winter';
 
 const PREFIX = 'campaign:';
 
-function campaign(theme: string, name: string, build: () => HoleDef[]): CourseDef {
+/** Anhang der Kennung einer schweren Fassung */
+const HARD_MARK = 'Hard';
+
+function campaign(theme: string, name: string, build: () => HoleDef[], mark = ''): CourseDef {
   let holes: HoleDef[] | null = null;
   return {
-    id: PREFIX + theme,
+    id: PREFIX + theme + mark,
     name,
     description: '9 Bahnen',
     theme,
@@ -26,18 +31,26 @@ function campaign(theme: string, name: string, build: () => HoleDef[]): CourseDe
   };
 }
 
-/** Reihenfolge = Reihenfolge in der Auswahl */
-export const CAMPAIGNS: CourseDef[] = [
-  campaign('meadow', 'Sommerwiese', MEADOW),
-  campaign('autumn', 'Herbstwald', AUTUMN),
-  campaign('winter', 'Winterwald', WINTER),
-  campaign('island', 'Tropeninsel', ISLAND),
-  campaign('desert', 'Wüstencanyon', DESERT),
-  campaign('sakura', 'Kirschblütengarten', SAKURA),
-  campaign('night', 'Zauberwald', NIGHT),
-  campaign('volcano', 'Vulkan', VOLCANO),
-  campaign('reef', 'Korallenriff', REEF),
+const LIST: [theme: string, name: string, build: () => HoleDef[]][] = [
+  ['meadow', 'Sommerwiese', MEADOW],
+  ['autumn', 'Herbstwald', AUTUMN],
+  ['winter', 'Winterwald', WINTER],
+  ['island', 'Tropeninsel', ISLAND],
+  ['desert', 'Wüstencanyon', DESERT],
+  ['sakura', 'Kirschblütengarten', SAKURA],
+  ['night', 'Zauberwald', NIGHT],
+  ['volcano', 'Vulkan', VOLCANO],
+  ['reef', 'Korallenriff', REEF],
 ];
 
+/** Reihenfolge = Reihenfolge in der Auswahl */
+export const CAMPAIGNS: CourseDef[] = LIST.map(([theme, name, build]) => campaign(theme, name, build));
+/** Schwere Fassungen in derselben Reihenfolge, frei nach Gold in der normalen Kampagne */
+export const HARD_CAMPAIGNS: CourseDef[] = LIST.map(([theme, name, build]) => campaign(theme, `${name} schwer`, () => buildHard(HARD[theme], build), HARD_MARK));
+
 export const isCampaignId = (id: string | undefined) => !!id && id.startsWith(PREFIX);
-export const getCampaign = (id: string | undefined) => CAMPAIGNS.find((c) => c.id === id);
+export const getCampaign = (id: string | undefined) => [...CAMPAIGNS, ...HARD_CAMPAIGNS].find((c) => c.id === id);
+/** Schwere Fassung zu einer normalen Kampagne und umgekehrt */
+export const hardId = (id: string) => id + HARD_MARK;
+export const isHardId = (id: string | undefined) => isCampaignId(id) && id!.endsWith(HARD_MARK);
+export const normalId = (id: string) => (isHardId(id) ? id.slice(0, -HARD_MARK.length) : id);

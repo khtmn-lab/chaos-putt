@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HiddenBall } from './hidden';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
 import type { HoleDef, SurfaceId } from './course';
@@ -204,6 +205,8 @@ export class Game {
   private anims: ((t: number) => void)[] = [];
   /** Animationen der Bahn selbst (Fahne) */
   private holeAnims: ((t: number) => void)[] = [];
+  /** Bauwerke, die durchsichtig werden, wenn sie den Ball verdecken */
+  private fades: ((ball: THREE.Vector3, camera: THREE.Vector3, dt: number) => void)[] = [];
   private trailAt = 0;
   private podium: Podium | null = null;
   private ghostTrailAt = 0;
@@ -218,6 +221,7 @@ export class Game {
   private scenery: { key: string; def: HoleDef; built: Scenery } | null = null;
   private hemi = new THREE.HemisphereLight();
   private terrain: THREE.Object3D | null = null;
+  private hidden = new HiddenBall(this.scene);
   private fx = new Effects();
   /** gespiegelte Steuerung für so viele Schläge */
   private mirror = 0;
@@ -997,6 +1001,7 @@ export class Game {
       this.renderer.render(this.scene, this.camera);
       this.fade.hold(this.renderer.domElement);
     }
+    this.hidden.clear();
     this.removePodium();
     this.menuMode = false;
     this.buildPhase = false;
@@ -1036,7 +1041,9 @@ export class Game {
     this.showScenery(def, built);
     this.showSign(def, label);
     this.holeAnims = [];
+    this.fades = [];
     built.group.traverse((o) => {
+      if (typeof o.userData.fade === 'function') this.fades.push(o.userData.fade);
       if (typeof o.userData.update === 'function') this.holeAnims.push(o.userData.update);
     });
     this.fx.clear();
@@ -1111,6 +1118,11 @@ export class Game {
     this.sign.group.position.set(at.x, at.y, at.z);
     this.sign.group.rotation.y = at.yaw;
     this.holeGroup.add(this.sign.group);
+  }
+
+  /** Versteckten Golfball in die Landschaft legen (nach loadHole) */
+  hideBall(seed: number, onFound: () => void) {
+    if (this.scenery && this.terrain && this.hole) this.hidden.hide(this.hole, this.tracks, this.scenery.built.group, this.terrain, seed, onFound);
   }
 
   /** Bau-Phase (nach loadHole): Ball ruht, Panzer schießen nicht, niemand kann schlagen. Endet mit loadHole. */
@@ -1460,6 +1472,11 @@ export class Game {
           this.drag = 'edit';
         }
         return;
+      }
+
+      if (e.button === 0 && !this.edit) {
+        this.setRay(e.clientX, e.clientY);
+        if (this.hidden.take(this.raycaster.ray, this.time())) return;
       }
 
       let mode: 'look' | 'charge' | null = null;
@@ -1900,6 +1917,8 @@ export class Game {
     this.updateLanding();
     this.updateDots();
     this.updateCamera(dt);
+    this.hidden.update(t);
+    for (const f of this.fades) f(this.replay?.mesh.position ?? this.ballMesh.position, this.camera.position, dt);
     this.updateTags();
     this.updateBackdrop(t);
     this.renderer.render(this.scene, this.camera);
