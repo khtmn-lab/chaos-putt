@@ -300,12 +300,14 @@ let testing: { course: CustomCourse; hole: number } | null = null;
 
 const editor = new Editor(game, $('editor'), {
   exit: () => {
+    stopTest();
     showMenuScene();
     show('courses');
     courseBrowser.show();
   },
   test: (c, hole) => testCourse(c, hole),
   toast: (msg) => toast(msg, true),
+  me: () => ({ id: myId, name: myName(), color: myColor }),
 });
 
 const lobbyForm = new LobbyForm();
@@ -333,6 +335,14 @@ function openEditor(c: CustomCourse, hole = 0) {
   editor.open(c, hole);
 }
 
+/** Über einen Link bei jemandem mitbauen */
+function joinBuild(code: string) {
+  if (!requireName(() => joinBuild(code))) return;
+  show('home');
+  toast('Verbinde …', true);
+  editor.join(code, (c) => openEditor(c));
+}
+
 /** Bahn aus dem Editor allein ausprobieren */
 function testCourse(c: CustomCourse, hole: number) {
   testing = { course: c, hole };
@@ -342,15 +352,20 @@ function testCourse(c: CustomCourse, hole: number) {
   toast('Esc: zurück zum Editor', true);
 }
 
-function backToEditor() {
+function stopTest() {
   if (!testing) return;
-  const { course: c, hole } = testing;
   testing = null;
   endReplay();
   inGame = false;
   phase = 'play';
   game.startBuild(null);
   setSpectate(null);
+}
+
+function backToEditor() {
+  if (!testing) return;
+  const { course: c, hole } = testing;
+  stopTest();
   show('editor');
   editor.open(c, hole);
 }
@@ -511,6 +526,8 @@ function show(screen: Screen) {
   document.body.classList.toggle('playing', screen === 'hud');
   document.body.classList.toggle('editing', screen === 'editor');
   if (screen !== 'editor' && editor.isOpen) editor.close();
+  // Bei der Testfahrt (hud) bauen die anderen weiter
+  if (screen !== 'editor' && screen !== 'hud') editor.leaveTogether();
   music.play(screen === 'hud' ? 'game' : 'menu');
   ambience.setActive(screen === 'hud');
   if (screen === 'browse') watchDirectory();
@@ -2152,8 +2169,13 @@ if (isRoomCode(linkCode) && onlineAvailable) {
 
 // Link auf eine geteilte Strecke (?course=<id>)
 const linkCourse = params.get('course');
+// Einladung zum gemeinsamen Bauen (?build=<code>)
+const linkBuild = params.get('build');
 if (!isRoomCode(linkCode) || !onlineAvailable) {
-  if (linkCourse && /^[0-9a-f-]{36}$/i.test(linkCourse)) {
+  if (linkBuild && /^[a-z0-9]{12}$/.test(linkBuild) && onlineAvailable) {
+    history.replaceState(null, '', location.pathname);
+    joinBuild(linkBuild);
+  } else if (linkCourse && /^[0-9a-f-]{36}$/i.test(linkCourse)) {
     show('courses');
     courseBrowser.show(linkCourse);
     history.replaceState(null, '', location.pathname);

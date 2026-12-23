@@ -77,6 +77,8 @@ Unter **Strecken** sucht man nach Name, Landschaft und Anzahl der Bahnen.
 
 Strecken werden automatisch im Browser gespeichert. **Online teilen** lädt sie in Supabase hoch (Tabelle `courses`, Migration in `supabase/migrations/`). Danach erscheint sie bei allen unter „Von anderen geteilt“, lässt sich per Link (`?course=<id>`) weitergeben und unter „Lobby erstellen“ → „Eigene Strecke“ mit Freunden spielen. Ändern oder löschen kann die Online-Kopie nur der Browser, der sie hochgeladen hat (geheimer Schlüssel im localStorage).
 
+**Gemeinsam bauen** öffnet die eigene Strecke für bis zu drei Freunde, der Link (`?build=<code>`) führt sie direkt in den Editor. Alle sehen die Zeiger der anderen, Rückgängig nimmt nur eigene Änderungen zurück. Gespeichert wird beim Besitzer, sein Browser hat den gültigen Stand und führt gleichzeitige Änderungen zusammen (`cobuild.ts`, `merge.ts`).
+
 Geteilte Strecken ohne Party-Modus haben eine Bestenliste unter Freunden (**Rekorde**, Tabelle `course_scores`, Migration `20261223200000_course_scores.sql`). Ein Ergebnis gilt für die Bahn, wie sie gerade gebaut ist: Wird sie umgebaut, beginnt sie von vorn.
 
 Code: `src/editor/` (`format.ts` Datenformat und Umwandlung in normale Bahnen, `editor.ts` Editor, `courses.ts` Streckenliste, `store.ts` Speichern lokal und online, `records.ts` Bestenliste).

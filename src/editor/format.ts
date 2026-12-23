@@ -206,7 +206,10 @@ export function sanitizeHole(raw: unknown, n: number): EdHole {
 
 /** Nach jeder Änderung im Editor: gespeicherte Form herstellen (gerundet, Lücke nie am Abschlag) */
 export function tidyHole(h: EdHole, n: number) {
-  Object.assign(h, sanitizeHole(h, n));
+  const tidy = sanitizeHole(h, n);
+  // immer dieselbe Reihenfolge der Felder, denn Stände werden als Text verglichen
+  for (const k of Object.keys(h)) delete (h as unknown as Record<string, unknown>)[k];
+  Object.assign(h, tidy);
 }
 
 export function sanitizeCourse(raw: unknown): CustomCourse {
@@ -227,6 +230,14 @@ export function sanitizeCourse(raw: unknown): CustomCourse {
     dirty: c.dirty === true,
     updatedAt: num(c.updatedAt, 0, 1e15, Date.now()),
   };
+}
+
+/** Der Teil einer Strecke, an dem mehrere gemeinsam bauen (cobuild.ts) */
+export type CourseDoc = Pick<CustomCourse, 'name' | 'party' | 'powerups' | 'theme' | 'holes'>;
+
+export function sanitizeDoc(raw: unknown): CourseDoc {
+  const { name, party, powerups, theme, holes } = sanitizeCourse(raw);
+  return { name, party, powerups, ...(theme ? { theme } : {}), holes };
 }
 
 /** Nur der Teil, der online geteilt wird (ohne Schlüssel und lokale Kennungen) */
